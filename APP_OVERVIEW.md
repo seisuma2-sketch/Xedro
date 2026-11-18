@@ -5,15 +5,15 @@
 | 項目 | 内容 |
 | :--- | :--- |
 | **アプリケーション名** | **1210M14R10** |
-| **バージョン** | `1.2.0` (`1210M14R10.csproj`) |
-| **対象OS / ランタイム** | Windows 10 / 11 (64-bit) / .NET 10 (`net10.0-windows10.0.19041.0`) + Python 3.10 - 3.12 |
+| **バージョン** | `1.6.1` (`1210M14R10.csproj`) |
+| **対象OS / ランタイム** | Windows 10 / 11 (64-bit) / .NET 10 (`net10.0-windows10.0.19041.0`) + Python 3.13 (埋め込みランタイムを同梱、別途インストール不要) |
 | **アプリ種別** | 超省電力・近接P2Pデータ連携 & 空間ハンドジェスチャー常駐ユーティリティ |
 | **デザインテーマ** | サイバーパンク・ミニマリズム (Deep OLED Black `#101214` & Cyber Lime `#84CC16`) |
 
 ### プロダクトの目的
-**1210M14R10** は、外部クラウドやインターネット回線、ルーター設定を一切必要とせず、手元の複数台の Windows PC 間で**「直感的なファイル・写真・クリップボードの高速共有」**と**「Webカメラを用いた空間ハンドジェスチャー操作」**を提供する常駐型デスクトップ・ユーティリティです。
+**1210M14R10** は、外部クラウドやインターネット回線、ルーター設定を一切必要とせず、手元の複数台の Windows PC 間で**「直感的なファイル・写真の高速共有 (クリップボード共有は設定で ON にした時だけ)」**と**「Webカメラを用いた空間ハンドジェスチャー操作」**を提供する常駐型デスクトップ・ユーティリティです。
 
-常駐アプリの課題である「バッテリー消費」と「画面の圧迫」を解決するため、**待機時 0.02W (CPU使用率 0.00%)** の極限省電力設計と、普段は画面から完全に姿を消しマウスを上端に触れた瞬間だけ展開する **4段階のマルチUIモード** を備えています。
+常駐アプリの課題である「バッテリー消費」と「画面の圧迫」を解決するため、**待機時 0.02W (CPU使用率 0.00%)** の極限省電力設計と、普段は画面から完全に姿を消しマウスを上端に触れた瞬間だけ展開する **5 つの表示モード** (Full / 3連リング / ミニカプセル / フローティングオーブ / 上端センサー) を備えています。
 
 ---
 
@@ -30,8 +30,11 @@
   - 万が一 Wi-Fi Direct が切断された場合も、セッションを維持したまま Bluetooth RFCOMM へ自動フォールバックします。
 - **信頼済みピアと自動即時リンク (Auto-Link)**:
   - 一度接続が成立したPCは `trusted_peers.json` に記憶され、次回以降は近づくだけでボタン操作・承認操作なしの自動リンク (`AUTO_CONNECT`) が成立します (`P2PNetworkEngine.Trust.cs`)。
-- **オフライン・ホットアップデート (HotSync)**:
-  - 接続したPC間で `vision_engine.py` や `settings.json` のSHA-256ハッシュを比較し、新しいバージョンへ自動同期・再起動します。
+- **エンドツーエンド暗号化 (E2EE)**:
+  - TCP 50055 / 50056 (Wi-Fi Direct / LAN) の通信は、接続ごとに作り直す ECDH (NIST P-256) の鍵交換と AES-256-GCM で暗号化し、ファイルは SHA-256 でも完全性を確かめます (`P2PSecureChannel.cs`)。Bluetooth RFCOMM の接続要求やファイル名などのヘッダーも同じ方式で暗号化します。
+  - Wi-Fi Direct / LAN への昇格は Bluetooth で共有したトークンの HMAC でチャネルを束縛し、中間者を検出します (`P2PNetworkEngine.Auth.cs`)。
+- **設定の同期 (HotSync)**:
+  - 接続した PC 間で `settings.json` の SHA-256 を比較し、相手の承認を得た時だけ、ジェスチャー感度などの安全な項目だけを取り込みます (Python の実行ファイル・更新の取得元・保存先・ポート・外観・クリップボード共有の ON / OFF は取り込みません)。`vision_engine.py` は実行されるスクリプトのため同期しません。
 
 ### (2) 空間ハンドジェスチャー操作 (`vision_engine.py` / `VisionEngineHost`)
 MediaPipe HandLandmarker (21関節3Dランドマーク) と幾何学的アルゴリズムにより、画面に触れずに空間操作を行えます。
@@ -51,8 +54,11 @@ MediaPipe HandLandmarker (21関節3Dランドマーク) と幾何学的アルゴ
 - **多様なファイル装填・送信手段**:
   - 画面上部カプセルへのドラッグ&ドロップ (拡大ドロップゾーン対応)、ファイル参照ダイアログ、複数ファイル・フォルダの自動ZIP圧縮転送に対応。
   - エクスプローラーの右クリックメニュー **「送る (Send to)」** からの直接送信にも対応しています。
-- **オンデマンド・クリップボード共有**:
-  - ボタン押下またはホットキー (既定 `Ctrl+Alt+Shift+C`) により、テキストや画像を相手PCのクリップボードへ即座に転送します (無限ループ防止機構付き、`MainWindow.Clipboard.cs`)。
+- **オンデマンド・クリップボード共有 (設定で ON にした時だけ)**:
+  - 初期設定はプライバシー保護のため OFF (`clipboard.enabled = false`)。設定画面で ON にすると、ボタン押下またはホットキー (既定 `Ctrl+Alt+Shift+C`) を押した時だけ、テキストや画像を相手 PC のクリップボードへ転送します。自動同期はしません (無限ループ防止機構付き、`MainWindow.Clipboard.cs`)。
+- **3連スマート・スタックとドロップ・オートアクション**:
+  - フローティングオーブの上でホイールを回すと、直近 3 件の装填・コピー履歴から再装填できます (`MainWindow.RecentStack.cs`)。
+  - Shift を押しながらオーブ / カプセルへドロップすると、背景透過・縮小圧縮・PNG / JPEG 変換・ZIP 化のメニューが開きます (`MainWindow.AutoAction.cs`)。
 - **Copilotキー連携**:
   - 新型PCの Copilot キー (`VK_F23`) 等をフックし、ワンタッチで3連サークルゲージHUDを呼び出せます。
 
@@ -60,13 +66,14 @@ MediaPipe HandLandmarker (21関節3Dランドマーク) と幾何学的アルゴ
 
 ## 3. 画面モードとUI/UX設計
 
-作業を妨げないよう、用途に応じてシームレスに切り替わる4つの表示モードを搭載しています (`MainWindow.Modes.cs`)。
+作業を妨げないよう、用途に応じてシームレスに切り替わる 5 つの表示モードを搭載しています (`MainWindow.Modes.cs` / `MainWindow.Orb.cs`)。
 
 ```mermaid
 stateDiagram-v2
     Full: (1) Full (THROW DECK)<br/>1240 x 780 (最大化対応)
     Hud: (2) ThreeRingHud<br/>330 x 175 (3連サークル計器)
-    Capsule: (3) MiniCapsule<br/>400 - 440 x 44 (1行ピル型バー)
+    Capsule: (3) MiniCapsule<br/>430 - 470 x 44 (1行ピル型バー)
+    Orb: (5) FloatingOrb<br/>直径 78 px (デスクトップ常駐の正円)
     Edge: (4) TopEdgeSensor (完全自動隠蔽)<br/>画面占有 0px (上端接触で即座展開)
 
     Full --> Capsule: カプセル化ボタン
@@ -75,6 +82,9 @@ stateDiagram-v2
     Capsule --> Hud: リングボタン
     Hud --> Capsule: カプセル化ボタン
     Hud --> Full: 展開 / 全画面ボタン
+    Full --> Orb: オーブボタン (Ctrl + O)
+    Capsule --> Orb: オーブ表示ボタン
+    Orb --> Capsule: クリック (未送信の装填が無い時)
     Capsule --> Edge: マウス離脱 3.5秒後
     Hud --> Edge: マウス離脱 3.5秒後
     Edge --> Capsule: 画面上端(または下端)にマウス接触
@@ -85,8 +95,9 @@ stateDiagram-v2
 | :--- | :---: | :--- |
 | **(1) Full (`THROW DECK`)** | 1240 x 780 | 21関節ハンドレーダー描画、THROW DECK プレビュー、近接ピア一覧、通信・電力テレメトリ、設定パネルを統合したメインコンソール。 |
 | **(2) ThreeRingHud** | 330 x 175 | 「通信」「ファイル」「手認識」の3つの状態をスマートウォッチ風リングゲージ (`RingGaugeHost`) と1行ヒントで表示するコンパクトHUD。 |
-| **(3) MiniCapsule** | 400 - 440 x 44 | 画面上端 (または下端) にスマートスナップする1行ピル型バー。カプセル単体でのクイックPC接続リスト展開、拡大ドロップゾーン、ミニ承認、受信カード表示が可能。 |
+| **(3) MiniCapsule** | 430 - 470 x 44 | 画面上端 (または下端) にスマートスナップする1行ピル型バー。カプセル単体でのクイックPC接続リスト展開、拡大ドロップゾーン、ミニ承認、受信カード表示が可能。 |
 | **(4) TopEdgeSensor** | 完全自動隠蔽 | 格納中はウィンドウを完全に非表示 (`Hide`) にし、ブラウザのタブ操作等を一切邪魔しません。専用スレッドの `EdgeRevealHook` により画面端へのマウス接触を検知して0秒で復帰します。 |
+| **(5) FloatingOrb** | 直径 78 px | デスクトップに常駐する不透明度 1.0 固定の正円。普段は控えめな 2 等星で待機し、マウスが触れると 8 方向の光条が輝く 1 等星になります。ファイルのドロップで装填、送受信中は炭酸の気泡と進捗 % を表示、ドラッグ移動と画面端への吸着に対応。カラーテーマ 13 色。 |
 
 - **マルチモニター & ディスプレイ構成変更への追従** (`MainWindow.MultiMonitor.cs`):
   - どのモニターの上端に触れてもそのモニターへ展開し、複製・拡張の切り替えや解像度変更時 (`WM_DISPLAYCHANGE`) にも自動で画面内へ再配置されます。
@@ -154,7 +165,9 @@ flowchart LR
 | :--- | :--- |
 | `App.xaml` / `App.xaml.cs` | エントリポイント、Velopack フック、単一インスタンス制御、「送る」パイプ連携 |
 | `MainWindow.xaml` / `MainWindow.xaml.cs` | メインウィンドウ制御、IPC連携、状態管理 |
-| `MainWindow.Modes.cs` | 4段階表示モード (Full / ThreeRingHud / MiniCapsule / TopEdgeSensor) とスマートスナップ |
+| `MainWindow.Modes.cs` | 表示モード (Full / ThreeRingHud / MiniCapsule / TopEdgeSensor) の切り替えとスマートスナップ |
+| `MainWindow.Orb.cs` / `OrbStarHost.cs` | フローティングオーブ (2 等星 / 1 等星の描画、ドラッグ、画面端への吸着) |
+| `MainWindow.RecentStack.cs` / `MainWindow.AutoAction.cs` | 3連スマート・スタック、ドロップ・オートアクション |
 | `MainWindow.MultiMonitor.cs` | 完全自動隠蔽 (`EdgeRevealHook`)、マルチモニター・ディスプレイ構成変更追従 |
 | `MainWindow.VirtualDesktop.cs` | 仮想デスクトップピン留め・追従制御 |
 | `MainWindow.Deck.cs` | THROW DECK のファイル装填・プレビュー・スロー送信制御 |
@@ -167,11 +180,14 @@ flowchart LR
 | `P2PNetworkEngine.Bluetooth.cs` | BLE アドバタイズ/パッシブ監視、Bluetooth RFCOMM サーバー/クライアント |
 | `P2PNetworkEngine.WiFiDirect.cs` | Wi-Fi Direct Out-of-Band 昇格・ペアリング・フォールバック制御 |
 | `P2PNetworkEngine.Trust.cs` | 信頼済みピア管理 (`trusted_peers.json`) と自動リンク (`AUTO_CONNECT`) |
+| `P2PNetworkEngine.Auth.cs` / `P2PSecureChannel.cs` | セッション トークン、昇格の HMAC によるチャネル束縛、E2EE (ECDH + AES-256-GCM) |
+| `P2PWireProtocol.cs` / `P2PFileReceiver.cs` | 電文の解析・組み立て・検証 / 受信ファイルの保存 (一時ファイル・SHA-256 照合・名前の確定) |
 | `FirewallInspector.cs` | Windows ファイアウォール COM 診断 |
 | `VisionEngineHost.cs` / `VisionFrame.cs` | Python ビジョンエンジンのプロセス管理・UDP パケット解析 |
 | `vision_engine.py` | OpenCV + MediaPipe ジェスチャー認識、動的FPS、カーネル凍結待機 |
 | `HandRadarHost.cs` / `RingGaugeHost.cs` | `DrawingVisual` によるゼロアロケーション描画ホスト |
 | `SystemHookWatcher.cs` / `EdgeRevealHook.cs` | WinEvent フック (フォト検知)、低レベルキーボード・マウスフック |
 | `EcoQos.cs` / `NativeMethods.cs` | EcoQoS 適用、Eコアアフィニティ計算、Win32 P/Invoke 集約 |
-| `AppSettings.cs` / `AppPaths.cs` | `settings.json` シリアライズ (Source Generator)、パス解決 |
+| `AppSettings.cs` / `AppPaths.cs` | `settings.json` シリアライズ (Source Generator)、HotSync の安全なマージ、パス解決 |
+| `tests/1210M14R10.Tests` | xUnit の単体テスト (E2EE / 認証 / パス / 設定のマージ / 電文 / 受信ファイル) |
 

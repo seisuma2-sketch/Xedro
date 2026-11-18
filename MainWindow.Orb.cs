@@ -61,9 +61,15 @@ public partial class MainWindow
     private static readonly Thickness s_orbRingThickness = new(OrbRingThickness);
     private static readonly Thickness s_orbRingLoadedThickness = new(OrbRingLoadedThickness);
 
-    // 左ボタンを押した位置 (画面座標、実ピクセル)。押している間だけ有効。
+    // 左ボタンを押した時のカーソルとウィンドウの物理座標 (実ピクセル)。押下・ドラッグ中のみ有効。
     private bool _orbPressed;
-    private Point _orbPressScreen;
+    private IntPtr _orbDragHwnd;
+    private int _orbPressCursorX;
+    private int _orbPressCursorY;
+    private int _orbDragOriginX;
+    private int _orbDragOriginY;
+    private int _orbLastMovedX;
+    private int _orbLastMovedY;
     // クリックとダブルクリックを分けるワンショット タイマー (1 回目のクリックの後、ダブルクリックの間隔だけ動かす)。
     private DispatcherTimer? _orbClickTimer;
     private bool _orbHover;
@@ -188,59 +194,108 @@ public partial class MainWindow
             // ダブルクリック: 待っていた 1 回目のクリック (カプセルへの展開) を取り消して Full へ。
             _orbClickTimer?.Stop();
             _orbPressed = false;
+            _orbDragging = false;
+            OrbRoot.ReleaseMouseCapture();
             SetUiMode(UiMode.Full);
             Activate();
             return;
         }
 
+        IntPtr hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero ||
+            !NativeMethods.GetCursorPos(out NativeMethods.POINT cursor) ||
+            !NativeMethods.GetWindowRect(hwnd, out NativeMethods.RECT rect))
+        {
+            return;
+        }
+
+        _orbDragHwnd = hwnd;
+        _orbPressCursorX = cursor.X;
+        _orbPressCursorY = cursor.Y;
+        _orbDragOriginX = rect.Left;
+        _orbDragOriginY = rect.Top;
+        _orbLastMovedX = rect.Left;
+        _orbLastMovedY = rect.Top;
         _orbPressed = true;
-        _orbPressScreen = PointToScreen(e.GetPosition(this));
         OrbRoot.CaptureMouse();
     }
 
     private void Orb_MouseMove(object sender, MouseEventArgs e)
     {
-        if (!_orbPressed || e.LeftButton != MouseButtonState.Pressed || _uiMode != UiMode.FloatingOrb)
+        if (_uiMode != UiMode.FloatingOrb)
         {
             return;
         }
 
-        Point now = PointToScreen(e.GetPosition(this));
-        if (Math.Abs(now.X - _orbPressScreen.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(now.Y - _orbPressScreen.Y) < SystemParameters.MinimumVerticalDragDistance)
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            if (_orbDragging)
+            {
+                FinishOrbDrag();
+            }
+            else if (_orbPressed)
+            {
+                _orbPressed = false;
+                OrbRoot.ReleaseMouseCapture();
+            }
+
+            return;
+        }
+
+        if (!_orbPressed && !_orbDragging)
         {
             return;
         }
 
-        // 動かし始めた: クリックではなくドラッグ移動。DragMove はボタンを離すまで戻らない (モーダルな移動ループ)。
-        _orbPressed = false;
-        _orbClickTimer?.Stop();
-        OrbRoot.ReleaseMouseCapture();
-        _orbDragging = true;
-        UpdateOrbVisuals();
-        try
+        if (!NativeMethods.GetCursorPos(out NativeMethods.POINT cursor))
         {
-            DragMove();
-        }
-        catch (InvalidOperationException)
-        {
-            // ボタンが既に離されていた: 移動はしていない。
-        }
-        finally
-        {
-            _orbDragging = false;
+            return;
         }
 
-        if (_uiMode == UiMode.FloatingOrb)
+        int dx = cursor.X - _orbPressCursorX;
+        int dy = cursor.Y - _orbPressCursorY;
+        if (_orbPressed)
         {
-            OnOrbDragFinished();
+            // クリックの手ブレと区別する最小限のしきい値 (3 物理ピクセル以上動いた瞬間に即座に追従開始)。
+            if (Math.Abs(dx) < 3 && Math.Abs(dy) < 3)
+            {
+                return;
+            }
+
+            _orbPressed = false;
+            _orbDragging = true;
+            _orbClickTimer?.Stop();
         }
 
-        UpdateOrbVisuals();
+        int targetX = _orbDragOriginX + dx;
+        int targetY = _orbDragOriginY + dy;
+        if (targetX == _orbLastMovedX && targetY == _orbLastMovedY)
+        {
+            return;
+        }
+
+        _orbLastMovedX = targetX;
+        _orbLastMovedY = targetY;
+        // DragMove() のモーダルループ突入ラグを避け、物理座標で直接カーソルに 1:1 追従させる。
+        NativeMethods.SetWindowPos(
+            _orbDragHwnd,
+            IntPtr.Zero,
+            targetX,
+            targetY,
+            0,
+            0,
+            NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOZORDER | NativeMethods.SWP_NOACTIVATE);
     }
 
     private void Orb_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_orbDragging)
+        {
+            e.Handled = true;
+            FinishOrbDrag();
+            return;
+        }
+
         if (!_orbPressed)
         {
             return;
@@ -268,8 +323,37 @@ public partial class MainWindow
         _orbClickTimer.Start();
     }
 
+    private void Orb_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (_orbDragging)
+        {
+            FinishOrbDrag();
+        }
+        else
+        {
+            _orbPressed = false;
+        }
+    }
+
+    private void FinishOrbDrag()
+    {
+        _orbDragging = false;
+        _orbPressed = false;
+        if (OrbRoot.IsMouseCaptured)
+        {
+            OrbRoot.ReleaseMouseCapture();
+        }
+
+        if (_uiMode == UiMode.FloatingOrb)
+        {
+            OnOrbDragFinished();
+        }
+
+        UpdateOrbVisuals();
+    }
+
     /// <summary>
-    /// 1 回のクリックが確定した: 接続中で、まだ送っていない装填 (スクショ即装填 / スマホから / オート変換など) があればそのまま送信する
+    /// 1 回のクリックが確定した: 接続中で、まだ送っていない装填 (ドロップ / 履歴からの再装填 / オート変換など) があればそのまま送信する
     /// (オーブのまま、炭酸の進捗を出す)。それ以外はカプセルへ展開する。
     /// </summary>
     private async void OnOrbClickTimerTick(object? sender, EventArgs e)

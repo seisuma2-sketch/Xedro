@@ -821,7 +821,7 @@ public sealed unsafe class SystemHookWatcher : IDisposable
     }
 
     /// <summary>
-    /// このアプリ自身の内容 (スマホから受け取ったファイル / 画像) をクリップボードへ置く。リモート適用と同じく
+    /// このアプリ自身の内容 (受け取ったファイル / 画像など) をクリップボードへ置く。リモート適用と同じく
     /// 適用中と適用で進んだシーケンス範囲の WM_CLIPBOARDUPDATE は ClipboardChanged を出さない
     /// (スクショ即装填が装填し直したり、相手の PC へ送り返したりしない)。UI スレッドから呼ぶ。
     /// </summary>

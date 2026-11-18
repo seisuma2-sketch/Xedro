@@ -1438,6 +1438,7 @@
                   MouseWheel="Orb_MouseWheel"
                   MouseMove="Orb_MouseMove"
                   MouseLeftButtonUp="Orb_MouseLeftButtonUp"
+                  LostMouseCapture="Orb_LostMouseCapture"
                   MouseRightButtonUp="CompactRoot_MouseRightButtonUp"
                   MouseEnter="Orb_MouseEnter"
                   MouseLeave="Orb_MouseLeave"

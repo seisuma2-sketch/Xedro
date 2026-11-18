@@ -182,7 +182,7 @@ public sealed class AppSettings
     ///   ビジョンの fps / 認識のしきい値、転送モード (TransferSpeedMode / WifiDirectEnabled / Wi-Fi Direct の昇格と破棄の条件 / 転送ブースト)、
     ///   電力の推定値とログの有無 / 間隔、代替 HUD キー / 写真の滞在秒数、クリップボード送信キー。
     /// - 取り込まない (local を強制維持): Vision.PythonExecutable / ModelPath / CameraIndex / 解像度、Update のすべて、
-    ///   Receive の保存先のすべて、PhoneDrop のすべて、Network のポート / サブネット / BLE / SSID / LAN 経路 / ブロードキャスト、
+    ///   Receive の保存先のすべて、Network のポート / サブネット / BLE / SSID / LAN 経路 / ブロードキャスト、Clipboard.Enabled (PC ごとのプライバシーの設定)、
     ///   Power のログのファイル名 / 上限、Application、
     ///   外観とテーマ (2026-11-10: Ui.CapsuleTheme / UiTheme / SyncUiWithOrbColor / OrbStateColorSync / IdleForm / ZOrderMode。
     ///   PC ごとに利用者が選ぶもので、相手の PC の色や画面の設定で上書きしない)。
@@ -389,7 +389,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.6.0";
+    public string Version { get; set; } = "1.6.1";
     public string LogLevel { get; set; } = "INFO";
 }
 

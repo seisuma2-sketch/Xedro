@@ -174,15 +174,16 @@ public partial class MainWindow
         _retractTimer?.Stop();
         if (mode != UiMode.FloatingOrb)
         {
-            // オーブを離れる: ホバー / 押下 / ドロップの受け入れの状態を残さない (次にオーブへ戻った時に 1 等星のまま固まらないように)。
-            if (_orbPressed)
+            // オーブを離れる: ホバー / 押下 / ドラッグ / ドロップの受け入れの状態を残さない (次にオーブへ戻った時に 1 等星のまま固まらないように)。
+            if (_orbPressed || _orbDragging)
             {
+                _orbPressed = false;
+                _orbDragging = false;
                 OrbRoot.ReleaseMouseCapture();
             }
 
             _orbClickTimer?.Stop();
             _orbHover = false;
-            _orbPressed = false;
             _orbDragOver = false;
         }
 
