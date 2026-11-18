@@ -1,0 +1,474 @@
+<Application x:Class="_1210M14R10.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options"
+             mc:Ignorable="po"
+             StartupUri="MainWindow.xaml"
+             ShutdownMode="OnMainWindowClose"
+             DispatcherUnhandledException="App_DispatcherUnhandledException">
+    <Application.Resources>
+        <!-- ============================================================
+             Modern soft block (Bento card) design tokens (2026-11-08 UI 刷新。仕様書 7.2)
+             - 下地はわずかに温かみのあるダークスレート。ブロック同士の境界が分かるよう Background < Surface < SurfaceRaised の 3 段。
+             - All brushes are frozen at parse time (po:Freeze).
+             - アクセント系 (BrushAccent / BrushAccentBright / BrushAccentDim / BrushFrame / BrushEdgeGlow / BrushChoiceSelected) は
+               ここの値が「標準のライム」。ui.sync_ui_with_orb_color = true の間は MainWindow.UiAccent.cs がウィンドウのリソースへ
+               同じキーでテーマ色の Frozen ブラシを差し込むため、参照側は DynamicResource で使う。
+             ============================================================ -->
+        <Color x:Key="ColorBackground">#FF121519</Color>
+        <Color x:Key="ColorSurface">#FF1A1E24</Color>
+        <Color x:Key="ColorSurfaceRaised">#FF232931</Color>
+        <Color x:Key="ColorLine">#FF2E3640</Color>
+        <Color x:Key="ColorAccent">#FF84CC16</Color>
+        <Color x:Key="ColorAccentBright">#FFA3E635</Color>
+        <Color x:Key="ColorAccentDim">#FF3F6212</Color>
+        <Color x:Key="ColorText">#FFDDE1E6</Color>
+        <Color x:Key="ColorTextDim">#FF8A939D</Color>
+        <Color x:Key="ColorWarn">#FFEAB308</Color>
+        <Color x:Key="ColorFail">#FFEF4444</Color>
+
+        <SolidColorBrush x:Key="BrushBackground" Color="{StaticResource ColorBackground}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushSurface" Color="{StaticResource ColorSurface}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushSurfaceRaised" Color="{StaticResource ColorSurfaceRaised}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushLine" Color="{StaticResource ColorLine}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushAccent" Color="{StaticResource ColorAccent}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushAccentBright" Color="{StaticResource ColorAccentBright}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushAccentDim" Color="{StaticResource ColorAccentDim}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushText" Color="{StaticResource ColorText}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushTextDim" Color="{StaticResource ColorTextDim}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushWarn" Color="{StaticResource ColorWarn}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushFail" Color="{StaticResource ColorFail}" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushTransparent" Color="#00000000" po:Freeze="True" />
+        <!-- ソフトブロックボタンのホバー時の塗り (SurfaceRaised より一段明るい) -->
+        <SolidColorBrush x:Key="BrushButtonHover" Color="#FF2C333D" po:Freeze="True" />
+
+        <!-- Link state glow: idle (dim) / requesting + waiting approval (amber) / linked (neon lime) -->
+        <SolidColorBrush x:Key="BrushLinkIdle" Color="#FF2A3038" po:Freeze="True" />
+        <!-- Window outer frame while idle: mid green, darker than the linked neon lime so the LINKED glow stays distinguishable -->
+        <SolidColorBrush x:Key="BrushFrame" Color="#FF4D7C0F" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushLinkPending" Color="#FFF59E0B" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushLinkPendingSurface" Color="#FF2A2112" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushLinked" Color="#FFA3E635" po:Freeze="True" />
+        <!-- 通信ブロック理由カード: コーラルの枠と、それを暗く落とした塗り -->
+        <SolidColorBrush x:Key="BrushCoral" Color="#FFF97366" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCoralSurface" Color="#FF2C1A1A" po:Freeze="True" />
+
+        <!-- MiniCapsule / ThreeRingHud: chip surfaces, hover highlight (#14FFFFFF) and the neon lime drop zone -->
+        <SolidColorBrush x:Key="BrushChipSurface" Color="#0FFFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushChipLine" Color="#1FFFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushHoverHighlight" Color="#14FFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushPressHighlight" Color="#26FFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushDropSurface" Color="#FF1E2A10" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushIconStroke" Color="#FF9AA3AD" po:Freeze="True" />
+
+        <!-- SETTINGS cards: card surface, dim accent edge, readable note text, selected choice fill -->
+        <SolidColorBrush x:Key="BrushWindowBackground" Color="#FF1A1E24" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushEdgeGlow" Color="#FF2F4710" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushTextNote" Color="#FFA3ACB6" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushChoiceSelected" Color="#FF253A0C" po:Freeze="True" />
+
+        <!-- MiniCapsule liquid transfer HUD text (drawn over the emerald / neon green waves) -->
+        <SolidColorBrush x:Key="BrushLiquidText" Color="#FFFFFFFF" po:Freeze="True" />
+        <!-- 明るい背景の上でも白い文字 (オーブの %) がくっきり読めるよう、文字の背後に落とす微小な影 -->
+        <DropShadowEffect x:Key="EffectTextShadow" Color="#FF000000" BlurRadius="3" ShadowDepth="1" Direction="270" Opacity="0.85" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushLiquidTextSoft" Color="#D9E6F2EA" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushLiquidTextStats" Color="#FFC8F7DC" po:Freeze="True" />
+
+        <!-- MiniCapsule liquid glass: dark emerald pill, edge by link state (idle emerald / Bluetooth emerald / LAN + Wi-Fi Direct cyan),
+             divider before the fixed right buttons, loaded deck chip highlight, pinned button glow -->
+        <SolidColorBrush x:Key="BrushCapsuleGlass" Color="#FF0A1A15" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleEdgeIdle" Color="#FF1E5A45" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleEdgeLinked" Color="#FF34D399" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleEdgeFast" Color="#FF22D3EE" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleDivider" Color="#3367E8B5" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleDeckLoaded" Color="#2E10B981" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsulePinOn" Color="#5539FF14" po:Freeze="True" />
+
+        <!-- 文字はやわらかく読みやすい日本語ゴシック (BIZ UDPGothic を最優先)。Consolas はログ / IP / ポート等のコード表示だけ。 -->
+        <!-- 英数字は Segoe UI Variable Text、日本語は BIZ UDPGothic (無ければ Yu Gothic UI / Meiryo UI) で描く (2026-11-09) -->
+        <FontFamily x:Key="FontUi">Segoe UI Variable Text, BIZ UDPGothic, Yu Gothic UI, Meiryo UI</FontFamily>
+        <FontFamily x:Key="FontMono">Consolas, BIZ UDPGothic</FontFamily>
+
+        <!-- Typography: UI font, fixed-width digits so values do not jitter -->
+        <Style x:Key="TextBase" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource FontUi}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style x:Key="TextTitle" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
+        </Style>
+        <Style x:Key="TextDim" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextDim}" />
+        </Style>
+        <!-- ブロックの見出し (やわらかいゴシックの太字。色はアクセント) -->
+        <Style x:Key="TextSection" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
+            <Setter Property="Margin" Value="0,14,0,6" />
+        </Style>
+        <Style x:Key="TextValue" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="Margin" Value="0,2,0,2" />
+        </Style>
+        <!-- Japanese status labels: UI font, digits kept tabular so values do not jitter -->
+        <Style x:Key="TextUi" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- 等幅 (ログ / IP アドレス / ポート / テレメトリの値だけ) -->
+        <Style x:Key="TextMono" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontFamily" Value="{StaticResource FontMono}" />
+            <Setter Property="FontSize" Value="11.5" />
+        </Style>
+        <!-- ミニブロックのラベル (小さな補足文字) と大きな数値 -->
+        <Style x:Key="TextMetricLabel" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextDim}" />
+        </Style>
+        <Style x:Key="TextMetricValue" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+        </Style>
+
+        <!-- ソフトブロックボタン: 角丸 6、普段から薄いサーフェスの塗りと 1px の枠を持たせ、どこが押せるかを一目で分かるようにする -->
+        <Style x:Key="ChromeButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="{StaticResource FontUi}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
+            <Setter Property="Background" Value="{DynamicResource BrushSurfaceRaised}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushLine}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Margin" Value="3,0" />
+            <Setter Property="MinWidth" Value="44" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+                                <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource BrushAccentDim}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- 主要な操作 (今すぐ送信 / 承認 / 保存): アクセントの枠と、テーマ色を暗く落とした塗り -->
+        <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource ChromeButton}">
+            <Setter Property="Background" Value="{DynamicResource BrushChoiceSelected}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+
+        <!-- SETTINGS の選択ボタン / 操作ボタン。選択中の強調 (アクセント枠 + 塗り) は
+             MainWindow.Settings.cs の SetSettingsChoice が Background / BorderBrush / Foreground のリソース参照で切り替える。 -->
+        <Style x:Key="SettingsChoiceButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="{StaticResource FontUi}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushText}" />
+            <Setter Property="Background" Value="{DynamicResource BrushSurfaceRaised}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushLine}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="MinWidth" Value="88" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Highlight" CornerRadius="6" Background="{StaticResource BrushTransparent}" IsHitTestVisible="False" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushHoverHighlight}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushPressHighlight}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- カラーテーマの色見本ボタン (設定画面の「外観・カラーテーマ」)。中身は色の丸 + 名前。 -->
+        <Style x:Key="ThemeSwatchButton" TargetType="Button" BasedOn="{StaticResource SettingsChoiceButton}">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Width" Value="196" />
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+        </Style>
+        <!-- SETTINGS の 1 項目 = 1 カード (タイトル -> ボタン群 -> 解説 の 3 段) -->
+        <Style x:Key="SettingsCard" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushEdgeGlow}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource BrushWindowBackground}" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style x:Key="SettingsCardTitle" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
+        </Style>
+        <Style x:Key="SettingsCardHint" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextDim}" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+        </Style>
+        <Style x:Key="SettingsCardNote" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextNote}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="TextTrimming" Value="None" />
+            <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
+            <Setter Property="LineHeight" Value="19" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <!-- 設定画面の 1 行の切り替え (左にラベル、右に ON / OFF のボタン) -->
+        <Style x:Key="SettingsToggleLabel" TargetType="TextBlock" BasedOn="{StaticResource TextBase}">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="None" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,0,12,0" />
+        </Style>
+
+        <!-- 細いダークのスクロールバー (アプリ全体の暗い画面に合わせる。つまみだけの角丸 4、ホバーで明るく) -->
+        <SolidColorBrush x:Key="BrushScrollThumb" Color="#FF3A434E" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushScrollThumbHover" Color="#FF55606D" po:Freeze="True" />
+        <Style x:Key="ScrollThumb" TargetType="Thumb">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Bar" CornerRadius="4" Background="{DynamicResource BrushScrollThumb}" />
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource BrushScrollThumbHover}" />
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="Bar" Property="Background" Value="{DynamicResource BrushScrollThumbHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollBar">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
+            <Setter Property="Background" Value="{StaticResource BrushTransparent}" />
+            <Setter Property="Width" Value="8" />
+            <Setter Property="MinWidth" Value="8" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Border Background="{TemplateBinding Background}">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True">
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource ScrollThumb}" />
+                                </Track.Thumb>
+                            </Track>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto" />
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="Height" Value="8" />
+                    <Setter Property="MinHeight" Value="8" />
+                    <Setter Property="Margin" Value="0,4,0,0" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Border Background="{TemplateBinding Background}">
+                                    <Track x:Name="PART_Track" IsDirectionReversed="False">
+                                        <Track.Thumb>
+                                            <Thumb Style="{StaticResource ScrollThumb}" />
+                                        </Track.Thumb>
+                                    </Track>
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Full 画面の機能ブロック (Bento カード): 角丸 12 -->
+        <Style x:Key="BlockPanel" TargetType="Border">
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource BrushSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushLine}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="16,4,16,14" />
+        </Style>
+        <!-- ブロックの中の小さなまとまり (指標のミニブロック / ピア行 / 通知): 角丸 8 -->
+        <Style x:Key="MiniBlock" TargetType="Border">
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Background" Value="{DynamicResource BrushSurfaceRaised}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushLine}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,8" />
+        </Style>
+        <!-- 角丸ミニチップ (操作ガイド / システム状態のバッジ): 角丸 6 -->
+        <Style x:Key="ChipBlock" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="{DynamicResource BrushSurfaceRaised}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushLine}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="Margin" Value="0,0,6,6" />
+        </Style>
+
+        <!-- MiniCapsule の右端アイコンボタン (中身は Image)。ヒットテスト領域は 28 x 36 (透明の Grid 全体)、
+             見た目は中央の直径 28 の円。ホバーで #14FFFFFF の丸いハイライト。Background / BorderBrush はピン留め ON の発光に使う。 -->
+        <Style x:Key="CapsuleIconButton" TargetType="Button">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Padding" Value="5" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="Foreground" Value="{StaticResource BrushIconStroke}" />
+            <Setter Property="Background" Value="{StaticResource BrushTransparent}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrushTransparent}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="ToolTipService.InitialShowDelay" Value="400" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="{StaticResource BrushTransparent}">
+                            <Border x:Name="Root" Width="28" Height="28" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="{TemplateBinding Padding}" VerticalAlignment="Center">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Highlight" Width="28" Height="28" CornerRadius="14" VerticalAlignment="Center" Background="{StaticResource BrushTransparent}" IsHitTestVisible="False" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushHoverHighlight}" />
+                                <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushPressHighlight}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ThreeRingHud のヘッダーのアイコンボタン: ヒットテスト領域 32 x 28、見た目は直径 24 の円 (カプセルと同じ発光表現) -->
+        <Style x:Key="HudIconButton" TargetType="Button" BasedOn="{StaticResource CapsuleIconButton}">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="4" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="{StaticResource BrushTransparent}">
+                            <Border x:Name="Root" Width="24" Height="24" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Highlight" Width="24" Height="24" CornerRadius="12" Background="{StaticResource BrushTransparent}" IsHitTestVisible="False" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushHoverHighlight}" />
+                                <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushPressHighlight}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- MiniCapsule の状態チップ (半透明の角丸ミニバッジ)。表示専用。 -->
+        <Style x:Key="CapsuleChip" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource BrushChipSurface}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrushChipLine}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="7,0,8,0" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- MiniCapsule の接続チップ (押すとクイックピア接続リストを開閉する)。見た目は CapsuleChip と同じ。 -->
+        <Style x:Key="CapsuleChipButton" TargetType="Button">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="7,0,8,0" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="{StaticResource BrushChipSurface}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrushChipLine}" />
+            <Setter Property="Foreground" Value="{StaticResource BrushIconStroke}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                            </Border>
+                            <Border x:Name="Highlight" CornerRadius="11" Background="{StaticResource BrushTransparent}" IsHitTestVisible="False" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushHoverHighlight}" />
+                                <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushPressHighlight}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Application.Resources>
+</Application>

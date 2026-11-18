@@ -1,0 +1,111 @@
+{
+  "application": {
+    "name": "1210M14R10",
+    "version": "1.5.9",
+    "log_level": "INFO"
+  },
+  "update": {
+    "github_repository": "https://github.com/seisuma2-sketch/1210M14R10",
+    "check_on_startup": true,
+    "include_prerelease": false,
+    "allow_unsigned_peer_update": false
+  },
+  "network": {
+    "ble_manufacturer_id": 4624,
+    "ble_advertisement_interval_ms": 250,
+    "udp_vision_port": 50060,
+    "udp_command_port": 50061,
+    "tcp_control_port": 50055,
+    "tcp_data_port": 50056,
+    "wifi_direct_subnet": "192.168.137.0/24",
+    "wifi_direct_enabled": true,
+    "wifi_direct_ssid_prefix": "DIRECT-1210-",
+    "allow_lan_path": false,
+    "wifi_direct_large_transfer_seconds": 300.0,
+    "wifi_direct_min_file_bytes": 1,
+    "bluetooth_estimated_bytes_per_second": 50000.0,
+    "wifi_direct_idle_teardown_seconds": 0.0,
+    "broadcast_mode_enabled": false,
+    "transfer_boost_enabled": true,
+    "wifi_power_boost_enabled": false,
+    "power_overlay_boost_enabled": true,
+    "transfer_speed_mode": "Stable10M"
+  },
+  "vision": {
+    "camera_index": 0,
+    "frame_width": 320,
+    "frame_height": 240,
+    "target_fps": 15,
+    "buffer_size": 1,
+    "model_path": "hand_landmarker.task",
+    "sleep_timeout_seconds": 10.0,
+    "sleep_fps": 0.0,
+    "active_fps": 15.0,
+    "still_hand_fps": 7.5,
+    "still_hand_seconds": 0.5,
+    "still_hand_speed_threshold": 0.10,
+    "python_executable": "",
+    "auto_wake_seconds": 12.0,
+    "dark_brightness_threshold": 45.0,
+    "far_hand_size_threshold": 0.14,
+    "low_confidence_threshold": 0.70
+  },
+  "gesture": {
+    "pinch_threshold": 0.048,
+    "pinch_release_threshold": 0.068,
+    "middle_pinch_threshold": 0.052,
+    "middle_pinch_release_threshold": 0.072,
+    "fist_finger_curl_threshold": 0.095,
+    "push_scale_ratio_threshold": 1.40,
+    "swipe_velocity_threshold": 0.75,
+    "throw_cooldown_seconds": 2.0,
+    "mouse_smoothing_factor": 0.35
+  },
+  "power": {
+    "sleep_watts": 0.02,
+    "mini_capsule_watts": 0.03,
+    "full_watts": 0.03,
+    "three_ring_hud_watts": 0.02,
+    "edge_sensor_watts": 0.01,
+    "active_min_watts": 0.47,
+    "active_max_watts": 0.70,
+    "log_enabled": true,
+    "log_file_name": "power_consumption_log.csv",
+    "log_interval_seconds": 60.0,
+    "log_max_bytes": 10485760
+  },
+  "hook": {
+    "alternate_hud_keys_enabled": false,
+    "photo_dwell_seconds": 2.0
+  },
+  "ui": {
+    "edge_reveal_width": 320.0,
+    "edge_reveal_delay_ms": 0,
+    "received_card_seconds": 20.0,
+    "toggle_hotkey": "Alt+Shift+C",
+    "capsule_theme": "EmeraldGreen",
+    "idle_form": "edge",
+    "orb_edge_magnet": true,
+    "orb_x": null,
+    "orb_y": null,
+    "z_order_mode": "Topmost",
+    "orb_vitals": true,
+    "auto_load_screenshot": false,
+    "cpu_ambient_aura": true,
+    "recent_clipboard": true,
+    "sync_ui_with_orb_color": true,
+    "orb_state_color_sync": true,
+    "ui_theme": "Dark",
+    "allow_pipe_auto_send": false
+  },
+  "receive": {
+    "save_directory": "downloads",
+    "photo_save_directory_mode": "pictures",
+    "photo_sub_folder": "1210M14R10",
+    "photo_custom_directory": "",
+    "auto_sort_by_peer": false
+  },
+  "clipboard": {
+    "send_hotkey": "Ctrl+Alt+Shift+C"
+  }
+}

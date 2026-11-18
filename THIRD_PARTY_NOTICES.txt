@@ -1,0 +1,48 @@
+1210M14R10 - THIRD PARTY NOTICES
+======================================================================
+
+This distribution bundles a Python runtime in the folder "python" so that
+the vision engine (vision_engine.py) runs without installing Python.
+The components below are redistributed unmodified under their own
+licenses. The full license texts are included in this distribution at
+the paths shown (relative to the folder that contains 1210M14R10.exe).
+
+Component                Version      License                         License text
+-----------------------  -----------  ------------------------------  ------------------------------------------------------------
+Python (embeddable)      3.13.17      PSF-2.0                         python\LICENSE.txt
+absl-py                  2.5.1        Apache-2.0                      python\Lib\site-packages\absl_py-2.5.1.dist-info\licenses\LICENSE
+certifi                  2026.10.23   MPL-2.0                         python\Lib\site-packages\certifi-2026.10.23.dist-info\licenses\LICENSE
+cffi                     2.1.1        MIT-0                           python\Lib\site-packages\cffi-2.1.1.dist-info\licenses\LICENSE
+contourpy                1.4.0        BSD-3-Clause                    python\Lib\site-packages\contourpy-1.4.0.dist-info\licenses\LICENSE
+cycler                   0.12.1       BSD-3-Clause                    python\Lib\site-packages\cycler-0.12.1.dist-info\LICENSE
+flatbuffers              25.12.19     Apache-2.0                      (see note 1)
+fonttools                4.67.0       MIT                             python\Lib\site-packages\fonttools-4.67.0.dist-info\licenses\LICENSE
+kiwisolver               1.5.1        BSD-3-Clause                    python\Lib\site-packages\kiwisolver-1.5.1.dist-info\licenses\LICENSE
+matplotlib               3.11.2       Matplotlib License (PSF-based)  python\Lib\site-packages\matplotlib-3.11.2.dist-info\LICENSE
+mediapipe                1.1.1        Apache-2.0                      python\Lib\site-packages\mediapipe-1.1.1.dist-info\licenses\LICENSE (and NOTICE)
+numpy                    2.5.4        BSD-3-Clause and others         python\Lib\site-packages\numpy-2.5.4.dist-info\licenses\
+opencv-contrib-python    5.0.0.93     Apache-2.0                      python\Lib\site-packages\opencv_contrib_python-5.0.0.93.dist-info\LICENSE.txt
+                                                                      (third party: LICENSE-3RD-PARTY.txt in the same folder)
+packaging                26.3         Apache-2.0 OR BSD-2-Clause      python\Lib\site-packages\packaging-26.3.dist-info\licenses\
+pillow                   13.0.0       MIT-CMU                         python\Lib\site-packages\pillow-13.0.0.dist-info\licenses\LICENSE
+pycparser                3.12         BSD-3-Clause                    python\Lib\site-packages\pycparser-3.12.dist-info\licenses\LICENSE
+pyparsing                3.3.3        MIT                             python\Lib\site-packages\pyparsing-3.3.3.dist-info\licenses\LICENSE
+python-dateutil          3.0.0        Apache-2.0 / BSD-3-Clause       python\Lib\site-packages\python_dateutil-3.0.0.dist-info\licenses\LICENSE
+six                      1.17.0       MIT                             python\Lib\site-packages\six-1.17.0.dist-info\LICENSE
+sounddevice              0.5.6        MIT                             python\Lib\site-packages\sounddevice-0.5.6.dist-info\licenses\LICENSE
+tzdata                   2026.5       Apache-2.0                      python\Lib\site-packages\tzdata-2026.5.dist-info\licenses\
+
+MediaPipe Tasks model (hand_landmarker.task): Apache-2.0, Copyright Google LLC
+(same license text as mediapipe above).
+
+Note 1: the flatbuffers wheel does not ship a license file. flatbuffers
+(Copyright Google Inc.) is licensed under the Apache License 2.0, whose
+full text is identical to
+python\Lib\site-packages\mediapipe-1.1.1.dist-info\licenses\LICENSE.
+
+Note 2: certifi is distributed under the Mozilla Public License 2.0. Its
+source code is included as-is in python\Lib\site-packages\certifi and is
+also available from https://github.com/certifi/python-certifi.
+
+The bundled package list with exact versions is in
+python\python_requirements.txt.

@@ -1,0 +1,1383 @@
+<Window x:Class="_1210M14R10.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:_1210M14R10"
+        Title="1210M14R10"
+        Icon="pack://application:,,,/app.ico"
+        Width="1240" Height="780" MinWidth="960" MinHeight="600"
+        SizeToContent="Manual"
+        WindowStartupLocation="CenterScreen"
+        AllowsTransparency="False"
+        WindowStyle="SingleBorderWindow"
+        ResizeMode="CanResize"
+        Background="{DynamicResource BrushBackground}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        MouseEnter="Window_MouseEnter"
+        MouseLeave="Window_MouseLeave"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        AllowDrop="True"
+        DragEnter="Window_DragOver"
+        DragOver="Window_DragOver"
+        Drop="Window_Drop">
+
+    <!-- Spec 7.2: GPU composition kept on. No AllowsTransparency, custom chrome via WindowChrome. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0"
+                      GlassFrameThickness="0"
+                      ResizeBorderThickness="4"
+                      CornerRadius="0"
+                      UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+
+    <!-- アプリの外枠: 未接続 = 緑 (BrushFrame)、要求中 / 承認待ち = アンバー、接続完了 = ネオンライム (ApplyLinkVisuals)。
+         太さは FrameThickness (Full / ThreeRingHud)。MiniCapsule / TopEdgeSensor は 0 にして CapsuleBorder で縁取る。 -->
+    <Border x:Name="OuterBorder" BorderBrush="{DynamicResource BrushFrame}" BorderThickness="2">
+        <Grid>
+
+            <!-- ============================================================
+                 Mode 1: Full (THROW DECK) 1240 x 780
+                 2026-11-08 UI 刷新: 機能ごとの角丸ブロック (Bento カード) に分け、右カラムは
+                 接続・ピア (最優先) / 通信の診断 (問題がある時だけ) / ビジョンと電力 / システム状態 の 4 ブロックを縦に並べる。
+                 ============================================================ -->
+            <!-- UI テーマ (ライト / ミュートスレート) の下地の色は、このルートのリソースへ差し込む (ApplyUiAccent)。背景もここで塗る。 -->
+            <Grid x:Name="FullRoot" Background="{DynamicResource BrushBackground}" MouseRightButtonUp="FullRoot_MouseRightButtonUp">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="48" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="30" />
+                </Grid.RowDefinitions>
+
+                <!-- Title bar: 角括弧のない、見やすいソフトブロックのボタン群 -->
+                <Grid Grid.Row="0"
+                      Background="{DynamicResource BrushSurface}"
+                      MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
+                        <TextBlock Text="●" Style="{StaticResource TextBase}" FontSize="14" Foreground="{DynamicResource BrushAccent}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                        <TextBlock Text="1210M14R10" Style="{StaticResource TextTitle}" FontSize="15" VerticalAlignment="Center" />
+                        <TextBlock Text="THROW DECK" Style="{StaticResource TextDim}" Margin="12,1,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <!-- 更新の確認 / ダウンロード中のチップ (進捗 % は 1% 刻みの通知の時だけ書き換える) -->
+                        <Border x:Name="UpdateCheckingChip" Style="{StaticResource ChipBlock}" Margin="6,0" Padding="10,4" VerticalAlignment="Center" Visibility="Collapsed"
+                                BorderBrush="{DynamicResource BrushAccent}"
+                                ToolTip="新しい版を確認 / ダウンロードしています。終わる前にアプリを閉じると中断され、次の起動で確認し直します">
+                            <TextBlock x:Name="UpdateCheckingText" Text="[ WAIT ] 更新を確認中" Style="{StaticResource TextUi}" FontSize="12" Foreground="{DynamicResource BrushAccentBright}" />
+                        </Border>
+                        <Button x:Name="UpdateButton" Content="更新" Style="{StaticResource PrimaryButton}" Height="30" Visibility="Collapsed" Click="UpdateButton_Click" ToolTip="ダウンロード済みの新しい版に更新して再起動する (押さなければ次にアプリを終了した時に更新)" />
+                        <Button Content="設定" Style="{StaticResource ChromeButton}" Height="30" Click="SettingsButton_Click" ToolTip="基本設定 (外観・カラーテーマ / カメラ / ジェスチャー感度 / 保存先フォルダ / スタートアップ / 「送る」メニュー / 更新の確認)" />
+                        <Button Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)" />
+                        <Button Content="カプセル" Style="{StaticResource ChromeButton}" Height="30" Click="ToCapsuleButton_Click" ToolTip="画面上部の 1 行のミニカプセルにたたむ" />
+                        <Button Content="オーブ" Style="{StaticResource ChromeButton}" Height="30" Click="ToOrbButton_Click" ToolTip="デスクトップ常駐のフローティングオーブにたたむ (Ctrl + O)" />
+                        <Button x:Name="MaximizeButton" Content="最大化" Style="{StaticResource ChromeButton}" Height="30" Click="MaximizeButton_Click" ToolTip="最大化 / 元のサイズ (タイトルバーのダブルクリックでも切り替え)" />
+                        <Button Content="閉じる" Style="{StaticResource ChromeButton}" Height="30" Click="CloseButton_Click" ToolTip="アプリを終了する" />
+                    </StackPanel>
+                    <Border VerticalAlignment="Bottom" Height="1" Background="{DynamicResource BrushLine}" />
+                </Grid>
+
+                <!-- Body -->
+                <Grid Grid.Row="1" Margin="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="420" />
+                    </Grid.ColumnDefinitions>
+
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="14" />
+                            <RowDefinition Height="230" />
+                        </Grid.RowDefinitions>
+
+                        <!-- HAND RADAR ブロック: 手のランドマーク + 認識不良の理由バッジ + 日本語の操作ガイド (角丸ミニチップ) -->
+                        <Border Grid.Row="0"
+                                Style="{StaticResource BlockPanel}"
+                                Padding="0"
+                                Cursor="Hand"
+                                ToolTip="クリックでカメラを起動します"
+                                MouseLeftButtonDown="RadarPanel_MouseLeftButtonDown">
+                            <Grid>
+                                <TextBlock Text="ハンドレーダー" Style="{StaticResource TextSection}" Margin="18,14,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                                <TextBlock x:Name="RadarStatusText" Style="{StaticResource TextDim}" Margin="0,16,18,0" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                                <!-- 認識しにくい理由 (暗すぎる / 遠い / 逆光で不安定)。カメラ稼働中に理由がある間だけ、背景付きの角丸の警告バッジで出す (OnVisionQualityChanged) -->
+                                <Border x:Name="RadarQualityBadge"
+                                        Visibility="Collapsed"
+                                        CornerRadius="6"
+                                        Background="{DynamicResource BrushLinkPendingSurface}"
+                                        BorderBrush="{DynamicResource BrushLinkPending}"
+                                        BorderThickness="1"
+                                        Padding="10,4"
+                                        Margin="0,42,18,0"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Top"
+                                        IsHitTestVisible="False">
+                                    <TextBlock x:Name="RadarQualityText" Style="{StaticResource TextUi}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource BrushLinkPending}" />
+                                </Border>
+                                <local:HandRadarHost x:Name="RadarHost" Margin="18,48,18,18" />
+                                <WrapPanel Margin="16,0,16,10" HorizontalAlignment="Left" VerticalAlignment="Bottom" IsHitTestVisible="False">
+                                    <Border Style="{StaticResource ChipBlock}">
+                                        <TextBlock Text="パー -> グー : チャージ" Style="{StaticResource TextUi}" FontSize="12" />
+                                    </Border>
+                                    <Border Style="{StaticResource ChipBlock}">
+                                        <TextBlock Text="前に押し出す : 送信" Style="{StaticResource TextUi}" FontSize="12" />
+                                    </Border>
+                                    <Border Style="{StaticResource ChipBlock}">
+                                        <TextBlock Text="左右スワイプ : デスクトップ切替" Style="{StaticResource TextUi}" FontSize="12" />
+                                    </Border>
+                                    <Border Style="{StaticResource ChipBlock}">
+                                        <TextBlock Text="右クリック / Copilot キー : 3連リング" Style="{StaticResource TextUi}" FontSize="12" />
+                                    </Border>
+                                </WrapPanel>
+
+                                <!-- File received card (non-image files / ZIP). Shown at the top of the radar area. -->
+                                <Border x:Name="FileReceivedCard"
+                                        Visibility="Collapsed"
+                                        Width="520"
+                                        Margin="0,48,0,0"
+                                        Padding="16,12,12,12"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Top"
+                                        Cursor="Arrow"
+                                        CornerRadius="10"
+                                        Background="{DynamicResource BrushSurfaceRaised}"
+                                        BorderBrush="{DynamicResource BrushLinked}"
+                                        BorderThickness="2"
+                                        MouseLeftButtonDown="FileReceivedCard_MouseLeftButtonDown">
+                                    <StackPanel>
+                                        <TextBlock Text="● ファイルを受信しました" Style="{StaticResource TextSection}" Foreground="{DynamicResource BrushLinked}" Margin="0,0,0,4" />
+                                        <TextBlock x:Name="FileCardNameText" Style="{StaticResource TextBase}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="FileCardInfoText" Style="{StaticResource TextDim}" Margin="0,2,0,0" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                                            <Button Content="開く" Style="{StaticResource PrimaryButton}" FontSize="13.5" Height="32" Padding="16,0" Click="FileCardOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
+                                            <Button Content="保存先を表示" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="FileCardShowButton_Click" ToolTip="保存先のフォルダでこのファイルの位置をフォルダ表示で開く" />
+                                            <Button Content="閉じる" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="FileCardCloseButton_Click" ToolTip="このカードを閉じる" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Row="2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="14" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- THROW DECK ブロック: プレビュー (破線の角丸の受け皿) + ドラッグ & ドロップでの装填 -->
+                            <Border x:Name="DeckPanel"
+                                    Grid.Column="0"
+                                    Style="{StaticResource BlockPanel}"
+                                    AllowDrop="True"
+                                    DragEnter="DeckPanel_DragOver"
+                                    DragOver="DeckPanel_DragOver"
+                                    DragLeave="DeckPanel_DragLeave"
+                                    Drop="DeckPanel_Drop">
+                                <Grid Margin="0,0,0,0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="THROW DECK (送信デッキ)" Style="{StaticResource TextSection}" Margin="0,10,0,8" />
+
+                                    <!-- プレビュー枠: クリックでもファイルを選べる (ドラッグ & ドロップと同じく装填だけ。送信は「今すぐ送信」/ THROW) -->
+                                    <Grid Grid.Row="1" Grid.Column="0" Cursor="Hand" MouseLeftButtonUp="DeckPreview_MouseLeftButtonUp" ToolTip="クリックしてファイルを選ぶ (ドラッグ &amp; ドロップでも装填できます)">
+                                        <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource BrushBackground}" Stroke="{DynamicResource BrushLine}" StrokeThickness="1.5" StrokeDashArray="4 3" />
+                                        <TextBlock x:Name="DeckPlaceholderText" Text="ここにドロップ&#x0a;またはクリックで選択" Style="{StaticResource TextDim}" FontSize="13" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="None" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <!-- Extension badge for non-image items: PDF / ZIP / FOLDER / 3 ITEMS -->
+                                        <TextBlock x:Name="DeckBadgeText"
+                                                   Visibility="Collapsed"
+                                                   Style="{StaticResource TextBase}"
+                                                   FontSize="22"
+                                                   FontWeight="Bold"
+                                                   Foreground="{DynamicResource BrushAccentBright}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   TextAlignment="Center"
+                                                   TextWrapping="Wrap" />
+                                        <Image x:Name="DeckPreviewImage" Margin="5" Stretch="Uniform" RenderOptions.BitmapScalingMode="LowQuality" />
+                                    </Grid>
+
+                                    <StackPanel Grid.Row="1" Grid.Column="2" VerticalAlignment="Top">
+                                        <TextBlock x:Name="DeckNameText" Style="{StaticResource TextValue}" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource BrushAccentBright}" />
+                                        <TextBlock x:Name="DeckInfoText" Style="{StaticResource TextDim}" />
+                                        <TextBlock x:Name="DeckStatusText" Style="{StaticResource TextValue}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,-3,0">
+                                        <Button x:Name="DeckBrowseButton" Content="ファイル選択" Style="{StaticResource ChromeButton}" Click="DeckBrowseButton_Click" ToolTip="ファイルを選んで THROW DECK に装填 (複数選択可。送信時に ZIP へまとめる)" />
+                                        <Button x:Name="DeckSendButton" Content="今すぐ送信" Style="{StaticResource PrimaryButton}" IsEnabled="False" Click="DeckSendButton_Click" ToolTip="装填中の項目を今すぐ送信 (THROW と同じ)" />
+                                        <Button x:Name="DeckClearButton" Content="クリア" Style="{StaticResource ChromeButton}" IsEnabled="False" Click="DeckClearButton_Click" ToolTip="装填を解除" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- EVENTS ブロック: イベントログ (等幅) -->
+                            <Border Grid.Column="2" Style="{StaticResource BlockPanel}">
+                                <StackPanel>
+                                    <TextBlock Text="イベント" Style="{StaticResource TextSection}" Margin="0,10,0,8" />
+                                    <TextBlock x:Name="EventLogText" Style="{StaticResource TextMono}" Foreground="{DynamicResource BrushTextDim}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" LineHeight="17" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- 右カラム (Bento): ブロックはスクロール領域に入れ、画面の高さが足りない時
+                         (16:9 ノートの 125% / 150% 表示、最小サイズに縮めた時等) もスクロールで全項目を操作できるようにする。
+                         承認バーはスクロール領域の外 (この Grid 全体をレイアウト スロットとする下端オーバーレイ) に置き、
+                         スクロール位置に関係なく常に見える位置に出す。 -->
+                    <Grid x:Name="StatusGrid" Grid.Column="2" SizeChanged="ApprovalLayout_SizeChanged">
+                        <ScrollViewer x:Name="StatusScroll"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Focusable="False">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <!-- 1. 【最優先】接続・ピア: 接続状態のバナー、送信ボタン、周辺 PC の一覧 -->
+                                <Border Grid.Row="0" Style="{StaticResource BlockPanel}" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,12,0,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="PEERS &amp; LINK" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
+                                            <TextBlock Text="接続・ピア" Style="{StaticResource TextSection}" Margin="0" />
+                                        </DockPanel>
+                                        <Border Style="{StaticResource MiniBlock}" Padding="12,10">
+                                            <StackPanel>
+                                                <TextBlock x:Name="LinkBannerText" Text="○ 未接続" Style="{StaticResource TextBase}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextDim}" />
+                                                <TextBlock x:Name="LinkText" Style="{StaticResource TextValue}" Margin="0,6,0,0" />
+                                                <TextBlock x:Name="TransferText" Style="{StaticResource TextDim}" Margin="0,2,0,0" />
+                                                <!-- 使っている経路と、LAN / Wi-Fi Direct を使わなかった理由 (全文は ToolTip) -->
+                                                <TextBlock x:Name="PathText" Style="{StaticResource TextDim}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </Border>
+                                        <WrapPanel Margin="-3,10,0,0">
+                                            <Button x:Name="SendFileButton" Content="ファイル送信" Style="{StaticResource ChromeButton}" Click="SendFileButton_Click" ToolTip="ファイルを THROW DECK に装填 (接続中ならそのまま送信。複数選択は ZIP にまとめる)" />
+                                            <Button x:Name="SendFolderButton" Content="フォルダ送信" Style="{StaticResource ChromeButton}" Click="SendFolderButton_Click" ToolTip="フォルダを THROW DECK に装填 (接続中ならそのまま ZIP で送信)" />
+                                            <Button x:Name="HotSyncButton" Content="設定を比較" Style="{StaticResource ChromeButton}" IsEnabled="False" Click="HotSyncButton_Click" ToolTip="settings.json / vision_engine.py を相手と比較する (HotSync)" />
+                                            <Button x:Name="DisconnectButton" Content="切断" Style="{StaticResource ChromeButton}" IsEnabled="False" Click="DisconnectButton_Click" ToolTip="切断 / 接続要求の取り消し" />
+                                        </WrapPanel>
+                                        <!-- クリップボード: 常時・全自動の同期はせず、押した時 (または clipboard.send_hotkey) だけ今の内容を相手へ送る (接続中だけ押せる) -->
+                                        <StackPanel x:Name="ClipboardShareRow"
+                                                    Orientation="Horizontal"
+                                                    Margin="-3,6,0,0">
+                                            <Button x:Name="ClipboardShareButton"
+                                                    Content="クリップボード送信"
+                                                    Style="{StaticResource ChromeButton}"
+                                                    IsEnabled="False"
+                                                    ToolTipService.ShowOnDisabled="True"
+                                                    Click="ClipboardSendButton_Click"
+                                                    ToolTip="今のクリップボード (テキスト / 画像) を接続中の相手へ送る" />
+                                            <TextBlock x:Name="ClipboardHotkeyText" Style="{StaticResource TextDim}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                                        </StackPanel>
+
+                                        <TextBlock Text="周辺の PC (押すと接続を要求)" Style="{StaticResource TextMetricLabel}" Margin="0,14,0,6" />
+                                        <TextBlock x:Name="NoPeerText" Text="○ 近くに 1210M14R10 を起動した PC が見つかりません" Style="{StaticResource TextDim}" TextWrapping="Wrap" TextTrimming="None" />
+                                        <ItemsControl x:Name="PeerList" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type local:PeerRow}">
+                                                    <Border Style="{StaticResource MiniBlock}" Padding="10,6,6,6" Margin="0,0,0,6">
+                                                        <DockPanel LastChildFill="True">
+                                                            <Button x:Name="PeerRowButton"
+                                                                    DockPanel.Dock="Right"
+                                                                    Content="{Binding ButtonText, Mode=OneTime}"
+                                                                    IsEnabled="{Binding ButtonEnabled, Mode=OneTime}"
+                                                                    Style="{StaticResource ChromeButton}"
+                                                                    Foreground="{DynamicResource BrushText}"
+                                                                    Margin="6,0,0,0"
+                                                                    Tag="{Binding MachineName, Mode=OneTime}"
+                                                                    Click="PeerLinkButton_Click"
+                                                                    ToolTip="接続を要求 (相手の承認が必要)" />
+                                                            <TextBlock x:Name="PeerRowText" Text="{Binding DisplayLine, Mode=OneTime}" Style="{StaticResource TextUi}" FontSize="13" Foreground="{DynamicResource BrushText}" />
+                                                        </DockPanel>
+                                                    </Border>
+                                                    <!-- 行の色は状態のリソース キーで選ぶ (UI テーマで色が変わる)。カプセルの一覧は RowBrush (暗い表示用) のまま。 -->
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding RowKey, Mode=OneTime}" Value="BrushLinked">
+                                                            <Setter TargetName="PeerRowText" Property="Foreground" Value="{DynamicResource BrushLinked}" />
+                                                            <Setter TargetName="PeerRowButton" Property="Foreground" Value="{DynamicResource BrushLinked}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding RowKey, Mode=OneTime}" Value="BrushLinkPending">
+                                                            <Setter TargetName="PeerRowText" Property="Foreground" Value="{DynamicResource BrushLinkPending}" />
+                                                            <Setter TargetName="PeerRowButton" Property="Foreground" Value="{DynamicResource BrushLinkPending}" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 2. 通信の診断 (ブロック理由カード): ファイアウォールでの受信ブロック / Wi-Fi Direct への切り替え失敗が起きた時だけ出す。
+                                     理由と解決の操作 (firewall_allow.bat の場所を開く) をその場に置く (ShowNetworkDiagnostic)。 -->
+                                <Border x:Name="DiagnosticPanel"
+                                        Grid.Row="1"
+                                        Visibility="Collapsed"
+                                        Margin="0,0,0,12"
+                                        Padding="16,12,16,12"
+                                        CornerRadius="12"
+                                        Background="{DynamicResource BrushCoralSurface}"
+                                        BorderBrush="{DynamicResource BrushCoral}"
+                                        BorderThickness="1.5">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="通信の診断" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="DiagnosticTitleText" Style="{StaticResource TextBase}" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource BrushCoral}" TextWrapping="Wrap" TextTrimming="None" />
+                                        </DockPanel>
+                                        <TextBlock x:Name="DiagnosticReasonText" Style="{StaticResource SettingsCardNote}" Foreground="{DynamicResource BrushText}" Margin="0,8,0,0" />
+                                        <TextBlock x:Name="DiagnosticActionText" Style="{StaticResource SettingsCardNote}" />
+                                        <WrapPanel Margin="-3,10,0,0">
+                                            <Button x:Name="DiagnosticFirewallButton" Content="ファイアウォール許可スクリプトの実行確認" Style="{StaticResource PrimaryButton}" Click="DiagnosticFirewallButton_Click" ToolTip="firewall_allow.bat を選択した状態でエクスプローラーを開く (実行すると管理者の確認が出ます。相手の PC が原因の時は相手の PC でも実行してください)" />
+                                            <Button x:Name="DiagnosticRetryButton" Content="高速モードで再試行" Style="{StaticResource PrimaryButton}" Visibility="Collapsed" Click="DiagnosticRetryButton_Click" ToolTip="装填中の項目を、今の設定の経路 (Wi-Fi Direct / LAN) でもう一度送る" />
+                                            <Button x:Name="DiagnosticBluetoothButton" Content="今回だけ Bluetooth で送信する" Style="{StaticResource ChromeButton}" Visibility="Collapsed" Click="DiagnosticBluetoothButton_Click" ToolTip="装填中の項目を今回だけ Bluetooth RFCOMM で送る (Wi-Fi Direct より大幅に遅く、大きなファイルは時間がかかります。設定の経路は変えません)" />
+                                            <Button Content="閉じる" Style="{StaticResource ChromeButton}" Click="DiagnosticCloseButton_Click" ToolTip="このカードを閉じる (同じ問題が起きればまた表示します)" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 3. ビジョンと電力: 2 列のミニブロック (ラベル + 大きな数値) と、その下の詳細 -->
+                                <Border Grid.Row="2" Style="{StaticResource BlockPanel}" Margin="0,0,0,12">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,12,0,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="VISION &amp; POWER" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
+                                            <TextBlock Text="ビジョンと電力" Style="{StaticResource TextSection}" Margin="0" />
+                                        </DockPanel>
+                                        <UniformGrid Columns="2" Margin="-3,0,-3,0">
+                                            <Border Style="{StaticResource MiniBlock}" Margin="3">
+                                                <StackPanel>
+                                                    <TextBlock Text="カメラ" Style="{StaticResource TextMetricLabel}" />
+                                                    <TextBlock x:Name="CameraText" Style="{StaticResource TextMetricValue}" Text="停止中" />
+                                                    <TextBlock x:Name="EngineText" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource MiniBlock}" Margin="3">
+                                                <StackPanel>
+                                                    <TextBlock Text="認識の速さ" Style="{StaticResource TextMetricLabel}" />
+                                                    <TextBlock x:Name="FpsText" Style="{StaticResource TextMetricValue}" Text="--" />
+                                                    <TextBlock x:Name="FpsTargetText" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource MiniBlock}" Margin="3">
+                                                <StackPanel>
+                                                    <TextBlock Text="消費電力 (アプリの推定)" Style="{StaticResource TextMetricLabel}" />
+                                                    <TextBlock x:Name="AppPowerMetricText" Style="{StaticResource TextMetricValue}" Foreground="{DynamicResource BrushAccentBright}" Text="-- W" />
+                                                    <TextBlock x:Name="AppPowerText" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource MiniBlock}" Margin="3">
+                                                <StackPanel>
+                                                    <TextBlock Text="バッテリー" Style="{StaticResource TextMetricLabel}" />
+                                                    <TextBlock x:Name="BatteryText" Style="{StaticResource TextMetricValue}" Text="--" />
+                                                    <TextBlock x:Name="PowerSourceText" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                        <TextBlock x:Name="CpuText" Style="{StaticResource TextMono}" Foreground="{DynamicResource BrushTextDim}" Margin="0,8,0,0" />
+                                        <TextBlock x:Name="DischargeText" Style="{StaticResource TextMono}" Foreground="{DynamicResource BrushTextDim}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 4. システム状態: 開発者向けの細かいテレメトリをコンパクトなバッジで (等幅) -->
+                                <Border Grid.Row="3" Style="{StaticResource BlockPanel}">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,12,0,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="SYSTEM" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
+                                            <TextBlock Text="システム稼働ステータス" Style="{StaticResource TextSection}" Margin="0" />
+                                        </DockPanel>
+                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="EcoQosText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="AffinityText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="HookText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="NicText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="BleText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="BtText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="UdpText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        <Border Style="{StaticResource ChipBlock}" Margin="0"><TextBlock x:Name="TcpText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 承認バーを出している間だけ、その高さ分の余白を末尾に足す (重なって隠れた欄もスクロールで承認バーの上へ出せる)。
+                                     高さは KeepApprovalPanelVisible が状態の変化とレイアウトの変化の時だけ書き換える。 -->
+                                <Border x:Name="StatusBottomSpacer" Grid.Row="4" Height="0" />
+                            </Grid>
+                        </ScrollViewer>
+
+                        <!-- 承認バー (接続 / ファイル / HotSync)。1 件ずつ出す。承認待ちの間はアンバーで強く発光させる。
+                             スクロール領域の外で、右カラム全体 (StatusGrid) をレイアウト スロットとする下端オーバーレイにする。
+                             中は DockPanel で 承認 / 拒否 の行を DockPanel.Dock="Bottom" として最初に確保し、文章が長くてもボタンを押し出さない。
+                             ウィンドウの下端が作業領域 (タスクバーの上) より下にはみ出す時は KeepApprovalPanelVisible がはみ出し分だけ上へずらし、
+                             高さが足りなければ詳細を畳む。ZIndex はスクロール領域より大きく、背景は不透明なので下の欄のボタンへクリックが抜けない。 -->
+                        <Border x:Name="ApprovalPanel"
+                                Panel.ZIndex="100"
+                                VerticalAlignment="Bottom"
+                                SizeChanged="ApprovalLayout_SizeChanged"
+                                Visibility="Collapsed"
+                                Margin="0,12,0,0"
+                                Padding="14,10,10,10"
+                                CornerRadius="10"
+                                Background="{DynamicResource BrushLinkPendingSurface}"
+                                BorderBrush="{DynamicResource BrushLinkPending}"
+                                BorderThickness="2">
+                            <DockPanel LastChildFill="True">
+                                <StackPanel x:Name="ApprovalButtonRow" DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                                    <Button Content="承認" Style="{StaticResource ChromeButton}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource BrushLinked}" BorderBrush="{DynamicResource BrushLinked}" Height="34" Padding="22,0" Click="ApproveButton_Click" ToolTip="許可する" />
+                                    <Button Content="拒否" Style="{StaticResource ChromeButton}" FontSize="15" Height="34" Padding="22,0" Click="DenyButton_Click" ToolTip="拒否する" />
+                                </StackPanel>
+                                <!-- 文章部分は残りの高さに収め、はみ出した分は切り取る (子は無制限の高さで測られるため、本来の高さを DesiredSize で求められる) -->
+                                <StackPanel x:Name="ApprovalTextStack" ClipToBounds="True">
+                                    <TextBlock Text="● 承認待ち" Style="{StaticResource TextBase}" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource BrushLinkPending}" Margin="0,0,0,6" />
+                                    <TextBlock x:Name="ApprovalTitleText" Style="{StaticResource TextBase}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource BrushText}" TextWrapping="Wrap" TextTrimming="None" />
+                                    <TextBlock x:Name="ApprovalDetailText" Style="{StaticResource TextDim}" TextWrapping="Wrap" TextTrimming="None" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+
+                <!-- Received Photo Viewer: covers the body (radar / deck / status) while a received photo is shown.
+                     Close: image click / ESC / 閉じる (ESC). Opaque surface, no window transparency. -->
+                <Border x:Name="PhotoViewerOverlay"
+                        Grid.Row="1"
+                        Visibility="Collapsed"
+                        Margin="16"
+                        CornerRadius="12"
+                        Background="{DynamicResource BrushBackground}"
+                        BorderBrush="{DynamicResource BrushLinked}"
+                        BorderThickness="2">
+                    <Grid Margin="18,12,18,14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,10">
+                            <Button DockPanel.Dock="Right"
+                                    Content="閉じる (ESC)"
+                                    Style="{StaticResource ChromeButton}"
+                                    FontSize="13.5"
+                                    Height="32"
+                                    Padding="14,0"
+                                    Click="PhotoViewerCloseButton_Click"
+                                    ToolTip="通常の画面へ戻る (ESC / 画像クリック)" />
+                            <StackPanel>
+                                <TextBlock Text="● 受信した写真" Style="{StaticResource TextSection}" Foreground="{DynamicResource BrushLinked}" Margin="0,4,0,4" />
+                                <TextBlock x:Name="PhotoViewerNameText" Style="{StaticResource TextBase}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="PhotoViewerInfoText" Style="{StaticResource TextDim}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <Border Grid.Row="1"
+                                CornerRadius="10"
+                                Background="{DynamicResource BrushSurface}"
+                                BorderBrush="{DynamicResource BrushLine}"
+                                BorderThickness="1"
+                                Cursor="Hand"
+                                ToolTip="クリックで閉じる"
+                                MouseLeftButtonUp="PhotoViewerImage_MouseLeftButtonUp">
+                            <Grid>
+                                <TextBlock x:Name="PhotoViewerPlaceholderText" Text="読み込み中" Style="{StaticResource TextDim}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Image x:Name="PhotoViewerImage" Stretch="Uniform" StretchDirection="Both" Margin="8" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Grid>
+                        </Border>
+
+                        <DockPanel Grid.Row="2" LastChildFill="True" Margin="0,10,0,0">
+                            <TextBlock DockPanel.Dock="Left" Text="保存先" Style="{StaticResource TextDim}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <Button DockPanel.Dock="Right"
+                                    Content="保存先を表示"
+                                    Style="{StaticResource ChromeButton}"
+                                    Click="PhotoViewerShowButton_Click"
+                                    ToolTip="保存先のフォルダでこの画像の位置をフォルダ表示で開く" />
+                            <Button DockPanel.Dock="Right"
+                                    Content="開く"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Click="PhotoViewerOpenButton_Click"
+                                    ToolTip="この画像を既定のアプリ (フォト等) で開く" />
+                            <!-- 保存先のパス (選択してコピー可)。フォルダ表示はシェル API で依頼し、外部プロセスは起動しない (CLAUDE.md 5)。 -->
+                            <TextBox x:Name="PhotoViewerPathText"
+                                     IsReadOnly="True"
+                                     IsTabStop="False"
+                                     BorderThickness="0"
+                                     Background="{StaticResource BrushTransparent}"
+                                     Foreground="{DynamicResource BrushAccentBright}"
+                                     FontFamily="{StaticResource FontMono}"
+                                     FontSize="12"
+                                     VerticalAlignment="Center"
+                                     ToolTip="受信フォルダのパス (選択してコピーできます)" />
+                        </DockPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 基本設定: 「設定」で本体の上に重ねて開く (不透明。ポップアップ / 透過ウィンドウは使わない)。
+                     外観・カラーテーマとオーブの色変化は押した時点で反映・保存する (設定画面の最上段)。
+                     カメラ / ジェスチャー感度 / 保存先 / 通信経路 / 代替 HUD キーは「保存」で settings.json へ書き戻し、
+                     スタートアップ / 「送る」/ 信頼済み PC のリセット / firewall_allow.bat の場所を開くは押した時点で反映する。 -->
+                <Border x:Name="SettingsOverlay"
+                        Grid.Row="1"
+                        Visibility="Collapsed"
+                        Margin="16"
+                        CornerRadius="12"
+                        Background="{DynamicResource BrushBackground}"
+                        BorderBrush="{DynamicResource BrushAccent}"
+                        BorderThickness="2">
+                    <Grid Margin="22,10,22,14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="閉じる (ESC)" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="SettingsCloseButton_Click" ToolTip="保存せずに閉じる" />
+                            <StackPanel>
+                                <TextBlock Text="基本設定" Style="{StaticResource TextUi}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushText}" Margin="0,4,0,0" />
+                                <TextBlock Text="SETTINGS" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- 1 項目 = 1 カード。各カードは タイトル (● 名前 + 反映タイミング) -> ボタン群 -> 解説 の 3 段で統一する。
+                             選択中のボタンは SetSettingsChoice がアクセント枠 + 塗りで強調し、非選択はダークトーンにする。 -->
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <StackPanel Margin="0,4,8,0">
+                                <!-- 外観・カラーテーマ (押した時点で反映・保存)。10 色のボタンは設定画面を最初に開いた時に作る (BuildSettingsThemeButtons)。 -->
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 外観・カラーテーマ" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="押した時点で反映・保存" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <TextBlock Text="UI テーマ (Full 画面と設定画面の明るさ)" Style="{StaticResource SettingsToggleLabel}" Margin="0,10,0,6" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                            <Button x:Name="SettingsUiThemeDark" Style="{StaticResource SettingsChoiceButton}" Tag="uitheme:Dark" Click="SettingsAppearanceToggle_Click" ToolTip="暗い下地 (既定。ui.ui_theme = Dark)" />
+                                            <Button x:Name="SettingsUiThemeLight" Style="{StaticResource SettingsChoiceButton}" Tag="uitheme:Light" Click="SettingsAppearanceToggle_Click" ToolTip="白基調の明るい下地 (ui.ui_theme = Light。3連リング / カプセル / オーブは暗いまま)" />
+                                            <Button x:Name="SettingsUiThemeSlate" Style="{StaticResource SettingsChoiceButton}" Tag="uitheme:MutedSlate" Click="SettingsAppearanceToggle_Click" ToolTip="コントラストを抑えたスレート (ui.ui_theme = MutedSlate)" />
+                                        </StackPanel>
+                                        <TextBlock Text="カラーテーマ (オーブ / カプセルの色)" Style="{StaticResource SettingsToggleLabel}" Margin="0,0,0,6" />
+                                        <WrapPanel x:Name="SettingsThemePanel" Margin="0,0,0,2" />
+                                        <DockPanel Margin="0,4,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SettingsSyncUiOn" Style="{StaticResource SettingsChoiceButton}" Tag="sync:on" Click="SettingsAppearanceToggle_Click" ToolTip="Full / 3連リング / 設定画面の枠線・見出し・選択中のボタンをテーマ (オーブ) の色に合わせる (ui.sync_ui_with_orb_color = true)" />
+                                                <Button x:Name="SettingsSyncUiOff" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="sync:off" Click="SettingsAppearanceToggle_Click" ToolTip="Full / 設定画面は標準のライムに固定し、オーブ / カプセルだけテーマ色にする (ui.sync_ui_with_orb_color = false)" />
+                                            </StackPanel>
+                                            <TextBlock Text="画面全体の色をテーマ / オーブに合わせる" Style="{StaticResource SettingsToggleLabel}" />
+                                        </DockPanel>
+                                        <TextBlock Text="ON にすると、オーブが接続中のライム / 装填中のシアン / 低バッテリーの赤に変わった時も、画面全体のアクセントが同じ色になります。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- オーブの色変化・連動エフェクト (押した時点で反映・保存。右クリック メニューの動作設定と同じ値) -->
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● オーブの色変化・連動エフェクト" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="押した時点で反映・保存" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <DockPanel Margin="0,10,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SettingsOrbStateOn" Style="{StaticResource SettingsChoiceButton}" Tag="state:on" Click="SettingsAppearanceToggle_Click" ToolTip="接続中はライム、装填中はシアンに変える (ui.orb_state_color_sync = true)" />
+                                                <Button x:Name="SettingsOrbStateOff" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="state:off" Click="SettingsAppearanceToggle_Click" ToolTip="状態で色を変えず、常に選んだテーマの色にする (ui.orb_state_color_sync = false)" />
+                                            </StackPanel>
+                                            <TextBlock Text="接続・装填の状態でオーブの色を変える" Style="{StaticResource SettingsToggleLabel}" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,8,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SettingsVitalsOn" Style="{StaticResource SettingsChoiceButton}" Tag="vitals:on" Click="SettingsAppearanceToggle_Click" ToolTip="バッテリー 20% 以下で赤色巨星、AC 接続 / 満充電でキラッと瞬き、深夜は減光 (ui.orb_vitals = true)" />
+                                                <Button x:Name="SettingsVitalsOff" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="vitals:off" Click="SettingsAppearanceToggle_Click" ToolTip="電源の状態や時刻で見た目を変えない (ui.orb_vitals = false)" />
+                                            </StackPanel>
+                                            <TextBlock Text="PC バイタル連動 (低バッテリーで赤色巨星・深夜は減光)" Style="{StaticResource SettingsToggleLabel}" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,8,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SettingsAuraOn" Style="{StaticResource SettingsChoiceButton}" Tag="aura:on" Click="SettingsAppearanceToggle_Click" ToolTip="オーブ表示中だけ 5 秒ごとに CPU 使用率を見て、高負荷でアンバー / オレンジをコロナに混ぜる (ui.cpu_ambient_aura = true)" />
+                                                <Button x:Name="SettingsAuraOff" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="aura:off" Click="SettingsAppearanceToggle_Click" ToolTip="CPU 使用率を計測しない (ui.cpu_ambient_aura = false)" />
+                                            </StackPanel>
+                                            <TextBlock Text="PC 負荷オーラ (CPU 高負荷でアンバー / オレンジ)" Style="{StaticResource SettingsToggleLabel}" />
+                                        </DockPanel>
+                                        <DockPanel Margin="0,8,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SettingsMagnetOn" Style="{StaticResource SettingsChoiceButton}" Tag="magnet:on" Click="SettingsAppearanceToggle_Click" ToolTip="オーブを放した時、画面の端の近くなら端へ吸着させる (ui.orb_edge_magnet = true)" />
+                                                <Button x:Name="SettingsMagnetOff" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="magnet:off" Click="SettingsAppearanceToggle_Click" ToolTip="放した位置にそのまま置く (ui.orb_edge_magnet = false)" />
+                                            </StackPanel>
+                                            <TextBlock Text="画面端マグネット吸着" Style="{StaticResource SettingsToggleLabel}" />
+                                        </DockPanel>
+                                        <TextBlock Text="自動格納時のスタイル (ピン留め OFF のカプセル / リングからマウスが離れた時)" Style="{StaticResource SettingsToggleLabel}" Margin="0,12,0,6" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="SettingsIdleOrb" Style="{StaticResource SettingsChoiceButton}" Tag="idle:orb" Click="SettingsAppearanceToggle_Click" ToolTip="デスクトップにフローティングオーブを残す (ui.idle_form = orb)" />
+                                            <Button x:Name="SettingsIdleEdge" Style="{StaticResource SettingsChoiceButton}" Tag="idle:edge" Click="SettingsAppearanceToggle_Click" ToolTip="画面の端に完全に隠す (ui.idle_form = edge)" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● カメラ" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="SettingsCameraPanel" Margin="0,6,0,6" />
+                                        <TextBlock Text="手の認識に使うカメラです。番号は OpenCV / DirectShow の順で、多くの PC では一覧の順と同じです。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● ジェスチャー感度" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsSensitivityLow" Style="{StaticResource SettingsChoiceButton}" Tag="low" Click="SettingsSensitivityButton_Click" ToolTip="誤動作しにくい (つまむ / 押し出す / スワイプをはっきり大きく行う必要がある)" />
+                                            <Button x:Name="SettingsSensitivityNormal" Style="{StaticResource SettingsChoiceButton}" Tag="normal" Click="SettingsSensitivityButton_Click" ToolTip="仕様書 4.2 の既定値" />
+                                            <Button x:Name="SettingsSensitivityHigh" Style="{StaticResource SettingsChoiceButton}" Tag="high" Click="SettingsSensitivityButton_Click" ToolTip="反応しやすい (小さな動きでも認識する。誤動作は増える)" />
+                                        </UniformGrid>
+                                        <TextBlock x:Name="SettingsSensitivityText" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 受信ファイルの保存先" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsSaveDirDownloads" Content="既定 (ダウンロード)" Style="{StaticResource SettingsChoiceButton}" Tag="downloads" Click="SettingsSaveDirPresetButton_Click" ToolTip="この PC のダウンロード フォルダに保存する (既定。取得できない時だけ received_files)" />
+                                            <Button x:Name="SettingsSaveDirReceived" Content="received_files" Style="{StaticResource SettingsChoiceButton}" Tag="" Click="SettingsSaveDirPresetButton_Click" ToolTip="データフォルダの received_files に保存する" />
+                                            <Button x:Name="SettingsSaveDirBrowse" Content="参照..." Style="{StaticResource SettingsChoiceButton}" Click="SettingsSaveDirBrowseButton_Click" ToolTip="保存するフォルダを選ぶ" />
+                                        </StackPanel>
+                                        <TextBox x:Name="SettingsSaveDirText"
+                                                 IsReadOnly="True"
+                                                 IsTabStop="False"
+                                                 BorderThickness="0"
+                                                 Padding="0"
+                                                 Margin="0,4,0,0"
+                                                 TextWrapping="Wrap"
+                                                 Background="{StaticResource BrushTransparent}"
+                                                 Foreground="{DynamicResource BrushAccentBright}"
+                                                 FontFamily="{StaticResource FontMono}"
+                                                 FontSize="12"
+                                                 ToolTip="受信したファイルを保存するフォルダ (選択してコピーできます)" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 写真・画像の保存先" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsPhotoPictures" Content="ピクチャフォルダ" Style="{StaticResource SettingsChoiceButton}" Tag="pictures" Click="SettingsPhotoModeButton_Click" ToolTip="ピクチャ フォルダの中のサブフォルダに保存する (既定。receive.photo_save_directory_mode = pictures)" />
+                                            <Button x:Name="SettingsPhotoCustom" Content="フォルダ参照..." Style="{StaticResource SettingsChoiceButton}" Click="SettingsPhotoBrowseButton_Click" ToolTip="写真を保存するフォルダを選ぶ (receive.photo_save_directory_mode = custom)" />
+                                            <Button x:Name="SettingsPhotoSame" Content="ファイルと同じ" Style="{StaticResource SettingsChoiceButton}" Tag="same_as_files" Click="SettingsPhotoModeButton_Click" ToolTip="写真も一般のファイルと同じ保存先にする (従来の動作。receive.photo_save_directory_mode = same_as_files)" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                            <TextBlock Text="サブフォルダ" Style="{StaticResource SettingsCardNote}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBox x:Name="SettingsPhotoSubFolderBox"
+                                                     Width="220"
+                                                     Height="30"
+                                                     Padding="6,0"
+                                                     VerticalContentAlignment="Center"
+                                                     BorderThickness="1"
+                                                     BorderBrush="{DynamicResource BrushAccent}"
+                                                     Background="{DynamicResource BrushSurface}"
+                                                     Foreground="{DynamicResource BrushAccentBright}"
+                                                     CaretBrush="{DynamicResource BrushAccentBright}"
+                                                     FontFamily="{StaticResource FontMono}"
+                                                     FontSize="12"
+                                                     TextChanged="SettingsPhotoSubFolderBox_TextChanged"
+                                                     ToolTip="ピクチャ フォルダの中のフォルダ名 (既定 1210M14R10。1210M14R10/旅行 のように / で階層も指定できます)" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,0,0,6">
+                                            <Button x:Name="SettingsPhotoPeerOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsPhotoPeerButton_Click" ToolTip="送信元の PC 名のサブフォルダを自動で作って分ける (receive.auto_sort_by_peer = true)" />
+                                            <Button x:Name="SettingsPhotoPeerOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsPhotoPeerButton_Click" ToolTip="送信元に関係なく同じフォルダへ保存する (既定。receive.auto_sort_by_peer = false)" />
+                                        </UniformGrid>
+                                        <TextBox x:Name="SettingsPhotoDirText"
+                                                 IsReadOnly="True"
+                                                 IsTabStop="False"
+                                                 BorderThickness="0"
+                                                 Padding="0"
+                                                 Margin="0,4,0,0"
+                                                 TextWrapping="Wrap"
+                                                 Background="{StaticResource BrushTransparent}"
+                                                 Foreground="{DynamicResource BrushAccentBright}"
+                                                 FontFamily="{StaticResource FontMono}"
+                                                 FontSize="12"
+                                                 ToolTip="受信した写真・画像を保存するフォルダ (選択してコピーできます)" />
+                                        <TextBlock Text="対象: .jpg .jpeg .png .webp .bmp .gif .heic .heif .tif .tiff .ico。ZIP / PDF などその他のファイルは上の保存先のままです。受信が終わった後に写真だけをこのフォルダへ移します。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 通信経路と転送速度" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 でその場で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Columns="2" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsRouteStable" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" HorizontalContentAlignment="Left" Tag="stable" Click="SettingsRouteButton_Click" ToolTip="推奨。Wi-Fi Direct を常時維持し、ファイルは Wi-Fi Direct でしか送らない。パイプライン 64KB x 16 / ソケット バッファ 2 MB (transfer_speed_mode = Stable10M)" />
+                                            <Button x:Name="SettingsRouteTurbo" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" HorizontalContentAlignment="Left" Tag="turbo" Click="SettingsRouteButton_Click" ToolTip="Wi-Fi Direct を常時維持し、ファイルは Wi-Fi Direct でしか送らない。パイプライン 64KB x 64 / ソケット バッファ 4 MB、転送中は EcoQoS 解除 + 優先度 ABOVE_NORMAL (transfer_speed_mode = Turbo20M)" />
+                                            <Button x:Name="SettingsRoutePowerSave" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,0" HorizontalContentAlignment="Left" Tag="powersave" Click="SettingsRouteButton_Click" ToolTip="1 MiB 以上のファイルの時だけ Wi-Fi Direct へ切り替え、使わない時間が 20 秒続くと Bluetooth に戻して Wi-Fi を休ませる (wifi_direct_min_file_bytes = 1048576 / wifi_direct_idle_teardown_seconds = 20)" />
+                                            <Button x:Name="SettingsRouteBluetooth" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,0" HorizontalContentAlignment="Left" Tag="bluetooth" Click="SettingsRouteButton_Click" ToolTip="Wi-Fi Direct を使わず、すべて Bluetooth RFCOMM で送る (Wi-Fi Direct に対応していない PC 向け。wifi_direct_enabled = false)" />
+                                        </UniformGrid>
+                                        <TextBlock x:Name="SettingsRouteText" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="[ INFO ] 両方の PC で同じモードに設定してください。" Style="{StaticResource SettingsCardNote}" Foreground="{DynamicResource BrushLinkPending}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 転送ブースト" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で次の転送から反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsTransferBoostOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsTransferBoostButton_Click" ToolTip="ON: 送受信中のみCPUの省電力制限(EcoQoS)とWi-Fiの省電力モードを解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" />
+                                            <Button x:Name="SettingsTransferBoostOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsTransferBoostButton_Click" ToolTip="ON: 送受信中のみCPUの省電力制限(EcoQoS)とWi-Fiの省電力モードを解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" />
+                                        </UniformGrid>
+                                        <TextBlock Text="ON: 送受信中のみCPUの省電力制限(EcoQoS)とWi-Fiの省電力モード (バッテリー駆動時の電源プラン) を解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 電源モード自動昇格 (オーバーレイ)" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で次の転送から反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsPowerOverlayBoostOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsPowerOverlayBoostButton_Click" ToolTip="ON: 1 MiB 以上の転送開始時に Windows 電源モードを診断し、許可された環境では転送中のみ「最適なパフォーマンス」へ引き上げます (通常の Wi-Fi は切断しません)。OFF: 電源モードの診断・昇格を行いません。" />
+                                            <Button x:Name="SettingsPowerOverlayBoostOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsPowerOverlayBoostButton_Click" ToolTip="ON: 1 MiB 以上の転送開始時に Windows 電源モードを診断し、許可された環境では転送中のみ「最適なパフォーマンス」へ引き上げます (通常の Wi-Fi は切断しません)。OFF: 電源モードの診断・昇格を行いません。" />
+                                        </UniformGrid>
+                                        <TextBlock Text="ON: 1 MiB 以上の転送中に Windows 電源モード (オーバーレイ) を「最適なパフォーマンス」へ一時昇格します (標準権限で拒否される環境では現在の状態をログへ記録のみ。通常の Wi-Fi は切断しません)。OFF: 電源モードの昇格・診断を行いません。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● ブロードキャスト送信" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsBroadcastOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsBroadcastButton_Click" ToolTip="PEERS 一覧で複数の送信先を選び、1 回の THROW / 「送信」 で選んだ相手へ 1 台ずつ接続して送る (network.broadcast_mode_enabled = true)" />
+                                            <Button x:Name="SettingsBroadcastOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsBroadcastButton_Click" ToolTip="従来どおり 1 台と接続して送る (既定。network.broadcast_mode_enabled = false)" />
+                                        </UniformGrid>
+                                        <TextBlock Text="ON: PEERS 一覧で複数の送信先を選び、1 回の THROW / 「送信」 で選んだ相手へ順番に自動接続して一括送信します (常時 1 対 1 の自動リンクは一時停止します)。OFF: 通常の 1 対 1 通信です。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="送信対象を 1 台も選ばなければ、発見済みのすべての PC へ送ります。1 台ずつ 接続 -> 送信 -> 切断 を繰り返すため台数分の時間がかかります。「切断」 で残りを取り消せます。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 信頼済み PC" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="押した時点で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsTrustResetButton" Style="{StaticResource SettingsChoiceButton}" Click="SettingsTrustResetButton_Click" ToolTip="一度接続した PC の記録 (trusted_peers.json) をすべて消す。次からはどの PC も接続の確認と承認からやり直す" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="SettingsTrustText" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="● Windows ファイアウォール" Style="{StaticResource SettingsCardTitle}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                                            <Button Content="firewall_allow.bat の場所を開く" Style="{StaticResource SettingsChoiceButton}" Click="SettingsFirewallFolderButton_Click" ToolTip="firewall_allow.bat を選択した状態でエクスプローラーを開く (実行すると管理者の確認が出ます)" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="SettingsFirewallText" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="Wi-Fi Direct の接続は Windows ではパブリック ネットワークとして扱われます。ブロックされていると Wi-Fi Direct で受け取れません。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 代替 HUD キー" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsAltKeysOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsAltKeysButton_Click" ToolTip="Right Ctrl / F12 でも 3 連リング HUD を開閉する (そのキーは他のアプリに届かなくなります)" />
+                                            <Button x:Name="SettingsAltKeysOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsAltKeysButton_Click" ToolTip="Copilot キーだけで 3 連リング HUD を開閉する (既定)" />
+                                        </UniformGrid>
+                                        <TextBlock Text="Copilot キーが無い PC で、Right Ctrl / F12 でも 3 連リング HUD を開閉します (ON の間、そのキーは他のアプリに届きません)。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● アプリ呼び出しキー" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                                            <TextBox x:Name="SettingsToggleHotkeyBox"
+                                                     Width="180"
+                                                     Height="30"
+                                                     Margin="0,0,8,0"
+                                                     Padding="6,0"
+                                                     IsReadOnly="True"
+                                                     InputMethod.IsInputMethodEnabled="False"
+                                                     VerticalContentAlignment="Center"
+                                                     BorderThickness="1"
+                                                     BorderBrush="{DynamicResource BrushAccent}"
+                                                     Background="{DynamicResource BrushSurface}"
+                                                     Foreground="{DynamicResource BrushAccentBright}"
+                                                     CaretBrush="{DynamicResource BrushAccentBright}"
+                                                     FontFamily="{StaticResource FontMono}"
+                                                     FontSize="12"
+                                                     PreviewKeyDown="SettingsToggleHotkeyBox_PreviewKeyDown"
+                                                     ToolTip="ここをクリックして、使いたいキーの組み合わせ (例: Alt+Shift+C) を押す。Back / Delete で無効" />
+                                            <Button Content="既定 (Alt+Shift+C)" Style="{StaticResource SettingsChoiceButton}" Tag="default" Click="SettingsToggleHotkeyPresetButton_Click" ToolTip="既定のキー Alt+Shift+C に戻す" />
+                                            <Button Content="無効" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsToggleHotkeyPresetButton_Click" ToolTip="ショートカットキーを登録しない (ui.toggle_hotkey = 空)" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="SettingsToggleHotkeyStatus" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="押すとアプリを最前面に呼び出し、表示中にもう一度押すと格納します (Full は最小化)。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● Windows との連携" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="押した時点で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsStartupButton" Style="{StaticResource SettingsChoiceButton}" Click="SettingsStartupButton_Click" ToolTip="押すたびに ON / OFF を切り替える (HKCU の Run)" />
+                                            <Button x:Name="SettingsSendToButton" Style="{StaticResource SettingsChoiceButton}" Click="SettingsSendToButton_Click" ToolTip="押すたびに登録 / 解除を切り替える (エクスプローラーの「送る」)" />
+                                        </UniformGrid>
+                                        <TextBlock Text="起動時に起動: Windows の起動時に 1210M14R10 を MiniCapsule で静かに起動します (HKCU の Run に登録)。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="「送る」: エクスプローラーの右クリック「送る」に 1210M14R10 を追加します (選んだファイルを THROW DECK に装填し、接続中ならそのまま送信)。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="● アップデート" Style="{StaticResource SettingsCardTitle}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsUpdateCheckButton" Content="更新を確認" Style="{StaticResource SettingsChoiceButton}" Click="SettingsUpdateCheckButton_Click" ToolTip="GitHub Releases に新しい版があるか今すぐ 1 回だけ確認する (あれば裏でダウンロードし、タイトルバーの 「更新」 で適用)" />
+                                            <Button x:Name="SettingsSendUpdateButton" Content="この版を相手へ送る" Style="{StaticResource SettingsChoiceButton}" Click="SettingsSendUpdateButton_Click" ToolTip="この PC の版 (更新パッケージ) を接続中の相手へ送る。インターネットに出られない相手でも、相手の 「更新 vX (受信)」 で更新できる" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="SettingsUpdateText" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="「この版を相手へ送る」: 相手のアプリを開いたままでも送れます。相手は受け取った版を 「更新 vX (受信)」 を押した時だけ適用します (相手が v1.2.6 以降の場合)。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="settings.json は HotSync の対象です。保存すると、次に接続した相手 PC へ同期を提案します (相手の承認が必要)。" Style="{StaticResource SettingsCardNote}" Foreground="{DynamicResource BrushTextDim}" Margin="0,0,0,4" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <DockPanel Grid.Row="2" LastChildFill="True" Margin="0,8,0,0">
+                            <Button DockPanel.Dock="Right" Content="保存" Style="{StaticResource PrimaryButton}" FontSize="14" Height="34" Padding="26,0" Click="SettingsSaveButton_Click" ToolTip="カメラ / ジェスチャー感度 / 保存先 / 通信経路 / 代替 HUD キーを settings.json へ保存して反映する (カメラと感度はビジョンエンジンを再起動。通信経路と転送速度はその場で反映)" />
+                            <TextBlock x:Name="SettingsStatusText" Style="{StaticResource TextDim}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </DockPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Status bar -->
+                <Grid Grid.Row="2" Background="{DynamicResource BrushSurface}">
+                    <Border VerticalAlignment="Top" Height="1" Background="{DynamicResource BrushLine}" />
+                    <TextBlock x:Name="StatusBarText" Style="{StaticResource TextDim}" Margin="18,0,280,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="VersionText" Style="{StaticResource TextDim}" Margin="18,0" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+            </Grid>
+
+            <!-- ============================================================
+                 Mode 2: ThreeRingHud 330 x 175 (ヘッダー 28 / リング / 見出し + 状態 34 / 1 行ヒント 20)
+                 ============================================================ -->
+            <!-- 状態が変わった時だけ UpdateHudLink / UpdateHudThrow / UpdateHudCamera / UpdateHudHint が書き換える。
+                 リングの回転などのアニメーションや周期処理は持たない。 -->
+            <Grid x:Name="HudRoot"
+                  Visibility="Collapsed"
+                  Background="{DynamicResource BrushSurface}"
+                  MouseLeftButtonDown="CompactRoot_MouseLeftButtonDown">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="28" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="34" />
+                    <RowDefinition Height="20" />
+                </Grid.RowDefinitions>
+
+                <!-- ヘッダー: タイトルは残り幅で省略表示し、右端にカプセルと共通のアイコンボタン (ヒットテスト 32 x 28) を置く -->
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" ClipToBounds="True">
+                        <TextBlock Text="●" Style="{StaticResource TextBase}" Foreground="{DynamicResource BrushAccent}" Margin="0,0,6,0" />
+                        <TextBlock Text="1210M14R10" Style="{StaticResource TextBase}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource BrushAccentBright}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,2,0">
+                        <!-- クリップボードのオンデマンド送信 (接続中だけ押せる。常時・全自動の同期はしない) -->
+                        <Button x:Name="HudClipboardButton" Style="{StaticResource HudIconButton}" IsEnabled="False" ToolTipService.ShowOnDisabled="True" Click="ClipboardSendButton_Click" ToolTip="今のクリップボード (テキスト / 画像) を接続中の相手へ送る">
+                            <Path Width="12" Height="14" Stretch="Uniform"
+                                  Data="M4,1.5 H8 V3 H4 Z M2.5,2.3 H1 V14.5 H11 V2.3 H9.5"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.3" />
+                        </Button>
+                        <Button Style="{StaticResource HudIconButton}" Click="ToCapsuleButton_Click" ToolTip="カプセル化 (画面上部の 1 行バーにたたむ)">
+                            <Path Width="14" Height="8" Stretch="Uniform"
+                                  Data="M4,0.7 H12 A3.3,3.3 0 0 1 12,7.3 H4 A3.3,3.3 0 0 1 4,0.7 Z"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.4" />
+                        </Button>
+                        <!-- オーブ化: 正円のリング + 中心の四芒星 -->
+                        <Button Style="{StaticResource HudIconButton}" Click="ToOrbButton_Click" ToolTip="オーブ化 (デスクトップ常駐の1等星オーブにする)">
+                            <Path Width="14" Height="14" Stretch="Uniform"
+                                  Data="M8,1.2 A6.8,6.8 0 1 1 7.99,1.2 Z M8,4.2 Q8.55,7.45 11.8,8 Q8.55,8.55 8,11.8 Q7.45,8.55 4.2,8 Q7.45,7.45 8,4.2 Z"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.2" />
+                        </Button>
+                        <Button Style="{StaticResource HudIconButton}" Click="ToFullButton_Click" ToolTip="通常展開 (THROW DECK。ダブルクリックでも展開)">
+                            <Image Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality">
+                                <Image.Source>
+                                    <BitmapImage UriSource="pack://application:,,,/assets/capsule/expand.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                </Image.Source>
+                            </Image>
+                        </Button>
+                        <Button Style="{StaticResource HudIconButton}" Click="ToFullScreenButton_Click" ToolTip="全画面 (THROW DECK を最大化して開く)">
+                            <Path Width="13" Height="13" Stretch="Uniform"
+                                  Data="M0.7,5 V0.7 H5 M11,0.7 H15.3 V5 M15.3,11 V15.3 H11 M5,15.3 H0.7 V11"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.5" />
+                        </Button>
+                        <Button x:Name="HudPinButton" Style="{StaticResource HudIconButton}" Click="PinButton_Click" ToolTip="最前面ピン留め (OFF: マウスが離れて 3.5 秒で上端へ格納 / ON: 格納しない)">
+                            <Image x:Name="HudPinIcon" Width="16" Height="16" Opacity="0.45" RenderOptions.BitmapScalingMode="HighQuality">
+                                <Image.Source>
+                                    <BitmapImage UriSource="pack://application:,,,/assets/capsule/pin.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                </Image.Source>
+                            </Image>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 3 連リング: 中央の空洞にアイコン + 主要な値 (相手 PC 名 / 件数・進捗 / 認識状態) を描く -->
+                <local:RingGaugeHost x:Name="RingHost" Grid.Row="1" Margin="6,0" />
+
+                <!-- 各リングの見出しと状態 (日本語) -->
+                <Grid Grid.Row="2" Margin="6,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" HorizontalAlignment="Center" ToolTip="通信: 周辺 PC の探索と接続の状態">
+                        <TextBlock Text="【 通 信 】" Style="{StaticResource TextUi}" FontSize="10" Foreground="{DynamicResource BrushTextDim}" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="HudLinkText" Style="{StaticResource TextUi}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Center" ToolTip="ファイル: THROW DECK の装填・送信・受信の状態">
+                        <TextBlock Text="【 ファイル 】" Style="{StaticResource TextUi}" FontSize="10" Foreground="{DynamicResource BrushTextDim}" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="HudThrowText" Style="{StaticResource TextUi}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" HorizontalAlignment="Center" ToolTip="手認識: Web カメラによるジェスチャー認識の状態">
+                        <TextBlock Text="【 手認識 】" Style="{StaticResource TextUi}" FontSize="10" Foreground="{DynamicResource BrushTextDim}" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="HudCamText" Style="{StaticResource TextUi}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- 1 行ヒント: 状態に応じた次の操作の案内 (UpdateHudHint) -->
+                <Border Grid.Row="3" BorderBrush="{DynamicResource BrushLine}" BorderThickness="0,1,0,0" Background="{DynamicResource BrushBackground}">
+                    <TextBlock x:Name="HudHintText" Style="{StaticResource TextUi}" FontSize="10.5" Foreground="{DynamicResource BrushTextDim}" Margin="10,0" TextTrimming="CharacterEllipsis" />
+                </Border>
+
+                <!-- 受信カード: ファイルを受け取った時にリングと見出しの上へ重ねて出す (サムネイルは画像のみ。ui.received_card_seconds で自動で閉じる) -->
+                <Border x:Name="HudReceivedPanel"
+                        Grid.Row="1"
+                        Grid.RowSpan="2"
+                        Visibility="Collapsed"
+                        Margin="8,0,8,4"
+                        Padding="8,6,4,4"
+                        CornerRadius="8"
+                        Background="{DynamicResource BrushSurfaceRaised}"
+                        BorderBrush="{DynamicResource BrushLinked}"
+                        BorderThickness="1">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,2,0,0">
+                            <Button Content="開く" Style="{StaticResource ChromeButton}" FontSize="11" Height="22" Padding="7,0" MinWidth="0" Margin="2,0" Foreground="{DynamicResource BrushLinked}" Click="ReceivedOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
+                            <Button Content="フォルダ" Style="{StaticResource ChromeButton}" FontSize="11" Height="22" Padding="7,0" MinWidth="0" Margin="2,0" Click="ReceivedShowButton_Click" ToolTip="保存先のフォルダをエクスプローラーで表示 (このファイルを選択した状態)" />
+                            <Button Content="閉じる" Style="{StaticResource ChromeButton}" FontSize="11" Height="22" Padding="7,0" MinWidth="0" Margin="2,0" Click="ReceivedCloseButton_Click" ToolTip="このカードを閉じる" />
+                        </StackPanel>
+                        <Border DockPanel.Dock="Left" Width="88" Height="66" Margin="0,0,8,0" CornerRadius="4" ClipToBounds="True" Background="{DynamicResource BrushBackground}" BorderBrush="{DynamicResource BrushLine}" BorderThickness="1">
+                            <Grid>
+                                <TextBlock x:Name="HudReceivedBadge" Style="{StaticResource TextBase}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource BrushAccentBright}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Image x:Name="HudReceivedThumb" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Grid>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="● 受信しました" Style="{StaticResource TextUi}" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource BrushLinked}" />
+                            <TextBlock x:Name="HudReceivedName" Style="{StaticResource TextUi}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BrushText}" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="HudReceivedInfo" Style="{StaticResource TextUi}" FontSize="10.5" Foreground="{DynamicResource BrushTextDim}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
+            <!-- ============================================================
+                 Mode 3: MiniCapsule 400 - 440 x 44 (スナップ配置 + クイックピア接続リスト)
+                 ============================================================ -->
+            <!-- ピル形状: ウィンドウ自体は SetWindowRgn (角丸 22 の領域) で四隅を抜き、内側の Border で縁取る。
+                 幅は接続先の PC 名に合わせて 400 - 440 px で伸縮し、クイックピア接続リストを開いた時はウィンドウの高さを伸ばして
+                 ピル + リストの領域 (CombineRgn) で切り抜く (透過ウィンドウ / Popup は使わない)。
+                 アイコンは 40 x 40 px に縮小済みの PNG (assets/capsule) を DecodePixelWidth 40 で読み込む。
+                 状態が変わった時だけ UpdateCapsule が書き換え、アニメーションや周期処理は持たない。 -->
+            <Grid x:Name="CapsuleRoot"
+                  Visibility="Collapsed"
+                  Background="{DynamicResource BrushSurface}"
+                  MouseLeftButtonDown="CompactRoot_MouseLeftButtonDown"
+                  MouseRightButtonUp="CompactRoot_MouseRightButtonUp"
+                  DragEnter="Capsule_DragEnter"
+                  DragOver="Capsule_DragEnter"
+                  DragLeave="Capsule_DragLeave"
+                  Drop="Capsule_Drop">
+                <!-- 上端 / 自由配置ではピルが上・リストが下、下端スナップ (タスクバー上部) ではリストが上・ピルが下 (ArrangeCapsuleRows) -->
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="CapsuleRowFirst" Height="50" />
+                    <RowDefinition x:Name="CapsuleRowSecond" Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- リキッドグラスのピル (高さ 50 / 角丸 25)。背景は CapsuleLiquidHost が全状態で描く:
+                     待機 = 深いエメラルドのガラスの静止画 (0 FPS)、装填中 = 底面の静かなエメラルドの液面ライン (0 FPS)、
+                     送受信中 = 投げた向きへ満ちる 2 重の波 (最大 15 FPS)。右端のリング / ピンのボタン列はどの状態でも出したまま押せる。 -->
+                <Border x:Name="CapsuleBorder"
+                        Grid.Row="0"
+                        Height="50"
+                        CornerRadius="25"
+                        Background="{StaticResource BrushCapsuleGlass}"
+                        BorderBrush="{StaticResource BrushCapsuleEdgeIdle}"
+                        BorderThickness="1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <local:CapsuleLiquidHost x:Name="CapsuleLiquid" Grid.Column="0" Grid.ColumnSpan="2" />
+
+                        <Grid Grid.Column="0">
+                            <!-- 通常表示: [ Link 未接続 v ] [ Camera 待機中 ] [ BOX 0件 ] [ Bolt 0.02W ] (右端のボタン列は別の列) -->
+                            <Grid x:Name="CapsuleStatusRow" Margin="10,0,2,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- 接続チップ: 押すとカプセル直下 (下端スナップ時は直上) に周辺 PC の一覧を開閉する。Wi-Fi Direct へ昇格中は「WFD 昇格中...」 -->
+                                <Button x:Name="CapsuleLinkChip"
+                                        Grid.Column="0"
+                                        Style="{StaticResource CapsuleChipButton}"
+                                        Click="CapsuleLinkChip_Click"
+                                        ToolTip="未接続  -  押すと周辺の PC を一覧表示して接続できます">
+                                    <DockPanel LastChildFill="True">
+                                        <Image x:Name="CapsuleLinkIcon" DockPanel.Dock="Left" Width="14" Height="14" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality">
+                                            <Image.Source>
+                                                <BitmapImage UriSource="pack://application:,,,/assets/capsule/link.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                            </Image.Source>
+                                        </Image>
+                                        <Path x:Name="CapsuleLinkChevron"
+                                              DockPanel.Dock="Right"
+                                              Width="8" Height="5"
+                                              Margin="6,1,0,0"
+                                              VerticalAlignment="Center"
+                                              Stretch="Uniform"
+                                              Data="M0.7,0.7 L4,4.3 L7.3,0.7"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.4" />
+                                        <TextBlock x:Name="CapsuleLinkText" Text="未接続" Style="{StaticResource TextUi}" FontSize="11.5" Margin="5,0,0,0" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Button>
+
+                                <Border x:Name="CapsuleHandChip" Grid.Column="1" Style="{StaticResource CapsuleChip}" ToolTip="手認識: カメラは休止中 (手をかざす操作の前に、ファイルの装填や画面クリックで起動します)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Image x:Name="CapsuleCamIcon" Width="14" Height="14" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality">
+                                            <Image.Source>
+                                                <BitmapImage UriSource="pack://application:,,,/assets/capsule/camera.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                            </Image.Source>
+                                        </Image>
+                                        <TextBlock x:Name="CapsuleCamText" Text="待機中" Style="{StaticResource TextUi}" FontSize="11.5" Margin="4,0,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border x:Name="CapsuleDeckChip" Grid.Column="2" Style="{StaticResource CapsuleChip}" Cursor="Hand" MouseLeftButtonDown="CapsuleDeckChip_MouseLeftButtonDown" ToolTip="ファイル: THROW DECK に装填中の件数 (クリックでファイルを選択。カプセルへのドラッグ&amp;ドロップでも装填できます)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Image x:Name="CapsuleDeckIcon" Width="14" Height="14" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality">
+                                            <Image.Source>
+                                                <BitmapImage UriSource="pack://application:,,,/assets/capsule/box.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                            </Image.Source>
+                                        </Image>
+                                        <TextBlock x:Name="CapsuleDeckText" Text="0件" Style="{StaticResource TextUi}" FontSize="11.5" Margin="4,0,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border x:Name="CapsulePowerChip" Grid.Column="3" Style="{StaticResource CapsuleChip}" ToolTip="消費電力: このアプリの推定消費電力 (状態ごとの実測値から求めた推定値。待機時の目標は 0.02W)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Image Width="14" Height="14" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality">
+                                            <Image.Source>
+                                                <BitmapImage UriSource="pack://application:,,,/assets/capsule/power.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                            </Image.Source>
+                                        </Image>
+                                        <TextBlock x:Name="CapsulePowerText" Text="-.--W" Style="{StaticResource TextUi}" FontSize="11.5" Foreground="{DynamicResource BrushAccentBright}" Margin="3,0,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- ドロップゾーン: ファイルをドラッグしてカプセルの上にある間だけ表示する (DragLeave / Drop で即座に元へ戻す) -->
+                            <StackPanel x:Name="CapsuleDropRow" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                <Image Width="18" Height="18" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Source>
+                                        <BitmapImage UriSource="pack://application:,,,/assets/capsule/box.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                    </Image.Source>
+                                </Image>
+                                <TextBlock Text="ここにファイルをドロップして装填" Style="{StaticResource TextUi}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource BrushLinked}" Margin="8,0,0,0" />
+                            </StackPanel>
+
+                            <!-- ミニ承認: カプセル表示中に届いた接続 / ファイル / HotSync の要求をその場で承認する -->
+                            <Grid x:Name="CapsuleApprovalRow" Visibility="Collapsed" Margin="18,0,4,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="●" Style="{StaticResource TextBase}" Foreground="{DynamicResource BrushLinkPending}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                <TextBlock x:Name="CapsuleApprovalText" Grid.Column="1" Style="{StaticResource TextUi}" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="承認" Style="{StaticResource ChromeButton}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource BrushLinked}" Height="28" Padding="7,0" MinWidth="0" Margin="2,0" Click="ApproveButton_Click" ToolTip="許可する" />
+                                    <Button Content="拒否" Style="{StaticResource ChromeButton}" FontSize="12" Height="28" Padding="7,0" MinWidth="0" Margin="2,0" Click="DenyButton_Click" ToolTip="拒否する" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- 送受信中だけ状態チップの代わりに出す文字 (波は背景の CapsuleLiquid)。文字は 1% 刻みの進捗通知の時だけ書き換える。
+                                 大きな % を左、経路と 転送量 / 速度 / 経過 の 2 行をその右に置く。右端のボタン列は隠さない。 -->
+                            <Grid x:Name="CapsuleTransferRow" Visibility="Collapsed" IsHitTestVisible="False" Margin="24,0,4,0" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CapsuleTransferPercent"
+                                           Grid.Column="0"
+                                           Text="0%"
+                                           MinWidth="56"
+                                           FontFamily="{StaticResource FontUi}"
+                                           FontSize="20"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource BrushLiquidText}"
+                                           Typography.NumeralAlignment="Tabular"
+                                           VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock x:Name="CapsuleTransferTitle"
+                                               Text="転送中"
+                                               FontFamily="{StaticResource FontUi}"
+                                               FontSize="10.5"
+                                               Foreground="{StaticResource BrushLiquidTextSoft}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="CapsuleTransferStats"
+                                               FontFamily="{StaticResource FontMono}"
+                                               FontSize="10"
+                                               Foreground="{StaticResource BrushLiquidTextStats}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,1,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+
+                        <!-- 右端固定のボタン列: 待機 / 装填 / 承認待ち / 送受信中のどの状態でも表示し、いつでも押せる。
+                             Full への展開ボタンは置かない (押し間違いで 1240 x 780 に広がるため。Full へはカプセルのダブルクリックで切り替える) -->
+                        <StackPanel x:Name="CapsuleButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,9,0">
+                            <Border x:Name="CapsuleSeparator" Width="1" Height="22" Margin="2,0,4,0" Background="{StaticResource BrushCapsuleDivider}" VerticalAlignment="Center" />
+                            <Button Style="{StaticResource CapsuleIconButton}" Click="ToHudButton_Click" ToolTip="リング表示 (通信 / ファイル / 手認識の 3 連リング)">
+                                <Image Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Source>
+                                        <BitmapImage UriSource="pack://application:,,,/assets/capsule/ring.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                    </Image.Source>
+                                </Image>
+                            </Button>
+                            <!-- オーブ表示: 正円のリング + 中心の四芒星 (ベクターで描く) -->
+                            <Button Style="{StaticResource CapsuleIconButton}" Click="ToOrbButton_Click" ToolTip="オーブ表示 (デスクトップ常駐の1等星オーブにする)">
+                                <Path Width="15" Height="15" Stretch="Uniform"
+                                      Data="M8,1.2 A6.8,6.8 0 1 1 7.99,1.2 Z M8,4.2 Q8.55,7.45 11.8,8 Q8.55,8.55 8,11.8 Q7.45,8.55 4.2,8 Q7.45,7.45 8,4.2 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.2" />
+                            </Button>
+                            <Button x:Name="CapsulePinButton" Style="{StaticResource CapsuleIconButton}" Click="PinButton_Click" ToolTip="最前面ピン留め (OFF: マウスが離れて 3.5 秒で上端へ格納 / ON: 格納しない)">
+                                <Image x:Name="CapsulePinIcon" Width="16" Height="16" Opacity="0.45" RenderOptions.BitmapScalingMode="HighQuality">
+                                    <Image.Source>
+                                        <BitmapImage UriSource="pack://application:,,,/assets/capsule/pin.png" DecodePixelWidth="40" CacheOption="OnLoad" />
+                                    </Image.Source>
+                                </Image>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- カプセルの拡張パネル (ピルの下、下側配置では上): クイックピア接続リスト / 受信カード / ドロップゾーンのどれか 1 つだけを出す。
+                     開いている間だけウィンドウの高さを伸ばし、ピルとは別の角丸領域 (角丸 10) として切り抜く (ApplyCapsuleRegion)。 -->
+                <Grid x:Name="CapsuleExtensionHost" Grid.Row="1" Visibility="Collapsed" Margin="10,4,10,0">
+                <!-- クイックピア接続リスト: Full に戻らずに発見済みの PC へワンクリックで接続を要求する。 -->
+                <Border x:Name="CapsulePeerPanel"
+                        Visibility="Collapsed"
+                        Padding="10,6,4,6"
+                        CornerRadius="10"
+                        Background="{DynamicResource BrushSurfaceRaised}"
+                        BorderBrush="{DynamicResource BrushFrame}"
+                        BorderThickness="1">
+                    <StackPanel>
+                        <DockPanel LastChildFill="True">
+                            <Button x:Name="CapsulePeerDisconnectButton"
+                                    DockPanel.Dock="Right"
+                                    Content="切断"
+                                    Style="{StaticResource ChromeButton}"
+                                    FontSize="11"
+                                    Height="24"
+                                    Padding="7,0"
+                                    MinWidth="0"
+                                    Visibility="Collapsed"
+                                    Click="DisconnectButton_Click"
+                                    ToolTip="切断 / 接続要求の取り消し" />
+                            <TextBlock Text="周辺の PC  (押すと接続を要求。相手の承認が必要)" Style="{StaticResource TextUi}" FontSize="11" Foreground="{DynamicResource BrushTextDim}" />
+                        </DockPanel>
+                        <TextBlock x:Name="CapsuleNoPeerText" Text="○ 周辺に 1210M14R10 を起動した PC が見つかりません" Style="{StaticResource TextUi}" FontSize="11" Foreground="{DynamicResource BrushTextDim}" Margin="0,6,0,2" />
+                        <ScrollViewer x:Name="CapsulePeerScroll" MaxHeight="168" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <ItemsControl x:Name="CapsulePeerList" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type local:PeerRow}">
+                                        <DockPanel Height="28" LastChildFill="True" ToolTip="{Binding DisplayLine, Mode=OneTime}">
+                                            <Button DockPanel.Dock="Right"
+                                                    Content="{Binding ButtonText, Mode=OneTime}"
+                                                    IsEnabled="{Binding ButtonEnabled, Mode=OneTime}"
+                                                    Style="{StaticResource ChromeButton}"
+                                                    Foreground="{Binding RowBrush, Mode=OneTime}"
+                                                    FontSize="11"
+                                                    Height="24"
+                                                    Padding="6,0"
+                                                    MinWidth="0"
+                                                    Tag="{Binding MachineName, Mode=OneTime}"
+                                                    Click="PeerLinkButton_Click"
+                                                    ToolTip="接続を要求 (相手の承認が必要)" />
+                                            <TextBlock Text="{Binding MachineName, Mode=OneTime}" Style="{StaticResource TextUi}" FontSize="12" Foreground="{Binding RowBrush, Mode=OneTime}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+
+                <!-- 受信カード: ファイルを受け取った時にサムネイル (画像のみ) と [ 開く ] [ フォルダ ] を出す (ui.received_card_seconds で自動で閉じる) -->
+                <Border x:Name="CapsuleReceivedPanel"
+                        Visibility="Collapsed"
+                        Padding="8,6,4,6"
+                        CornerRadius="10"
+                        Background="{DynamicResource BrushSurfaceRaised}"
+                        BorderBrush="{DynamicResource BrushLinked}"
+                        BorderThickness="1">
+                    <DockPanel LastChildFill="True">
+                        <Border DockPanel.Dock="Left" Width="56" Height="42" Margin="0,0,8,0" CornerRadius="4" ClipToBounds="True" Background="{DynamicResource BrushBackground}" BorderBrush="{DynamicResource BrushLine}" BorderThickness="1">
+                            <Grid>
+                                <TextBlock x:Name="CapsuleReceivedBadge" Style="{StaticResource TextBase}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource BrushAccentBright}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Image x:Name="CapsuleReceivedThumb" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                            </Grid>
+                        </Border>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="開く" Style="{StaticResource ChromeButton}" FontSize="11" Height="24" Padding="7,0" MinWidth="0" Margin="2,0" Foreground="{DynamicResource BrushLinked}" Click="ReceivedOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
+                            <Button Content="フォルダ" Style="{StaticResource ChromeButton}" FontSize="11" Height="24" Padding="7,0" MinWidth="0" Margin="2,0" Click="ReceivedShowButton_Click" ToolTip="保存先のフォルダをエクスプローラーで表示 (このファイルを選択した状態)" />
+                            <Button Content="閉じる" Style="{StaticResource ChromeButton}" FontSize="11" Height="24" Padding="7,0" MinWidth="0" Margin="2,0" Click="ReceivedCloseButton_Click" ToolTip="このカードを閉じる" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="● 受信しました" Style="{StaticResource TextUi}" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource BrushLinked}" />
+                            <TextBlock x:Name="CapsuleReceivedName" Style="{StaticResource TextUi}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="CapsuleReceivedInfo" Style="{StaticResource TextUi}" FontSize="10.5" Foreground="{DynamicResource BrushTextDim}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- 拡大ドロップゾーン: ファイルをカプセルへドラッグしている間だけ、ピルの下 (下側配置では上) に大きな受け入れ領域を広げる -->
+                <Border x:Name="CapsuleDropPanel"
+                        Visibility="Collapsed"
+                        Height="72"
+                        CornerRadius="10"
+                        Background="{StaticResource BrushDropSurface}"
+                        BorderBrush="{DynamicResource BrushLinked}"
+                        BorderThickness="2">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <TextBlock Text="ここで放すと THROW DECK に装填" Style="{StaticResource TextUi}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource BrushLinked}" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="CapsuleDropDetailText" Style="{StaticResource TextUi}" FontSize="10.5" Foreground="{DynamicResource BrushText}" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+                </Grid>
+            </Grid>
+
+            <!-- ============================================================
+                 Mode 4: TopEdgeSensor 320 x 8 (hover to restore)
+                 ============================================================ -->
+            <Grid x:Name="EdgeRoot" Visibility="Collapsed" Background="{DynamicResource BrushSurface}">
+                <Border Height="2" Margin="96,0" VerticalAlignment="Center" Background="{DynamicResource BrushAccentDim}" />
+                <Border x:Name="EdgeStatusBar" Width="24" Height="2" VerticalAlignment="Center" HorizontalAlignment="Center" Background="{DynamicResource BrushAccent}" />
+            </Grid>
+
+            <!-- ============================================================
+                 Mode 5: FloatingOrb 50 x 50 (MainWindow.Orb.cs)
+                 ============================================================ -->
+            <!-- デスクトップに常駐する正円のオーブ。ウィンドウは SetWindowRgn (楕円の領域) で円に抜く (透過ウィンドウは使わない)。
+                 背景は CapsuleLiquidHost (待機 / 装填中は静止画 0 FPS、送受信中だけ 15 FPS の波 + 外周のパルス)。
+                 左ドラッグで移動、クリックで MiniCapsule、ダブルクリックで Full、ファイルのドロップで装填、右クリックでメニュー。
+                 待機中は不透明度 0.55 (ウィンドウ背景へ沈める)、ホバー / 送受信中は 200 ms で 1.0 へ。中心に恒星コア、周りに衛星ドット (発見済みの PC)。 -->
+            <!-- ウィンドウは 112 x 112 で、直径 78 の円 + 十字の光条 (ひし形) の形に抜く。光条だけが円の外のデスクトップの上まで突き出す。
+                 背景は透明のブラシ (ヒットテスト用。抜いた形の外はそもそも描かれない)。 -->
+            <Grid x:Name="OrbRoot"
+                  Visibility="Collapsed"
+                  Opacity="1.0"
+                  Background="{StaticResource BrushTransparent}"
+                  Cursor="Hand"
+                  MouseLeftButtonDown="Orb_MouseLeftButtonDown"
+                  MouseWheel="Orb_MouseWheel"
+                  MouseMove="Orb_MouseMove"
+                  MouseLeftButtonUp="Orb_MouseLeftButtonUp"
+                  MouseRightButtonUp="CompactRoot_MouseRightButtonUp"
+                  MouseEnter="Orb_MouseEnter"
+                  MouseLeave="Orb_MouseLeave"
+                  DragEnter="Orb_DragEnter"
+                  DragOver="Orb_DragEnter"
+                  DragLeave="Orb_DragLeave"
+                  Drop="Orb_Drop">
+                <!-- 本体: 直径 78 の円。オーロラ / 星雲ガス (中心から満ちる)、衛星ドット、外周のネオンリング。 -->
+                <Grid x:Name="OrbBody" Width="78" Height="78" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource BrushCapsuleGlass}" IsHitTestVisible="False">
+                    <local:CapsuleLiquidHost x:Name="OrbLiquid" OrbStyle="True" />
+                    <Border x:Name="OrbRing" Margin="0" CornerRadius="39" BorderThickness="2.5" BorderBrush="{StaticResource BrushCapsuleEdgeLinked}" />
+                </Grid>
+                <!-- 1 等星: 外周の内側のコロナ、十字の光条 (円の外まで突き出す)、中心の純白のコア。 -->
+                <local:OrbStarHost x:Name="OrbStar" />
+                <!-- 普段は文字なし (Collapsed)。送受信中の % / オート変換中の ... だけを、中心のコアと重ならないよう少し下に出す (純白 + 微小な影)。 -->
+                <TextBlock x:Name="OrbSymbolText"
+                           Visibility="Collapsed"
+                           Margin="0,34,0,0"
+                           Text=""
+                           FontFamily="{StaticResource FontMono}"
+                           FontSize="13"
+                           FontWeight="Bold"
+                           Foreground="{StaticResource BrushLiquidText}"
+                           Effect="{StaticResource EffectTextShadow}"
+                           Typography.NumeralAlignment="Tabular"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           IsHitTestVisible="False" />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Build-time utility (not shipped): makes the transparent multi-size app.ico from a PNG.
+       Usage is described at the top of Program.cs. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>_1210M14R10.Tools.IconGen</RootNamespace>
+    <AssemblyName>IconGen</AssemblyName>
+  </PropertyGroup>
+
+</Project>
