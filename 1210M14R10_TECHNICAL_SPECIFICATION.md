@@ -868,7 +868,7 @@ stateDiagram-v2
    - フォトアプリから離れたら確認をやめる。0 以下なら従来どおり開いた時点で装填する。
 
 ### 6.2 クリップボード共有 (オンデマンド送信) & 無限ループ防止同期
-> **現在は機能ごと封鎖している** (2026-11-12 ユーザー指示。`FeatureFlags.EnableClipboardShare = false`。settings.json からは変えられない)。false の間は次のとおりで、以下のこの節の内容は true に戻した時だけ動作する:
+> **利用者が設定画面で ON にした時だけ動作する** (1.6.0。`FeatureFlags.EnableClipboardShare = true` に戻し、実際の ON / OFF は `clipboard.enabled` (既定 false) で選ぶ。基本設定の「クリップボード共有」の `[ ● ON ]` / `[ ○ OFF ]` で切り替え、保存した時点で再起動なしに反映する。PC ごとのプライバシーの設定のため HotSync では同期しない)。OFF (または FeatureFlags が false) の間は次のとおりで、以下のこの節の内容は ON の時だけ動作する (2026-11-12 の封鎖時と同じ扱い):
 > - 画面: Full の NETWORK 欄の `[ クリップボード送信 ]` の行と ThreeRingHud のクリップボード アイコンを出さない。
 > - ホットキー: `clipboard.send_hotkey` を `RegisterHotKey` で登録しない。
 > - 送信: `SendClipboardNowAsync` / `P2PNetworkEngine.SendClipboardTextAsync` / `SendClipboardImageAsync` は何も送らずに戻る。
@@ -1106,6 +1106,14 @@ dotnet publish -c Release -r win-x64 --self-contained true ^
 - settings.json は HotSync (5.5) の対象のため、保存すると次に接続した相手へ同期を提案する (相手の承認が必要)。
 
 ### 8.4 改訂履歴
+- 1.6.0 (2026-11-18)
+  - Full 画面のタイトルバーに「使い方」を追加し、はじめての利用者向けの操作ガイド (PC の接続 / 送り方 / 表示モードと画面上端センサー / つながらない時) を重ねて表示するようにした。[ 閉じる (ESC) ] か ESC で閉じ、設定画面とは同時に開かない。
+  - 「システム稼働ステータス」の詳細 (EcoQoS / アフィニティ / フック / NIC / BLE / BT / UDP / TCP) を既定で折りたたみ、[ 詳細を表示 ] で開閉するようにした。見出し・送信デッキの案内文を一般の利用者向けの言葉にした。
+  - HotSync (5.5): 受け取った設定のセクション (gesture / ui / vision / network / power / hook / clipboard) が null の時は、既定値で上書きせずにそのセクションを取り込まないようにした (`AppSettings.MergeSafeHotSyncSettings`)。
+  - 同梱の settings.json の `network.allow_lan_path` を仕様どおり false に戻した (新しく導入した PC だけが対象。導入済みの PC の UserData の設定は変えない)。
+  - 配布物 (8.2): `README_FIRST.txt` (導入 / 画面上端センサー / 接続 / ファイアウォール / アンインストール) を同梱し、Python の `__pycache__` / `*.pyc` とビルド用の目印ファイルを除き、利用者に不要なファイルを配布フォルダから取り除くようにした。
+  - クリップボード共有 (6.2) を設定画面の ON / OFF (`clipboard.enabled`、既定 false) で使えるようにした。OFF の間は 1.5.x と同じく送受信をすべて止め、送信ボタン / HUD のアイコン / ホットキーを出さない。HotSync では同期しない。
+  - 内部の整理: P2P の電文の解析・組み立て (`P2PWireProtocol`) と受信ファイルの保存 (`P2PFileReceiver`) を `P2PNetworkEngine` から分離した (電文の形式と動作は変えない)。単体テスト `testsQ0M14R10.Tests` (xUnit) を追加した。
 - 1.5.9 (2026-11-18)
   - カラーテーマ (`ui.capsule_theme`) に DeepEmerald (ディープエメラルド) / DeepTeal (ディープティール) / ForestJade (フォレストジェイド) の 3 色を追加し、右クリック メニューの選択肢に加えた。
 - 1.5.8 (2026-11-17)

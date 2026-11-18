@@ -389,7 +389,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.5.9";
+    public string Version { get; set; } = "1.6.0";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -670,6 +670,12 @@ public sealed class ReceiveSettings
 /// <summary>クリップボードの送信 (仕様書 6.2)。常時・全自動の同期は行わず、明示した時だけ送る。</summary>
 public sealed class ClipboardSettings
 {
+    /// <summary>
+    /// クリップボード共有 (オンデマンド送受信) を有効にするか (既定 false = OFF でスタート)。
+    /// HotSync では同期しない (PC ごとのプライバシー設定のため)。
+    /// </summary>
+    public bool Enabled { get; set; }
+
     /// <summary>
     /// 今のクリップボード (テキスト / 画像) を接続中の相手へ送るショートカットキー (RegisterHotKey)。
     /// 例: "Ctrl+Alt+Shift+C"。空なら登録しない (HUD / Full の送信ボタンだけで送る)。

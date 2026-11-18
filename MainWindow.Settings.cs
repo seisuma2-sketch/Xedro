@@ -42,6 +42,7 @@ public partial class MainWindow
     private bool _settingsBroadcastMode;
     private bool _settingsTransferBoost;
     private bool _settingsPowerOverlayBoost;
+    private bool _settingsClipboardShare;
     // [ 信頼済み PC をリセット ] を 1 回押した (もう一度押すと消す)。誤操作で消さないための 2 段階の確認。
     private bool _trustResetArmed;
 
@@ -230,6 +231,7 @@ public partial class MainWindow
         _settingsBroadcastMode = _settings.Network.BroadcastModeEnabled;
         _settingsTransferBoost = _settings.Network.TransferBoostEnabled;
         _settingsPowerOverlayBoost = _settings.Network.PowerOverlayBoostEnabled;
+        _settingsClipboardShare = _settings.Clipboard.Enabled;
         _settingsToggleHotkey = (_settings.Ui.ToggleHotkey ?? "").Trim();
         _trustResetArmed = false;
         SettingsStatusText.Text = "";
@@ -243,6 +245,7 @@ public partial class MainWindow
         UpdateSettingsBroadcastButtons();
         UpdateSettingsTransferBoostButtons();
         UpdateSettingsPowerOverlayBoostButtons();
+        UpdateSettingsClipboardShareButtons();
         UpdateSettingsTrustSection();
         UpdateSettingsAlternateHudKeyButtons();
         UpdateSettingsToggleHotkeyText();
@@ -777,6 +780,23 @@ public partial class MainWindow
         SetSettingsChoice(SettingsBroadcastOff, !_settingsBroadcastMode);
     }
 
+    private void SettingsClipboardShareButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsClipboardShare = value == "on";
+            UpdateSettingsClipboardShareButtons();
+        }
+    }
+
+    private void UpdateSettingsClipboardShareButtons()
+    {
+        SettingsClipboardShareOn.Content = _settingsClipboardShare ? "● ON" : "○ ON";
+        SetSettingsChoice(SettingsClipboardShareOn, _settingsClipboardShare);
+        SettingsClipboardShareOff.Content = _settingsClipboardShare ? "○ OFF" : "● OFF";
+        SetSettingsChoice(SettingsClipboardShareOff, !_settingsClipboardShare);
+    }
+
     private void SettingsTransferBoostButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string value })
@@ -904,6 +924,7 @@ public partial class MainWindow
         bool oldBroadcastMode = network.BroadcastModeEnabled;
         bool oldTransferBoost = network.TransferBoostEnabled;
         bool oldPowerOverlayBoost = network.PowerOverlayBoostEnabled;
+        bool oldClipboardShare = _settings.Clipboard.Enabled;
         string oldToggleHotkey = _settings.Ui.ToggleHotkey;
 
         vision.CameraIndex = _settingsCameraIndex;
@@ -919,6 +940,7 @@ public partial class MainWindow
         // 転送ブーストは P2P エンジンが転送を始めるたびにこの値を読むため、保存した時点で次の転送から反映される。
         network.TransferBoostEnabled = _settingsTransferBoost;
         network.PowerOverlayBoostEnabled = _settingsPowerOverlayBoost;
+        _settings.Clipboard.Enabled = _settingsClipboardShare;
         _settings.Ui.ToggleHotkey = _settingsToggleHotkey;
         if (!_settings.TrySave(AppPaths.SettingsPath, out string? error))
         {
@@ -938,6 +960,7 @@ public partial class MainWindow
             network.BroadcastModeEnabled = oldBroadcastMode;
             network.TransferBoostEnabled = oldTransferBoost;
             network.PowerOverlayBoostEnabled = oldPowerOverlayBoost;
+            _settings.Clipboard.Enabled = oldClipboardShare;
             _settings.Ui.ToggleHotkey = oldToggleHotkey;
             SettingsStatusText.Text = "[ FAIL ] settings.json に保存できませんでした: " + error;
             AppendEvent("[ FAIL ] SETTINGS not saved: " + error);
@@ -965,7 +988,13 @@ public partial class MainWindow
                     ", broadcast " + (_settingsBroadcastMode ? "on" : "off") +
                     ", transfer boost " + (_settingsTransferBoost ? "on" : "off") +
                     ", power overlay boost " + (_settingsPowerOverlayBoost ? "on" : "off") +
+                    ", clipboard share " + (_settingsClipboardShare ? "on" : "off") +
                     ", UI hotkey " + (_settingsToggleHotkey.Length == 0 ? "off" : _settingsToggleHotkey) + ")");
+        // クリップボード共有は再起動なしで反映する (ボタン表示 / ホットキー登録・解除 / エンジン側の送受信許可)。
+        if (_settingsClipboardShare != oldClipboardShare)
+        {
+            ApplyClipboardShareSettingsRuntime();
+        }
         // ブロードキャスト送信モードは再起動なしで反映する (自動リンクの停止 / 再開と PEERS の行の表示)。
         ApplyBroadcastMode(_settingsBroadcastMode);
         // アプリ呼び出しキーは変わった時だけ解放して登録し直す (他のアプリが使用中なら [ WARN ] を記録して続行)。

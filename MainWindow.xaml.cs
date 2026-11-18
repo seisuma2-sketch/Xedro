@@ -190,6 +190,8 @@ public partial class MainWindow : Window
                 ? _hookWatcher.IsClipboardListenerActive ? "● CLIP " : "○ CLIP "
                 : "- CLIP (ON DEMAND) ",
             _hookWatcher.IsKeyboardHookActive ? "● KB" : "○ KB");
+        _p2p.ClipboardShareEnabled = IsClipboardShareEnabled;
+        _hookWatcher.ClipboardShareEnabled = IsClipboardShareEnabled;
         ApplyClipboardShareAvailability();
 
         _p2p.PreferredNicChanged += nic => Dispatcher.InvokeAsync(() => ShowNic(nic));
@@ -201,10 +203,7 @@ public partial class MainWindow : Window
         _p2p.ApprovalRequested += request => Dispatcher.InvokeAsync(() => EnqueueApproval(request));
         _p2p.FileReceived += args => Dispatcher.InvokeAsync(() => OnP2PFileReceived(args));
         _p2p.TransferProgressChanged += progress => Dispatcher.InvokeAsync(() => ShowTransfer(progress));
-        if (FeatureFlags.EnableClipboardShare)
-        {
-            _p2p.ClipboardReceived += data => Dispatcher.InvokeAsync(() => ApplyRemoteClipboard(data));
-        }
+        _p2p.ClipboardReceived += data => Dispatcher.InvokeAsync(() => ApplyRemoteClipboard(data));
 
         _p2p.HotSyncCompared += differences => Dispatcher.InvokeAsync(() => OnHotSyncCompared(differences));
         _p2p.HotSyncApplied += fileName => Dispatcher.InvokeAsync(() => OnHotSyncApplied(fileName));

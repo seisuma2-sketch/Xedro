@@ -65,10 +65,12 @@ public partial class MainWindow
         return duplicate;
     }
 
+    private bool IsClipboardShareEnabled => FeatureFlags.EnableClipboardShare && _settings.Clipboard.Enabled;
+
     private void ApplyRemoteClipboard(P2PClipboardData data)
     {
-        // クリップボード共有は準備中: 相手から届いた内容はローカルのクリップボードへ適用せずに破棄する。
-        if (!FeatureFlags.EnableClipboardShare)
+        // クリップボード共有が OFF の時は、相手から届いた内容はローカルのクリップボードへ適用せずに破棄する。
+        if (!IsClipboardShareEnabled)
         {
             return;
         }
@@ -227,8 +229,26 @@ public partial class MainWindow
         bool connected = _p2p.State == P2PConnectionState.Connected;
         ClipboardShareButton.IsEnabled = connected;
         HudClipboardButton.IsEnabled = connected;
-        ClipboardShareRow.Visibility = FeatureFlags.EnableClipboardShare ? Visibility.Visible : Visibility.Collapsed;
+        ClipboardShareRow.Visibility = IsClipboardShareEnabled ? Visibility.Visible : Visibility.Collapsed;
         HudClipboardButton.Visibility = ClipboardShareRow.Visibility;
+    }
+
+    /// <summary>設定画面の保存時に、クリップボード共有の ON / OFF を再起動なしで反映する。</summary>
+    private void ApplyClipboardShareSettingsRuntime()
+    {
+        bool enabled = IsClipboardShareEnabled;
+        _p2p.ClipboardShareEnabled = enabled;
+        _hookWatcher.ClipboardShareEnabled = enabled;
+        ApplyClipboardShareAvailability();
+        if (enabled)
+        {
+            InstallClipboardHotkey();
+        }
+        else
+        {
+            RemoveClipboardHotkey();
+            ClipboardHotkeyText.Text = "";
+        }
     }
 
     // ==================================================================
@@ -238,6 +258,7 @@ public partial class MainWindow
     /// <summary>RegisterHotKey の ID (このウィンドウの中で一意)。</summary>
     private const int ClipboardHotkeyId = 0x1210;
     private bool _clipboardHotkeyRegistered;
+    private bool _clipboardHotkeyHookAdded;
     private bool _clipboardSending;
 
     private async void ClipboardSendButton_Click(object sender, RoutedEventArgs e)
@@ -251,7 +272,7 @@ public partial class MainWindow
     /// </summary>
     private async Task SendClipboardNowAsync(string trigger)
     {
-        if (!FeatureFlags.EnableClipboardShare || _clipboardSending)
+        if (!IsClipboardShareEnabled || _clipboardSending)
         {
             return;
         }
@@ -312,8 +333,9 @@ public partial class MainWindow
     /// <summary>clipboard.send_hotkey を RegisterHotKey で登録する (WM_HOTKEY が届くだけで、キー入力の監視はしない)。</summary>
     private void InstallClipboardHotkey()
     {
+        RemoveClipboardHotkey();
         string setting = _settings.Clipboard.SendHotkey ?? "";
-        if (!FeatureFlags.EnableClipboardShare || setting.Trim().Length == 0)
+        if (!IsClipboardShareEnabled || setting.Trim().Length == 0)
         {
             ClipboardHotkeyText.Text = "";
             return;
@@ -333,7 +355,11 @@ public partial class MainWindow
             return;
         }
 
-        source.AddHook(ClipboardHotkeyWndProc);
+        if (!_clipboardHotkeyHookAdded)
+        {
+            source.AddHook(ClipboardHotkeyWndProc);
+            _clipboardHotkeyHookAdded = true;
+        }
         _clipboardHotkeyRegistered = NativeMethods.RegisterHotKey(hwnd, ClipboardHotkeyId, modifiers | NativeMethods.MOD_NOREPEAT, key);
         if (_clipboardHotkeyRegistered)
         {

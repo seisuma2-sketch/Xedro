@@ -524,6 +524,24 @@ public sealed class HotSyncMergeTests
         Assert.Equal(nullSection == "clipboard" ? "Ctrl+Alt+K" : "Alt+Q", merged.Clipboard.SendHotkey);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void Merge_KeepsLocalClipboardShareSwitch(bool local, bool incoming)
+    {
+        AppSettings mine = CreateLocal();
+        mine.Clipboard.Enabled = local;
+        var theirs = new AppSettings();
+        theirs.Clipboard.Enabled = incoming;
+        theirs.Clipboard.SendHotkey = "Alt+Q";
+
+        AppSettings merged = AppSettings.MergeSafeHotSyncSettings(mine, theirs);
+
+        // クリップボード共有の ON / OFF は PC ごとのプライバシーの設定: 相手の値では変えない (送信キーは取り込む)。
+        Assert.Equal(local, merged.Clipboard.Enabled);
+        Assert.Equal("Alt+Q", merged.Clipboard.SendHotkey);
+    }
+
     [Fact]
     public void Merge_NullSectionInLocalIsLeftUntouched()
     {

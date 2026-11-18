@@ -6,10 +6,10 @@ namespace _1210M14R10;
 internal static class FeatureFlags
 {
     /// <summary>
-    /// クリップボード共有 (仕様書 6.2) のオンデマンド送受信を有効にするか。
-    /// ユーザー指示により無効化 (false: ボタン・HUD・ホットキー非表示、送受信の完全遮断)。
+    /// クリップボード共有 (仕様書 6.2) のオンデマンド送受信を製品として利用可能にするか。
+    /// 実際の ON / OFF は settings.json (clipboard.enabled、既定 false) と基本設定画面で切り替える。
     /// </summary>
-    public static readonly bool EnableClipboardShare = false;
+    public static readonly bool EnableClipboardShare = true;
 
     /// <summary>
     /// クリップボードに画像が入った時 (PrtScn / Win+Shift+S 等) に自動で PNG 保存・装填する「スクショ即装填」を有効にするか。

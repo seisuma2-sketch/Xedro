@@ -213,6 +213,9 @@ public sealed unsafe class SystemHookWatcher : IDisposable
         StartKeyboardHookThread();
     }
 
+    /// <summary>クリップボード共有 (受信内容の適用) を有効にするか (既定 false)。</summary>
+    public bool ClipboardShareEnabled { get; set; }
+
     /// <summary>
     /// リモート PC から受信したテキストをローカルクリップボードへ適用する。
     /// 自身の WM_CLIPBOARDUPDATE は再送しない (無限ピンポンループ防止)。
@@ -221,7 +224,7 @@ public sealed unsafe class SystemHookWatcher : IDisposable
     public ClipboardApplyResult ApplyRemoteText(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (!FeatureFlags.EnableClipboardShare)
+        if (!FeatureFlags.EnableClipboardShare || !ClipboardShareEnabled)
         {
             return ClipboardApplyResult.Invalid;
         }
@@ -235,7 +238,7 @@ public sealed unsafe class SystemHookWatcher : IDisposable
     public ClipboardApplyResult ApplyRemoteFiles(string[] localPaths)
     {
         ArgumentNullException.ThrowIfNull(localPaths);
-        if (!FeatureFlags.EnableClipboardShare)
+        if (!FeatureFlags.EnableClipboardShare || !ClipboardShareEnabled)
         {
             return ClipboardApplyResult.Invalid;
         }
@@ -251,7 +254,7 @@ public sealed unsafe class SystemHookWatcher : IDisposable
     public ClipboardApplyResult ApplyRemoteImagePng(byte[] pngBytes)
     {
         ArgumentNullException.ThrowIfNull(pngBytes);
-        if (!FeatureFlags.EnableClipboardShare)
+        if (!FeatureFlags.EnableClipboardShare || !ClipboardShareEnabled)
         {
             return ClipboardApplyResult.Invalid;
         }

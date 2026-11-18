@@ -795,6 +795,20 @@
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● クリップボード共有" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映 (既定 OFF)" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsClipboardShareOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsClipboardShareButton_Click" ToolTip="ON: 接続中の PC へボタンやショートカットキー (既定 Ctrl+Alt+Shift+C) でテキスト / 画像を送信し、相手からの受信も受け付けます" />
+                                            <Button x:Name="SettingsClipboardShareOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsClipboardShareButton_Click" ToolTip="OFF: クリップボードの送受信をすべて停止し、送信ボタンとショートカットキーを隠します (既定)" />
+                                        </UniformGrid>
+                                        <TextBlock Text="ON にすると、接続中の相手 PC へ「クリップボード送信」ボタンやショートカットキーでテキスト・画像を送受信できます (Bluetooth / Wi-Fi Direct 対応)。OFF の間は一切送受信しません。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● 信頼済み PC" Style="{StaticResource SettingsCardTitle}" />
                                             <TextBlock Text="押した時点で反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>

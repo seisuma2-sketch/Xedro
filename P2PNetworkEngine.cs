@@ -5102,6 +5102,15 @@ public sealed partial class P2PNetworkEngine : IDisposable
     // クリップボード同期 (CLIPBOARD_SYNC)
     // ==================================================================
 
+    private volatile bool _clipboardShareEnabled;
+
+    /// <summary>クリップボード共有 (オンデマンド送受信) を有効にするか (既定 false)。設定画面の保存で即時反映する。</summary>
+    public bool ClipboardShareEnabled
+    {
+        get => _clipboardShareEnabled;
+        set => _clipboardShareEnabled = value;
+    }
+
     /// <summary>
     /// テキストを相手 PC のクリップボードへ同期する。
     /// LAN: CLIPBOARD_SYNC:TEXT:&lt;Base64(UTF-8)&gt; / Bluetooth: RFCOMM の TEXT ヘッダー + UTF-8 本体。
@@ -5109,8 +5118,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     public Task<bool> SendClipboardTextAsync(string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
-        // クリップボード共有は準備中 (FeatureFlags.EnableClipboardShare): 相手へは一切送らない。
-        if (!FeatureFlags.EnableClipboardShare || text.Length == 0 || text.Length > MaxClipboardTextChars)
+        if (!FeatureFlags.EnableClipboardShare || !_clipboardShareEnabled || text.Length == 0 || text.Length > MaxClipboardTextChars)
         {
             return Task.FromResult(false);
         }
@@ -5133,7 +5141,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     public Task<bool> SendClipboardImageAsync(byte[] pngBytes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pngBytes);
-        if (!FeatureFlags.EnableClipboardShare || pngBytes.Length == 0 || pngBytes.Length > MaxClipboardImageBytes)
+        if (!FeatureFlags.EnableClipboardShare || !_clipboardShareEnabled || pngBytes.Length == 0 || pngBytes.Length > MaxClipboardImageBytes)
         {
             return Task.FromResult(false);
         }
@@ -5150,10 +5158,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
     private void HandleClipboardLine(Session session, ReadOnlySpan<char> payload)
     {
-        // クリップボード共有は準備中: 旧版の相手から届いても復号・適用せずに破棄する。
-        if (!FeatureFlags.EnableClipboardShare)
+        // クリップボード共有が OFF の間は、相手から届いても復号・適用せずに破棄する。
+        if (!FeatureFlags.EnableClipboardShare || !_clipboardShareEnabled)
         {
-            ReportDiagnostic($"[ INFO ] CLIPBOARD from {session.PeerName} dropped (clipboard share not available in this release)");
+            ReportDiagnostic($"[ INFO ] CLIPBOARD from {session.PeerName} dropped (clipboard share disabled)");
             return;
         }
 

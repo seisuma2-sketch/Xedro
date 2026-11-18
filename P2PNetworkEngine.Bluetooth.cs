@@ -2229,10 +2229,10 @@ public sealed partial class P2PNetworkEngine
     /// <summary>TEXT / IMAGE (FileName なし) のクリップボード同期を受信する。接続中の相手からのみ受け付ける。</summary>
     private async Task HandleRfcommClipboardAsync(RfcommConnection connection, string sender, P2PClipboardKind kind, long size, CancellationToken token)
     {
-        // クリップボード共有は準備中: 本体を読まずに拒否を返して破棄する (1 接続 = 1 操作のため、この接続は呼び出し側で閉じる)。
-        if (!FeatureFlags.EnableClipboardShare)
+        // クリップボード共有が OFF の間は、本体を読まずに拒否を返して破棄する (1 接続 = 1 操作のため、この接続は呼び出し側で閉じる)。
+        if (!FeatureFlags.EnableClipboardShare || !_clipboardShareEnabled)
         {
-            ReportDiagnostic($"[ INFO ] CLIPBOARD from {sender} via RFCOMM dropped (clipboard share not available in this release)");
+            ReportDiagnostic($"[ INFO ] CLIPBOARD from {sender} via RFCOMM dropped (clipboard share disabled)");
             await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
             return;
         }
