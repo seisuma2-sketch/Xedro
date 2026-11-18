@@ -216,6 +216,7 @@ public partial class MainWindow
 
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
+        CloseHelp();
         CloseReceivedPhoto();
         _settingsCameraIndex = Math.Max(0, _settings.Vision.CameraIndex);
         _settingsSensitivity = DetectSensitivity(_settings.Gesture);
@@ -271,6 +272,43 @@ public partial class MainWindow
         SettingsOverlay.Visibility = Visibility.Collapsed;
         SettingsCameraPanel.Children.Clear();
         return true;
+    }
+
+    private void HelpButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (HelpOverlay.Visibility == Visibility.Visible)
+        {
+            CloseHelp();
+            return;
+        }
+
+        CloseSettings();
+        CloseReceivedPhoto();
+        HelpOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void HelpCloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        CloseHelp();
+    }
+
+    /// <summary>使い方ガイドを閉じる (ESC / [ 閉じる ])。開いていなければ false。</summary>
+    private bool CloseHelp()
+    {
+        if (HelpOverlay.Visibility != Visibility.Visible)
+        {
+            return false;
+        }
+
+        HelpOverlay.Visibility = Visibility.Collapsed;
+        return true;
+    }
+
+    private void SystemDetailsToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = SystemDetailsPanel.Visibility != Visibility.Visible;
+        SystemDetailsPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SystemDetailsToggleButton.Content = show ? "隠す" : "詳細を表示";
     }
 
     /// <summary>

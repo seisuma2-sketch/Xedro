@@ -56,7 +56,7 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="18,0,0,0">
                         <TextBlock Text="●" Style="{StaticResource TextBase}" FontSize="14" Foreground="{DynamicResource BrushAccent}" Margin="0,0,10,0" VerticalAlignment="Center" />
                         <TextBlock Text="1210M14R10" Style="{StaticResource TextTitle}" FontSize="15" VerticalAlignment="Center" />
-                        <TextBlock Text="THROW DECK" Style="{StaticResource TextDim}" Margin="12,1,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="近接 P2P ファイル共有" Style="{StaticResource TextDim}" Margin="12,1,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0">
                         <!-- 更新の確認 / ダウンロード中のチップ (進捗 % は 1% 刻みの通知の時だけ書き換える) -->
@@ -66,6 +66,7 @@
                             <TextBlock x:Name="UpdateCheckingText" Text="[ WAIT ] 更新を確認中" Style="{StaticResource TextUi}" FontSize="12" Foreground="{DynamicResource BrushAccentBright}" />
                         </Border>
                         <Button x:Name="UpdateButton" Content="更新" Style="{StaticResource PrimaryButton}" Height="30" Visibility="Collapsed" Click="UpdateButton_Click" ToolTip="ダウンロード済みの新しい版に更新して再起動する (押さなければ次にアプリを終了した時に更新)" />
+                        <Button Content="使い方" Style="{StaticResource ChromeButton}" Height="30" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します" />
                         <Button Content="設定" Style="{StaticResource ChromeButton}" Height="30" Click="SettingsButton_Click" ToolTip="基本設定 (外観・カラーテーマ / カメラ / ジェスチャー感度 / 保存先フォルダ / スタートアップ / 「送る」メニュー / 更新の確認)" />
                         <Button Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)" />
                         <Button Content="カプセル" Style="{StaticResource ChromeButton}" Height="30" Click="ToCapsuleButton_Click" ToolTip="画面上部の 1 行のミニカプセルにたたむ" />
@@ -187,12 +188,12 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="THROW DECK (送信デッキ)" Style="{StaticResource TextSection}" Margin="0,10,0,8" />
+                                    <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="送信デッキ (ドラッグ &amp; ドロップで装填)" Style="{StaticResource TextSection}" Margin="0,10,0,8" />
 
                                     <!-- プレビュー枠: クリックでもファイルを選べる (ドラッグ & ドロップと同じく装填だけ。送信は「今すぐ送信」/ THROW) -->
                                     <Grid Grid.Row="1" Grid.Column="0" Cursor="Hand" MouseLeftButtonUp="DeckPreview_MouseLeftButtonUp" ToolTip="クリックしてファイルを選ぶ (ドラッグ &amp; ドロップでも装填できます)">
                                         <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource BrushBackground}" Stroke="{DynamicResource BrushLine}" StrokeThickness="1.5" StrokeDashArray="4 3" />
-                                        <TextBlock x:Name="DeckPlaceholderText" Text="ここにドロップ&#x0a;またはクリックで選択" Style="{StaticResource TextDim}" FontSize="13" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="None" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="DeckPlaceholderText" Text="ファイルをここにドロップ&#x0a;またはクリックして選択" Style="{StaticResource TextDim}" FontSize="13" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="None" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         <!-- Extension badge for non-image items: PDF / ZIP / FOLDER / 3 ITEMS -->
                                         <TextBlock x:Name="DeckBadgeText"
                                                    Visibility="Collapsed"
@@ -253,7 +254,7 @@
                                 <Border Grid.Row="0" Style="{StaticResource BlockPanel}" Margin="0,0,0,12">
                                     <StackPanel>
                                         <DockPanel Margin="0,12,0,8">
-                                            <TextBlock DockPanel.Dock="Right" Text="PEERS &amp; LINK" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
+                                            <TextBlock DockPanel.Dock="Right" Text="NEARBY PCS" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
                                             <TextBlock Text="接続・ピア" Style="{StaticResource TextSection}" Margin="0" />
                                         </DockPanel>
                                         <Border Style="{StaticResource MiniBlock}" Padding="12,10">
@@ -391,21 +392,31 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 4. システム状態: 開発者向けの細かいテレメトリをコンパクトなバッジで (等幅) -->
+                                <!-- 4. システム状態: 開発者向けの細かいテレメトリ (既定は折りたたみで画面をすっきり保つ) -->
                                 <Border Grid.Row="3" Style="{StaticResource BlockPanel}">
                                     <StackPanel>
-                                        <DockPanel Margin="0,12,0,8">
-                                            <TextBlock DockPanel.Dock="Right" Text="SYSTEM" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
-                                            <TextBlock Text="システム稼働ステータス" Style="{StaticResource TextSection}" Margin="0" />
+                                        <DockPanel Margin="0,10,0,4">
+                                            <Button x:Name="SystemDetailsToggleButton"
+                                                    DockPanel.Dock="Right"
+                                                    Content="詳細を表示"
+                                                    Style="{StaticResource ChromeButton}"
+                                                    Height="24"
+                                                    Padding="10,0"
+                                                    FontSize="11.5"
+                                                    Click="SystemDetailsToggleButton_Click"
+                                                    ToolTip="通信・省電力・フックの詳細ステータスを表示または非表示にします" />
+                                            <TextBlock Text="システム稼働ステータス" Style="{StaticResource TextSection}" Margin="0" VerticalAlignment="Center" />
                                         </DockPanel>
-                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="EcoQosText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
-                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="AffinityText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
-                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="HookText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
-                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="NicText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
-                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="BleText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
-                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="BtText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
-                                        <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="UdpText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
-                                        <Border Style="{StaticResource ChipBlock}" Margin="0"><TextBlock x:Name="TcpText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        <StackPanel x:Name="SystemDetailsPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                            <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="EcoQosText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                            <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="AffinityText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                            <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="HookText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                            <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="NicText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                            <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="BleText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                            <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="BtText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                            <Border Style="{StaticResource ChipBlock}" Margin="0,0,0,4"><TextBlock x:Name="UdpText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                            <Border Style="{StaticResource ChipBlock}" Margin="0"><TextBlock x:Name="TcpText" Style="{StaticResource TextMono}" TextWrapping="Wrap" TextTrimming="None" /></Border>
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
 
@@ -886,6 +897,70 @@
                             <Button DockPanel.Dock="Right" Content="保存" Style="{StaticResource PrimaryButton}" FontSize="14" Height="34" Padding="26,0" Click="SettingsSaveButton_Click" ToolTip="カメラ / ジェスチャー感度 / 保存先 / 通信経路 / 代替 HUD キーを settings.json へ保存して反映する (カメラと感度はビジョンエンジンを再起動。通信経路と転送速度はその場で反映)" />
                             <TextBlock x:Name="SettingsStatusText" Style="{StaticResource TextDim}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </DockPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 使い方ガイド オーバーレイ (Esc または [ 閉じる (ESC) ] で閉じる) -->
+                <Border x:Name="HelpOverlay"
+                        Grid.Row="1"
+                        Visibility="Collapsed"
+                        Margin="16"
+                        CornerRadius="12"
+                        Background="{DynamicResource BrushBackground}"
+                        BorderBrush="{DynamicResource BrushAccent}"
+                        BorderThickness="2">
+                    <Grid Margin="22,10,22,14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="閉じる (ESC)" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="HelpCloseButton_Click" />
+                            <StackPanel>
+                                <TextBlock Text="使い方ガイド" Style="{StaticResource TextUi}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushText}" Margin="0,4,0,0" />
+                                <TextBlock Text="QUICK START" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <StackPanel Margin="0,4,8,0">
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="● 1. 近くの PC とつなぐ" Style="{StaticResource SettingsCardTitle}" />
+                                        <TextBlock Text="1) 送る側・受け取る側の両方の PC で Bluetooth を ON にしてアプリを起動します。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="2) 右上の「接続・ピア」一覧に相手の PC が現れたら「接続」を押します。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="3) 相手の画面で「承認」を押すとリンクが成立します。一度つないだ PC は次回以降、近づくだけで自動接続されます。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="● 2. ファイルやフォルダを送る" Style="{StaticResource SettingsCardTitle}" />
+                                        <TextBlock Text="- 送信したいファイルやフォルダを左下の「送信デッキ」へドラッグ &amp; ドロップ（またはクリックして選択）します。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="- 「今すぐ送信」ボタンを押すか、接続中の相手のミニカプセル / オーブへ直接ドロップすると送信できます。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="- 複数のファイルやフォルダは自動で ZIP にまとめて高速転送（Wi-Fi Direct）されます。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="● 3. 4つの表示モードと画面上端センサー" Style="{StaticResource SettingsCardTitle}" />
+                                        <TextBlock Text="- 右上の「カプセル」「オーブ」「3連リング」を押すと、作業の邪魔にならないコンパクト表示になります。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="- ピン留めが OFF の時は数秒後に画面上端へ完全に隠れます。マウスを画面の一番上端に当てると即座に出現します。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="- ハンドレーダーをクリックしてカメラを起動すると、手を握って前へ押し出すジェスチャーでも送信できます。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <TextBlock Text="● 4. うまく繋がらない時" Style="{StaticResource SettingsCardTitle}" />
+                                        <TextBlock Text="- 相手が見つからない時は、両方の PC で Bluetooth が有効か確認してください。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="- 転送がブロックされる場合は、アプリと同じフォルダにある「firewall_allow.bat」を管理者として実行してください。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
                     </Grid>
                 </Border>
 

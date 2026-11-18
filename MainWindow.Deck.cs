@@ -627,6 +627,10 @@ public partial class MainWindow
         {
             e.Handled = true;
         }
+        else if (CloseHelp())
+        {
+            e.Handled = true;
+        }
         else if (PhotoViewerOverlay.Visibility == Visibility.Visible)
         {
             CloseReceivedPhoto();
@@ -645,7 +649,7 @@ public partial class MainWindow
         _previewGeneration++;
         DeckPreviewImage.Source = null;
         DeckBadgeText.Visibility = Visibility.Collapsed;
-        DeckPlaceholderText.Text = "クリックで選択\nまたはドロップ";
+        DeckPlaceholderText.Text = "ファイルをここにドロップ\nまたはクリックして選択";
         DeckPlaceholderText.Visibility = Visibility.Visible;
         DeckNameText.Text = "";
         DeckInfoText.Text = "";
