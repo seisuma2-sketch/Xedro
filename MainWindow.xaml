@@ -66,6 +66,8 @@
                             <TextBlock x:Name="UpdateCheckingText" Text="[ WAIT ] 更新を確認中" Style="{StaticResource TextUi}" FontSize="12" Foreground="{DynamicResource BrushAccentBright}" />
                         </Border>
                         <Button x:Name="UpdateButton" Content="更新" Style="{StaticResource PrimaryButton}" Height="30" Visibility="Collapsed" Click="UpdateButton_Click" ToolTip="ダウンロード済みの新しい版に更新して再起動する (押さなければ次にアプリを終了した時に更新)" />
+                        <Button Content="棚 (Shelf)" Style="{StaticResource ChromeButton}" Height="30" Click="ShelfButton_Click" ToolTip="一時ストック棚 (Drop Shelf) を開きます。未接続時でもファイルや画像をストックして別アプリへドラッグ取り出しできます" />
+                        <Button Content="履歴" Style="{StaticResource ChromeButton}" Height="30" Click="HistoryButton_Click" ToolTip="送受信ヒストリー (永続履歴台帳) とピン留め一覧を開きます" />
                         <Button Content="使い方" Style="{StaticResource ChromeButton}" Height="30" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します" />
                         <Button Content="設定" Style="{StaticResource ChromeButton}" Height="30" Click="SettingsButton_Click" ToolTip="基本設定 (外観・カラーテーマ / カメラ / ジェスチャー感度 / 保存先フォルダ / スタートアップ / 「送る」メニュー / 更新の確認)" />
                         <Button Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)" />
@@ -342,7 +344,8 @@
                                         <TextBlock x:Name="DiagnosticReasonText" Style="{StaticResource SettingsCardNote}" Foreground="{DynamicResource BrushText}" Margin="0,8,0,0" />
                                         <TextBlock x:Name="DiagnosticActionText" Style="{StaticResource SettingsCardNote}" />
                                         <WrapPanel Margin="-3,10,0,0">
-                                            <Button x:Name="DiagnosticFirewallButton" Content="ファイアウォール許可スクリプトの実行確認" Style="{StaticResource PrimaryButton}" Click="DiagnosticFirewallButton_Click" ToolTip="firewall_allow.bat を選択した状態でエクスプローラーを開く (実行すると管理者の確認が出ます。相手の PC が原因の時は相手の PC でも実行してください)" />
+                                            <Button x:Name="DiagnosticFirewallFixButton" Content="今すぐファイアウォールを許可する (管理者)" Style="{StaticResource PrimaryButton}" Click="DiagnosticFirewallFixButton_Click" ToolTip="管理者の確認 (UAC) を経て Windows ファイアウォールへこのアプリの受信許可規則を直接登録します" />
+                                            <Button x:Name="DiagnosticFirewallButton" Content="firewall_allow.bat の場所を開く" Style="{StaticResource ChromeButton}" Click="DiagnosticFirewallButton_Click" ToolTip="firewall_allow.bat を選択した状態でエクスプローラーを開く (手動実行用)" />
                                             <Button x:Name="DiagnosticRetryButton" Content="高速モードで再試行" Style="{StaticResource PrimaryButton}" Visibility="Collapsed" Click="DiagnosticRetryButton_Click" ToolTip="装填中の項目を、今の設定の経路 (Wi-Fi Direct / LAN) でもう一度送る" />
                                             <Button x:Name="DiagnosticBluetoothButton" Content="今回だけ Bluetooth で送信する" Style="{StaticResource ChromeButton}" Visibility="Collapsed" Click="DiagnosticBluetoothButton_Click" ToolTip="装填中の項目を今回だけ Bluetooth RFCOMM で送る (Wi-Fi Direct より大幅に遅く、大きなファイルは時間がかかります。設定の経路は変えません)" />
                                             <Button Content="閉じる" Style="{StaticResource ChromeButton}" Click="DiagnosticCloseButton_Click" ToolTip="このカードを閉じる (同じ問題が起きればまた表示します)" />
@@ -635,6 +638,23 @@
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 空間ジェスチャー機能 (Web カメラ / Python)" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsVisionEnabledOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsVisionEnabledButton_Click" ToolTip="カメラと Python エンジンを起動しない (ファイル共有のみを使う場合の推奨設定)" />
+                                            <Button x:Name="SettingsVisionEnabledOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsVisionEnabledButton_Click" ToolTip="Web カメラで手のジェスチャー (スロー送信 / 仮想デスクトップ切替) を使う" />
+                                        </UniformGrid>
+                                        <StackPanel x:Name="SettingsVisionRuntimeRow" Orientation="Horizontal" Margin="0,2,0,4" Visibility="Collapsed">
+                                            <Button x:Name="SettingsVisionRuntimeDownloadButton" Content="ジェスチャーパックをダウンロード (オンデマンド導入)" Style="{StaticResource SettingsChoiceButton}" Click="SettingsVisionRuntimeDownloadButton_Click" ToolTip="コア版で Python ランタイムが未導入の場合に、GitHub Releases からジェスチャーパックを取得して UserData\python へ導入します" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="SettingsVisionEnabledText" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● カメラ" Style="{StaticResource SettingsCardTitle}" />
                                             <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
@@ -809,6 +829,31 @@
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 拡張ワークフロー (ハンドオフ / エッジ・ワープ / 履歴)" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <TextBlock Text="ワンアクション・ハンドオフ (URL 受信時の動作)" Style="{StaticResource SettingsToggleLabel}" Margin="0,6,0,4" />
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,0,0,6">
+                                            <Button x:Name="SettingsHandoffAutoOpenOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsHandoffAutoOpenButton_Click" ToolTip="既定 (安全): 受信カードを表示し、1 クリックでブラウザ起動" />
+                                            <Button x:Name="SettingsHandoffAutoOpenOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsHandoffAutoOpenButton_Click" ToolTip="信頼済みピアから届いた安全な http/https URL を即座にブラウザで開く" />
+                                        </UniformGrid>
+                                        <TextBlock Text="エッジ・ワープ送信 (ファイルを画面端へ押し当てて即時送信)" Style="{StaticResource SettingsToggleLabel}" Margin="0,4,0,4" />
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,0,0,6">
+                                            <Button x:Name="SettingsEdgeWarpOff" Style="{StaticResource SettingsChoiceButton}" Tag="none" Click="SettingsEdgeWarpButton_Click" ToolTip="エッジ・ワープ送信を使わない" />
+                                            <Button x:Name="SettingsEdgeWarpRight" Style="{StaticResource SettingsChoiceButton}" Tag="right" Click="SettingsEdgeWarpButton_Click" ToolTip="相手 PC が右側にある場合: 画面右端へのドラッグ押し当てで即時送信" />
+                                            <Button x:Name="SettingsEdgeWarpLeft" Style="{StaticResource SettingsChoiceButton}" Tag="left" Click="SettingsEdgeWarpButton_Click" ToolTip="相手 PC が左側にある場合: 画面左端へのドラッグ押し当てで即時送信" />
+                                        </UniformGrid>
+                                        <TextBlock Text="送受信ヒストリー (永続履歴台帳の記録)" Style="{StaticResource SettingsToggleLabel}" Margin="0,4,0,4" />
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,0,0,4">
+                                            <Button x:Name="SettingsHistoryOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsHistoryEnabledButton_Click" ToolTip="送受信したファイル・URL・テキストを UserData\transfer_history.json へ記録する" />
+                                            <Button x:Name="SettingsHistoryOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsHistoryEnabledButton_Click" ToolTip="履歴を記録しない (既存のピン留めは残ります)" />
+                                        </UniformGrid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● 信頼済み PC" Style="{StaticResource SettingsCardTitle}" />
                                             <TextBlock Text="押した時点で反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
@@ -823,7 +868,8 @@
                                     <StackPanel>
                                         <TextBlock Text="● Windows ファイアウォール" Style="{StaticResource SettingsCardTitle}" />
                                         <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
-                                            <Button Content="firewall_allow.bat の場所を開く" Style="{StaticResource SettingsChoiceButton}" Click="SettingsFirewallFolderButton_Click" ToolTip="firewall_allow.bat を選択した状態でエクスプローラーを開く (実行すると管理者の確認が出ます)" />
+                                            <Button x:Name="SettingsFirewallFixButton" Content="今すぐ許可する (管理者)" Style="{StaticResource SettingsChoiceButton}" Click="SettingsFirewallFixButton_Click" ToolTip="管理者の確認 (UAC) を経て Windows ファイアウォールへパブリック受信の許可規則を直接登録します" />
+                                            <Button Content="firewall_allow.bat の場所を開く" Style="{StaticResource SettingsChoiceButton}" Click="SettingsFirewallFolderButton_Click" ToolTip="firewall_allow.bat を選択した状態でエクスプローラーを開く (手動実行用)" />
                                         </StackPanel>
                                         <TextBlock x:Name="SettingsFirewallText" Style="{StaticResource SettingsCardNote}" />
                                         <TextBlock Text="Wi-Fi Direct の接続は Windows ではパブリック ネットワークとして扱われます。ブロックされていると Wi-Fi Direct で受け取れません。" Style="{StaticResource SettingsCardNote}" />
@@ -1446,20 +1492,20 @@
                   DragOver="Orb_DragEnter"
                   DragLeave="Orb_DragLeave"
                   Drop="Orb_Drop">
-                <!-- 本体: 直径 78 の円。オーロラ / 星雲ガス (中心から満ちる)、衛星ドット、外周のネオンリング。 -->
-                <Grid x:Name="OrbBody" Width="78" Height="78" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource BrushCapsuleGlass}" IsHitTestVisible="False">
+                <!-- 本体: 直径 56 の正円。オーロラ / 星雲ガス (中心から満ちる)、衛星ドット、外周のネオンリング。 -->
+                <Grid x:Name="OrbBody" Width="56" Height="56" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource BrushCapsuleGlass}" IsHitTestVisible="False">
                     <local:CapsuleLiquidHost x:Name="OrbLiquid" OrbStyle="True" />
-                    <Border x:Name="OrbRing" Margin="0" CornerRadius="39" BorderThickness="2.5" BorderBrush="{StaticResource BrushCapsuleEdgeLinked}" />
+                    <Border x:Name="OrbRing" Margin="0" CornerRadius="28" BorderThickness="2.5" BorderBrush="{StaticResource BrushCapsuleEdgeLinked}" />
                 </Grid>
-                <!-- 1 等星: 外周の内側のコロナ、十字の光条 (円の外まで突き出す)、中心の純白のコア。 -->
+                <!-- 1 等星: 外周の内側のコロナ、十字の光条、中心の純白のコア。 -->
                 <local:OrbStarHost x:Name="OrbStar" />
                 <!-- 普段は文字なし (Collapsed)。送受信中の % / オート変換中の ... だけを、中心のコアと重ならないよう少し下に出す (純白 + 微小な影)。 -->
                 <TextBlock x:Name="OrbSymbolText"
                            Visibility="Collapsed"
-                           Margin="0,34,0,0"
+                           Margin="0,24,0,0"
                            Text=""
                            FontFamily="{StaticResource FontMono}"
-                           FontSize="13"
+                           FontSize="11"
                            FontWeight="Bold"
                            Foreground="{StaticResource BrushLiquidText}"
                            Effect="{StaticResource EffectTextShadow}"

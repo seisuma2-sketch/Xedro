@@ -30,6 +30,15 @@ public partial class MainWindow
     private const uint MenuPhotoFolder = 406;
     private const uint MenuReceiveFolder = 409;
     private const uint MenuCpuAura = 411;
+    private const uint MenuDropShelf = 412;
+    private const uint MenuHistory = 413;
+    private const uint MenuHandoffSend = 414;
+    private const uint MenuEdgeWarpOff = 420;
+    private const uint MenuEdgeWarpLeft = 421;
+    private const uint MenuEdgeWarpRight = 422;
+    private const uint MenuGestureTransfer = 430;
+    private const uint MenuGesturePresentation = 431;
+    private const uint MenuGestureMedia = 432;
     private const uint MenuExit = 901;
 
     private static readonly CapsuleTheme[] s_menuThemes =
@@ -193,12 +202,24 @@ public partial class MainWindow
             AppendChoice(idleMenu, MenuIdleEdge, "画面の端に完全に隠す", !orbIdle);
             AppendChoice(idleMenu, MenuIdleOrb, "フローティングオーブを残す", orbIdle);
             idleAttached = AttachSubmenu(settingsMenu, idleMenu, "自動格納の形 (ピン留め OFF の時)");
+            NativeMethods.AppendMenu(settingsMenu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
+            EdgeWarpSide warpSide = ConfiguredEdgeWarpSide;
+            AppendChoice(settingsMenu, MenuEdgeWarpOff, "エッジ・ワープ送信: OFF", warpSide == EdgeWarpSide.None);
+            AppendChoice(settingsMenu, MenuEdgeWarpRight, "エッジ・ワープ送信: 画面右端", warpSide == EdgeWarpSide.Right);
+            AppendChoice(settingsMenu, MenuEdgeWarpLeft, "エッジ・ワープ送信: 画面左端", warpSide == EdgeWarpSide.Left);
+            NativeMethods.AppendMenu(settingsMenu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
+            AppendChoice(settingsMenu, MenuGestureTransfer, "ジェスチャー: ファイル送信 (省電力)", _gestureMode == SpatialGestureMode.Transfer);
+            AppendChoice(settingsMenu, MenuGesturePresentation, "ジェスチャー: プレゼン操作 (スライド)", _gestureMode == SpatialGestureMode.Presentation);
+            AppendChoice(settingsMenu, MenuGestureMedia, "ジェスチャー: メディア & スクロール", _gestureMode == SpatialGestureMode.Media);
 
             modeAttached = AttachSubmenu(menu, modeMenu, "表示モード");
             themeAttached = AttachSubmenu(menu, themeMenu, "カラーテーマ");
             autoAttached = AttachSubmenu(menu, autoMenu, "オート変換して再装填");
             AppendRecentItems(recentMenu);
             recentAttached = AttachSubmenu(menu, recentMenu, "直近の履歴から再装填");
+            AppendItem(menu, MenuDropShelf, "一時ストック棚 (Drop Shelf) を開く", _dropShelfWindow is { IsVisible: true });
+            AppendItem(menu, MenuHistory, "送受信ヒストリー & ピン留めを開く", _historyWindow is { IsVisible: true });
+            AppendItem(menu, MenuHandoffSend, "URL / テキストを瞬間ハンドオフ送信", false);
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
             folderAttached = AttachSubmenu(menu, folderMenu, "写真・保存フォルダ");
             settingsAttached = AttachSubmenu(menu, settingsMenu, "動作設定");
@@ -363,6 +384,33 @@ public partial class MainWindow
                 return;
             case MenuReceiveFolder:
                 _ = OpenReceiveFolderAsync();
+                return;
+            case MenuDropShelf:
+                OpenDropShelfWindow();
+                return;
+            case MenuHistory:
+                OpenHistoryWindow();
+                return;
+            case MenuHandoffSend:
+                _ = SendSelectionHandoffAsync("MENU");
+                return;
+            case MenuEdgeWarpOff:
+                SetEdgeWarpMode(EdgeWarpSide.None);
+                return;
+            case MenuEdgeWarpLeft:
+                SetEdgeWarpMode(EdgeWarpSide.Left);
+                return;
+            case MenuEdgeWarpRight:
+                SetEdgeWarpMode(EdgeWarpSide.Right);
+                return;
+            case MenuGestureTransfer:
+                SetSpatialGestureMode(SpatialGestureMode.Transfer);
+                return;
+            case MenuGesturePresentation:
+                SetSpatialGestureMode(SpatialGestureMode.Presentation);
+                return;
+            case MenuGestureMedia:
+                SetSpatialGestureMode(SpatialGestureMode.Media);
                 return;
             case MenuMagnet:
                 bool magnet = !_settings.Ui.OrbEdgeMagnet;

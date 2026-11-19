@@ -71,9 +71,10 @@
 
 - アプリのランタイム中に cmd, PowerShell, netsh, arp, ipconfig, wmic, reg, schtasks 等の外部プロセスを一切起動しない。
 - すべて Win32 API P/Invoke および WinRT API (`Windows.Devices.Bluetooth`, `Windows.Devices.WiFiDirect` 等)、.NET 標準 API (`System.Net.NetworkInformation` 等) で直接処理する。
-- 例外は次の 2 つだけ:
+- 例外は次の 3 つだけ:
   - 仕様上必須の Python ビジョンエンジン (`vision_engine.py`) の起動。起動時は `CreateNoWindow = true`、起動直後に EcoQoS とアフィニティを適用すること。
   - 自動更新の適用時の Velopack `Update.exe` (`UpdateManager.WaitExitThenApplyUpdates`、仕様書 8.2。2026-10-23 ユーザー承認)。更新の確認とダウンロードは外部プロセスを使わず、次の時だけ行う (周期的な確認はしない): 起動時の 1 回 / 起動時の確認が失敗した場合だけ、ネットワーク接続の通知 (`NetworkStatusChanged`) で 1 回 / 設定画面の `[ 更新を確認 ]` を押した時 (2026-10-27 ユーザー承認、仕様書 8.2)。
+  - ファイアウォールの受信許可のアプリ内 1 クリック登録 (`WindowsIntegration.RunElevatedFirewallSetupAsync`、2026-11-19 ユーザー承認、1.6.2)。利用者が設定画面のボタンを押した時だけ、自分自身の `1210M14R10.exe` を `--register-firewall` 付きで UAC (`runas`) で起動し、昇格したプロセスは COM API (`INetFwPolicy2`) で規則を登録して即終了する。自分の exe 以外は起動せず、cmd / PowerShell / netsh は使わない。
 - ビルド / 配布用バッチ (`配布用フォルダを最新に更新.bat`, `prepare_python_runtime.bat`, `make_velopack_release.bat`) はランタイムではないため対象外。
 
 ## 6. コード省略の禁止

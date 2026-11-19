@@ -52,6 +52,8 @@ public sealed partial class P2PNetworkEngine
     private const string RfcommTypeFile = "FILE";
     private const string RfcommTypeImage = "IMAGE";
     private const string RfcommTypeText = "TEXT";
+    private const string RfcommTypeHandoffUrl = "HANDOFF_URL";
+    private const string RfcommTypeHandoffText = "HANDOFF_TEXT";
     private const string RfcommTypeDisconnect = "DISCONNECT";
 
     // RFCOMM の応答行。BUSY / FAIL は別の相手と処理中 / 保存失敗を区別するための補助応答。
@@ -1801,6 +1803,12 @@ public sealed partial class P2PNetworkEngine
                     case RfcommTypeText:
                         await HandleRfcommClipboardAsync(connection, sender, P2PClipboardKind.Text, header.TotalBytes, token).ConfigureAwait(false);
                         break;
+                    case RfcommTypeHandoffUrl:
+                        await HandleRfcommHandoffAsync(connection, sender, requestedUrl: true, header.TotalBytes, token).ConfigureAwait(false);
+                        break;
+                    case RfcommTypeHandoffText:
+                        await HandleRfcommHandoffAsync(connection, sender, requestedUrl: false, header.TotalBytes, token).ConfigureAwait(false);
+                        break;
                     case RfcommTypeDisconnect:
                         await HandleRfcommDisconnectAsync(connection, sender, token).ConfigureAwait(false);
                         break;
@@ -2282,6 +2290,45 @@ public sealed partial class P2PNetworkEngine
         {
             ClipboardReceived?.Invoke(new P2PClipboardData(session.PeerName, P2PClipboardKind.Image, null, data));
         }
+    }
+
+    /// <summary>HANDOFF_URL / HANDOFF_TEXT のワンアクション・ハンドオフを受信する (E2EE 復号 + 再検証)。</summary>
+    private async Task HandleRfcommHandoffAsync(RfcommConnection connection, string sender, bool requestedUrl, long size, CancellationToken token)
+    {
+        Session? session = GetBluetoothSession(sender, connection.RemoteAddress);
+        E2ee.RfcommCipher? cipher = session != null ? GetRfcommCipher(session) : null;
+        long limit = MaxClipboardTextBytes + (cipher != null ? E2ee.RfcommSealOverhead : 0);
+        if (session == null || size <= 0 || size > limit)
+        {
+            ReportDiagnostic($"[ WARN ] HANDOFF from {sender} via RFCOMM rejected");
+            await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+            return;
+        }
+
+        byte[] data = new byte[size];
+        using (var stall = CancellationTokenSource.CreateLinkedTokenSource(token, session.Cts.Token))
+        {
+            stall.CancelAfter(DataStallTimeout);
+            await connection.Input.ReadExactlyAsync(data, stall.Token).ConfigureAwait(false);
+        }
+
+        if (cipher != null)
+        {
+            try
+            {
+                data = cipher.Open(requestedUrl ? RfcommTypeHandoffUrl : RfcommTypeHandoffText, data);
+            }
+            catch (InvalidDataException ex)
+            {
+                ReportDiagnostic($"[ WARN ] HANDOFF from {sender} via RFCOMM rejected ({ex.Message})");
+                await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+                return;
+            }
+        }
+
+        await TryWriteRfcommLineAsync(connection, RfcommReplyOk, token).ConfigureAwait(false);
+        string text = Encoding.UTF8.GetString(data);
+        DispatchReceivedHandoff(session, requestedUrl, text);
     }
 
     /// <summary>相手からの DISCONNECT: Bluetooth 経路の接続を閉じて "OK" を返す。</summary>

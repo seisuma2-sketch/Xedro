@@ -19,6 +19,9 @@ public sealed class AppSettings
     public UiSettings Ui { get; set; } = new();
     public ReceiveSettings Receive { get; set; } = new();
     public ClipboardSettings Clipboard { get; set; } = new();
+    public HandoffSettings Handoff { get; set; } = new();
+    public HistorySettings History { get; set; } = new();
+    public EdgeWarpSettings EdgeWarp { get; set; } = new();
 
     /// <summary>
     /// D-03: 同じプロセスの中の保存 / 復元を 1 つずつにする (設定画面の保存と HotSync の取り込みはスレッドが違うため。
@@ -389,7 +392,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.6.1";
+    public string Version { get; set; } = "1.6.2";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -683,8 +686,61 @@ public sealed class ClipboardSettings
     public string SendHotkey { get; set; } = "Ctrl+Alt+Shift+C";
 }
 
+/// <summary>URL・選択テキストのワンアクション・ハンドオフ (瞬間トス) 設定。</summary>
+public sealed class HandoffSettings
+{
+    /// <summary>選択中テキスト / クリップボードを接続中の相手へ瞬間送信するグローバルホットキー (既定 Ctrl+Alt+Shift+H)。</summary>
+    public string SendHotkey { get; set; } = "Ctrl+Alt+Shift+H";
+
+    /// <summary>
+    /// 信頼済みピアから安全な http / https URL を受信した時、確認カードを出さずに既定ブラウザで即座に開くか (既定 false)。
+    /// セキュリティ保護のため既定は false (1 クリックで開くカード表示) とし、HotSync でも同期しない。
+    /// </summary>
+    public bool AutoOpenTrustedUrls { get; set; }
+}
+
+/// <summary>送受信ヒストリー (永続履歴台帳) とピン留めの設定。</summary>
+public sealed class HistorySettings
+{
+    /// <summary>送受信履歴をローカル (UserData\transfer_history.json) へ記録するか (既定 true)。</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>保持する履歴の最大件数 (ピン留め項目はローテーション対象外)。</summary>
+    public int MaxEntries { get; set; } = 200;
+}
+
+/// <summary>画面端を越える「エッジ・ワープ送信」(簡易 KVM ライク体験、提案 4) の設定。</summary>
+public sealed class EdgeWarpSettings
+{
+    /// <summary>エッジ・ワープ送信を有効にするか (既定 false)。接続中かつドラッグ中のみ反応する。</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>相手 PC が置いてある方向 ("None" / "Left" / "Right"、既定 "Right")。</summary>
+    public string Edge { get; set; } = "Right";
+
+    /// <summary>画面端に押し当ててからミニカプセルを出すまでの待ち時間 (ミリ秒、既定 180)。スクロールバー操作の誤爆を防ぐ。</summary>
+    public int DwellMs { get; set; } = 180;
+}
+
 public sealed class VisionSettings
 {
+    /// <summary>
+    /// 空間ハンドジェスチャー機能 (Web カメラ + Python ビジョンエンジン) を有効にするか (既定 false)。
+    /// false の間は Python プロセスを起動せず、オートウェイク要求も無視する。
+    /// HotSync では同期しない (PC ごとのカメラ有無・利用方針に依存するため)。
+    /// </summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// 空間ジェスチャーの操作モード ("Transfer" = ファイル送信+仮想デスクトップ / "Presentation" = スライド操作 / "Media" = メディア+縦スクロール)。
+    /// </summary>
+    public string GestureMode { get; set; } = "Transfer";
+
+    /// <summary>
+    /// プレゼン・メディア操作モード (カメラ常時稼働) を自動停止するバッテリー残量の下限 % (既定 20)。
+    /// </summary>
+    public int MediaModeBatteryFloorPercent { get; set; } = 20;
+
     public int CameraIndex { get; set; }
     public int FrameWidth { get; set; } = 320;
     public int FrameHeight { get; set; } = 240;

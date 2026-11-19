@@ -35,8 +35,17 @@ public partial class App : Application
     [STAThread]
     public static int Main(string[] args)
     {
-        // Velopack のインストール / 更新フックは他の処理より先に実行する必要がある。
-        VelopackApp.Build().Run();
+        // Velopack のインストール / 更新 / アンインストール フックは他の処理より先に実行する必要がある。
+        // アンインストール時にはスタートアップ登録と「送る」ショートカットを自動解除する。
+        VelopackApp.Build()
+            .OnBeforeUninstallFastCallback(_ => CleanupOnUninstall())
+            .Run();
+
+        if (HasArgument(args, WindowsIntegration.RegisterFirewallArgument))
+        {
+            return RunFirewallRegistrationMode();
+        }
+
         ParseArguments(args);
 
         s_singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out bool createdNew);
@@ -105,6 +114,44 @@ public partial class App : Application
         }
 
         PendingSendPaths = paths.ToArray();
+    }
+
+    /// <summary>アンインストール時にスタートアップ登録と「送る」メニューを自動解除する。</summary>
+    private static void CleanupOnUninstall()
+    {
+        WindowsIntegration.TrySetStartup(false, out _);
+        WindowsIntegration.TryUnregisterSendTo(out _);
+    }
+
+    /// <summary>管理者昇格 (--register-firewall) で呼び出された時: COM API で受信許可規則を登録して即終了する。</summary>
+    private static int RunFirewallRegistrationMode()
+    {
+        AppPaths.EnsureUserSettings();
+        AppSettings settings = AppSettings.Load(AppPaths.SettingsPath);
+        bool ok = FirewallInspector.TryRegisterInboundRules(
+            WindowsIntegration.ExecutablePath,
+            settings.Network.TcpControlPort,
+            settings.Network.TcpDataPort,
+            out string? error);
+        if (!ok && !string.IsNullOrEmpty(error))
+        {
+            WriteCrashLog(new InvalidOperationException("Firewall registration failed: " + error));
+        }
+
+        return ok ? 0 : 1;
+    }
+
+    private static bool HasArgument(string[] args, string target)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (string.Equals(args[i], target, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>起動時に渡された「送る」のパスを受け取り、以後は空にする (二重に装填しない)。</summary>

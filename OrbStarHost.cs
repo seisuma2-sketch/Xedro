@@ -40,8 +40,8 @@ public enum OrbAura
 /// </summary>
 public sealed class OrbStarHost : FrameworkElement
 {
-    /// <summary>オーブ本体 (円) の直径 (DIP)。ウィンドウと同じ大きさ。</summary>
-    public const double BodyDiameter = 78;
+    /// <summary>オーブ本体 (円) の直径 (DIP)。ウィンドウおよび当たり判定と同じ大きさ。</summary>
+    public const double BodyDiameter = 56;
     /// <summary>光条の先端までの長さ (半径に対する割合): 1 等星 / 待機中。</summary>
     private const double FirstReach = 0.92;
     private const double SecondReach = 0.78;

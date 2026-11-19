@@ -23,6 +23,8 @@ internal static class WindowsIntegration
     public const string SendArgument = "--send";
     /// <summary>Windows の起動時に MiniCapsule で静かに起動する引数。</summary>
     public const string StartupArgument = "--startup";
+    /// <summary>管理者権限へ昇格してファイアウォール受信許可規則を登録し、即座に終了する引数。</summary>
+    public const string RegisterFirewallArgument = "--register-firewall";
     /// <summary>外部コンパニオンアプリから「装填 + 即時自動送信」を指示するペイロード接頭辞。</summary>
     public const string AutoSendPrefix = "AUTO_SEND|";
 
@@ -200,6 +202,54 @@ internal static class WindowsIntegration
     }
 
     private static string BuildRunCommand(string exe) => "\"" + exe + "\" " + StartupArgument;
+
+    // ==================================================================
+    // ファイアウォール受信許可のアプリ内 1 クリック登録 (自己 UAC 昇格 + COM)
+    // ==================================================================
+
+    /// <summary>
+    /// 自アプリの実行ファイルを管理者権限 (UAC) で "--register-firewall" 付き起動し、COM API で受信許可規則を登録させる。
+    /// 外部シェル (cmd / PowerShell / netsh) は一切使わない。キャンセル時は cancelled = true。
+    /// </summary>
+    public static async Task<(bool Succeeded, bool Cancelled, string? Error)> RunElevatedFirewallSetupAsync()
+    {
+        string? exe = ExecutablePath;
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
+        {
+            return (false, false, "executable path unknown");
+        }
+
+        var startInfo = new ProcessStartInfo(exe)
+        {
+            Arguments = RegisterFirewallArgument,
+            UseShellExecute = true,
+            Verb = "runas",
+            WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
+        };
+
+        try
+        {
+            using Process? process = Process.Start(startInfo);
+            if (process == null)
+            {
+                return (false, false, "could not start elevated helper");
+            }
+
+            await process.WaitForExitAsync().ConfigureAwait(false);
+            return process.ExitCode == 0
+                ? (true, false, null)
+                : (false, false, "firewall rule registration failed (exit code " + process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            // ERROR_CANCELLED: ユーザーが UAC ダイアログで「いいえ」を押した。
+            return (false, true, null);
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            return (false, false, ex.Message);
+        }
+    }
 
     // ==================================================================
     // COM: IShellLinkW (vtable の順番どおりに全メソッドを宣言する)

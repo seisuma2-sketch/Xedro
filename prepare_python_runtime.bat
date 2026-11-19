@@ -175,7 +175,7 @@ if exist "%M14_RUNTIME%\Lib\site-packages\bin" rmdir /s /q "%M14_RUNTIME%\Lib\si
 echo [ OK ] Packages installed.
 
 echo [ WAIT ] Verifying the bundled runtime ...
-"%M14_RUNTIME%\python.exe" -c "import sys, cv2, mediapipe, numpy; print('[ OK ] Python', sys.version.split()[0], '/ cv2', cv2.__version__, '/ mediapipe', mediapipe.__version__)"
+"%M14_RUNTIME%\python.exe" -c "import importlib.util, sys, types; m = types.ModuleType('matplotlib'); p = types.ModuleType('matplotlib.pyplot'); m.pyplot = p; (sys.modules.setdefault('matplotlib', m), sys.modules.setdefault('matplotlib.pyplot', p)) if importlib.util.find_spec('matplotlib') is None else None; import cv2, mediapipe, numpy; print('[ OK ] Python', sys.version.split()[0], '/ cv2', cv2.__version__, '/ mediapipe', mediapipe.__version__)"
 if errorlevel 1 (
     echo [ FAIL ] The bundled python.exe could not import cv2 / mediapipe.
     set "M14_EXIT_CODE=1"

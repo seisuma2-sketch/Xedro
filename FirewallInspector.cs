@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using ComTypes = System.Runtime.InteropServices.ComTypes;
@@ -34,15 +36,20 @@ internal static class FirewallInspector
 {
     // icftypes.idl / netfw.idl の定数。
     private const int ProfilePublic = 0x4;
+    private const int ProfileAll = 0x7FFFFFFF;
     private const int ProtocolTcp = 6;
     private const int ProtocolAny = 256;
     private const int DirectionIn = 1;
     private const int ActionBlock = 0;
     private const int ActionAllow = 1;
     private const int EnumOk = 0;
+    private const string RuleNameP2P = "1210M14R10 P2P";
+    private const string RuleNameApp = "1210M14R10 App";
 
     /// <summary>HNetCfg.FwPolicy2 (coclass NetFwPolicy2)。</summary>
     private static readonly Guid NetFwPolicy2Clsid = new("E2B3C97F-6AE1-41AC-817A-F6F92166D7DD");
+    /// <summary>HNetCfg.FWRule (coclass NetFwRule)。</summary>
+    private static readonly Guid NetFwRuleClsid = new("2C5BC43E-3369-4C33-AB0C-BE9469677AF4");
 
     /// <summary>
     /// applicationPath のプロセスが、パブリック ネットワークで ports のすべてを TCP で受信できるかを判定する。
@@ -103,6 +110,155 @@ internal static class FirewallInspector
         finally
         {
             Release(policy);
+        }
+    }
+
+    /// <summary>
+    /// 1210M14R10 用の受信許可規則 ("1210M14R10 P2P" / "1210M14R10 App") を全プロファイル (パブリック含む) に登録する。
+    /// 既存の同名規則および同一実行ファイルに対する受信規則 (Windows 確認ダイアログのキャンセルで作られた Block 規則を含む) を
+    /// 先に削除してから登録する。管理者権限が必要 (COM の INetFwPolicy2 を直接操作し、netsh 等の外部プロセスは起動しない)。
+    /// </summary>
+    public static bool TryRegisterInboundRules(string? applicationPath, int controlPort, int dataPort, out string? error)
+    {
+        error = null;
+        string? application = NormalizePath(applicationPath);
+        if (string.IsNullOrEmpty(application) || !File.Exists(application))
+        {
+            error = "executable path is invalid or not found";
+            return false;
+        }
+
+        INetFwPolicy2? policy = null;
+        INetFwRules? rules = null;
+        try
+        {
+            Type? policyType = Type.GetTypeFromCLSID(NetFwPolicy2Clsid, throwOnError: false);
+            Type? ruleType = Type.GetTypeFromCLSID(NetFwRuleClsid, throwOnError: false);
+            if (policyType == null || ruleType == null)
+            {
+                error = "firewall COM classes are not registered";
+                return false;
+            }
+
+            policy = Activator.CreateInstance(policyType) as INetFwPolicy2;
+            if (policy == null)
+            {
+                error = "firewall policy object is unavailable";
+                return false;
+            }
+
+            rules = policy.GetRules();
+            RemoveExistingInboundRules(rules, application);
+
+            string ports = controlPort.ToString(CultureInfo.InvariantCulture) + "," + dataPort.ToString(CultureInfo.InvariantCulture);
+            AddAllowRule(rules, ruleType, RuleNameP2P, application, ProtocolTcp, ports);
+            AddAllowRule(rules, ruleType, RuleNameApp, application, ProtocolAny, null);
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException or InvalidComObjectException)
+        {
+            error = $"{ex.GetType().Name} (0x{ex.HResult:X8}): {ex.Message}";
+            return false;
+        }
+        finally
+        {
+            Release(rules);
+            Release(policy);
+        }
+    }
+
+    private static void RemoveExistingInboundRules(INetFwRules rules, string application)
+    {
+        var namesToRemove = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            RuleNameP2P,
+            RuleNameApp,
+        };
+
+        object? enumerator = null;
+        try
+        {
+            enumerator = rules.GetNewEnum();
+            if (enumerator is ComTypes.IEnumVARIANT items)
+            {
+                var buffer = new object?[1];
+                while (items.Next(1, buffer, IntPtr.Zero) == EnumOk)
+                {
+                    object? item = buffer[0];
+                    buffer[0] = null;
+                    try
+                    {
+                        if (item is INetFwRule rule && rule.GetDirection() == DirectionIn)
+                        {
+                            string? ruleApp = rule.GetApplicationName();
+                            if (!string.IsNullOrEmpty(ruleApp))
+                            {
+                                string? normalized = NormalizePath(Environment.ExpandEnvironmentVariables(ruleApp));
+                                if (normalized != null && string.Equals(normalized, application, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string? name = rule.GetName();
+                                    if (!string.IsNullOrEmpty(name))
+                                    {
+                                        namesToRemove.Add(name);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ex is COMException or InvalidCastException)
+                    {
+                        // 読めない規則は無視する。
+                    }
+                    finally
+                    {
+                        Release(item);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            Release(enumerator);
+        }
+
+        foreach (string name in namesToRemove)
+        {
+            try
+            {
+                rules.Remove(name);
+            }
+            catch (COMException)
+            {
+                // 同名規則が無い / 既に削除済み。
+            }
+        }
+    }
+
+    private static void AddAllowRule(INetFwRules rules, Type ruleType, string name, string application, int protocol, string? localPorts)
+    {
+        INetFwRule? rule = null;
+        try
+        {
+            rule = Activator.CreateInstance(ruleType) as INetFwRule
+                ?? throw new InvalidCastException("firewall rule object is unavailable");
+            rule.SetName(name);
+            rule.SetDescription("1210M14R10 P2P Wi-Fi Direct inbound allow rule");
+            rule.SetApplicationName(application);
+            rule.SetDirection(DirectionIn);
+            rule.SetAction(ActionAllow);
+            rule.SetProfiles(ProfileAll);
+            rule.SetProtocol(protocol);
+            if (!string.IsNullOrEmpty(localPorts))
+            {
+                rule.SetLocalPorts(localPorts);
+            }
+
+            rule.SetEnabled(true);
+            rules.Add(rule);
+        }
+        finally
+        {
+            Release(rule);
         }
     }
 

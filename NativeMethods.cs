@@ -397,6 +397,7 @@ internal static unsafe class NativeMethods
     // ==================================================================
     // 空間操作・仮想キー (user32)
     // ==================================================================
+    public const int VK_LBUTTON = 0x01;
     public const byte VK_CONTROL = 0x11;
     public const byte VK_LWIN = 0x5B;
     public const byte VK_RWIN = 0x5C;
@@ -405,17 +406,43 @@ internal static unsafe class NativeMethods
     public const byte VK_F12 = 0x7B;
     public const byte VK_F23 = 0x86;
     public const byte VK_RCONTROL = 0xA3;
+    public const byte VK_VOLUME_DOWN = 0xAE;
+    public const byte VK_VOLUME_UP = 0xAF;
+    public const byte VK_MEDIA_PLAY_PAUSE = 0xB3;
     /// <summary>未割り当て仮想キー。Win キー単独押下によるスタートメニュー起動の抑止に使用する。</summary>
     public const byte VK_UNASSIGNED_E8 = 0xE8;
 
     public const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     public const uint KEYEVENTF_KEYUP = 0x0002;
+    public const uint MOUSEEVENTF_WHEEL = 0x0800;
+    public const uint GUI_INMOVESIZE = 0x00000002;
 
     [DllImport("user32.dll")]
     public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
     [DllImport("user32.dll")]
+    public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
+
+    [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GUITHREADINFO
+    {
+        public uint cbSize;
+        public uint flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
 
     // ==================================================================
     // システムフック (user32)

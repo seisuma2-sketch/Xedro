@@ -229,6 +229,11 @@ public partial class MainWindow
             Topmost = false;
             WindowStyle = WindowStyle.SingleBorderWindow;
             ResizeMode = ResizeMode.CanResize;
+            System.Windows.Shell.WindowChrome? fullChrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+            if (fullChrome != null)
+            {
+                fullChrome.ResizeBorderThickness = new Thickness(4);
+            }
             MinWidth = FullMinWidth;
             MinHeight = FullMinHeight;
             Rect fullArea = currentWork ?? SystemParameters.WorkArea;
@@ -250,6 +255,12 @@ public partial class MainWindow
             MinHeight = 0;
             ResizeMode = ResizeMode.NoResize;
             WindowStyle = WindowStyle.None;
+            // コンパクト / オーブ時はリサイズ枠の当たり判定 (ResizeBorderThickness) を 0 にして端のズレ・誤反応を防ぐ。
+            System.Windows.Shell.WindowChrome? compactChrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+            if (compactChrome != null)
+            {
+                compactChrome.ResizeBorderThickness = new Thickness(0);
+            }
             if (mode == UiMode.MiniCapsule)
             {
                 // 表示内容 (相手の PC 名など) に合わせた幅で、記憶したスナップ先へ置く。

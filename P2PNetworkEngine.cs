@@ -271,6 +271,9 @@ public enum TransferFailureKind
 
 public sealed record P2PClipboardData(string PeerName, P2PClipboardKind Kind, string? Text, byte[]? PngBytes);
 
+/// <summary>相手 PC から届いたワンアクション・ハンドオフ (URL / テキスト)。</summary>
+public sealed record P2PHandoffData(string PeerName, P2PHandoffKind Kind, string Content, bool PeerTrusted);
+
 /// <summary>HotSync 対象ファイルの照合情報 (仕様書 5.5)。</summary>
 public sealed record HotSyncEntry(string FileName, string Sha256, DateTime LastWriteUtc, long Size);
 
@@ -344,12 +347,15 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private const string CmdFileDone = "FILE_DONE";
     private const string CmdFileFail = "FILE_FAIL";
     private const string CmdClipboardSync = "CLIPBOARD_SYNC:";
+    private const string CmdHandoff = "HANDOFF:";
     private const string CmdHotSyncCheck = "HOTSYNC_CHECK:";
     private const string CmdHotSyncInfo = "HOTSYNC_INFO:";
     private const string CmdHotSyncTrigger = "HOTSYNC_TRIGGER:";
     private const string CmdDisconnect = "DISCONNECT";
     private const string ClipboardKindText = "TEXT";
     private const string ClipboardKindImage = "IMAGE";
+    private const string HandoffKindUrl = "URL";
+    private const string HandoffKindText = "TEXT";
 
     private const int Sha256Length = P2PFileReceiver.Sha256Length;
     private const int MaxClipboardTextChars = 1_000_000;
@@ -574,6 +580,9 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
     /// <summary>相手 PC からのクリップボード同期。</summary>
     public event Action<P2PClipboardData>? ClipboardReceived;
+
+    /// <summary>相手 PC からのワンアクション・ハンドオフ (URL / テキスト)。</summary>
+    public event Action<P2PHandoffData>? HandoffReceived;
 
     /// <summary>HotSync 照合結果 (接続確立時に双方で発火)。</summary>
     public event Action<HotSyncDifference[]>? HotSyncCompared;
@@ -3305,6 +3314,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
         {
             HandleClipboardLine(session, line.AsSpan(CmdClipboardSync.Length));
         }
+        else if (line.StartsWith(CmdHandoff, StringComparison.Ordinal))
+        {
+            HandleHandoffLine(session, line.AsSpan(CmdHandoff.Length));
+        }
         else if (line.StartsWith(CmdHotSyncCheck, StringComparison.Ordinal))
         {
             Observe(HandleHotSyncCheckAsync(session, line.Substring(CmdHotSyncCheck.Length)));
@@ -5098,108 +5111,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         DataPathChanged?.Invoke(text);
     }
 
-    // ==================================================================
-    // クリップボード同期 (CLIPBOARD_SYNC)
-    // ==================================================================
-
-    private volatile bool _clipboardShareEnabled;
-
-    /// <summary>クリップボード共有 (オンデマンド送受信) を有効にするか (既定 false)。設定画面の保存で即時反映する。</summary>
-    public bool ClipboardShareEnabled
-    {
-        get => _clipboardShareEnabled;
-        set => _clipboardShareEnabled = value;
-    }
-
-    /// <summary>
-    /// テキストを相手 PC のクリップボードへ同期する。
-    /// LAN: CLIPBOARD_SYNC:TEXT:&lt;Base64(UTF-8)&gt; / Bluetooth: RFCOMM の TEXT ヘッダー + UTF-8 本体。
-    /// </summary>
-    public Task<bool> SendClipboardTextAsync(string text, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        if (!FeatureFlags.EnableClipboardShare || !_clipboardShareEnabled || text.Length == 0 || text.Length > MaxClipboardTextChars)
-        {
-            return Task.FromResult(false);
-        }
-
-        byte[] utf8 = Encoding.UTF8.GetBytes(text);
-        Session? session = GetConnectedSession();
-        if (session != null && session.Link == P2PLinkKind.Bluetooth)
-        {
-            return SendRfcommBytesAsync(session, RfcommTypeText, utf8, cancellationToken);
-        }
-
-        string line = CmdClipboardSync + ClipboardKindText + ":" + Convert.ToBase64String(utf8);
-        return SendSessionLineAsync(line, cancellationToken);
-    }
-
-    /// <summary>
-    /// PNG 画像を相手 PC のクリップボードへ同期する。
-    /// LAN: CLIPBOARD_SYNC:IMAGE:&lt;Base64(PNG)&gt; / Bluetooth: RFCOMM の IMAGE ヘッダー (FileName なし) + PNG 本体。
-    /// </summary>
-    public Task<bool> SendClipboardImageAsync(byte[] pngBytes, CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(pngBytes);
-        if (!FeatureFlags.EnableClipboardShare || !_clipboardShareEnabled || pngBytes.Length == 0 || pngBytes.Length > MaxClipboardImageBytes)
-        {
-            return Task.FromResult(false);
-        }
-
-        Session? session = GetConnectedSession();
-        if (session != null && session.Link == P2PLinkKind.Bluetooth)
-        {
-            return SendRfcommBytesAsync(session, RfcommTypeImage, pngBytes, cancellationToken);
-        }
-
-        string line = CmdClipboardSync + ClipboardKindImage + ":" + Convert.ToBase64String(pngBytes);
-        return SendSessionLineAsync(line, cancellationToken);
-    }
-
-    private void HandleClipboardLine(Session session, ReadOnlySpan<char> payload)
-    {
-        // クリップボード共有が OFF の間は、相手から届いても復号・適用せずに破棄する。
-        if (!FeatureFlags.EnableClipboardShare || !_clipboardShareEnabled)
-        {
-            ReportDiagnostic($"[ INFO ] CLIPBOARD from {session.PeerName} dropped (clipboard share disabled)");
-            return;
-        }
-
-        int separator = payload.IndexOf(':');
-        if (separator <= 0)
-        {
-            return;
-        }
-
-        ReadOnlySpan<char> kind = payload.Slice(0, separator);
-        string encoded = payload.Slice(separator + 1).ToString();
-        byte[] data;
-        try
-        {
-            data = Convert.FromBase64String(encoded);
-        }
-        catch (FormatException)
-        {
-            ReportDiagnostic("[ WARN ] CLIPBOARD invalid payload");
-            return;
-        }
-
-        if (kind.SequenceEqual(ClipboardKindText))
-        {
-            string text = Encoding.UTF8.GetString(data);
-            if (text.Length is > 0 and <= MaxClipboardTextChars)
-            {
-                ClipboardReceived?.Invoke(new P2PClipboardData(session.PeerName, P2PClipboardKind.Text, text, null));
-            }
-        }
-        else if (kind.SequenceEqual(ClipboardKindImage))
-        {
-            if (data.Length is > 0 and <= MaxClipboardImageBytes)
-            {
-                ClipboardReceived?.Invoke(new P2PClipboardData(session.PeerName, P2PClipboardKind.Image, null, data));
-            }
-        }
-    }
+    // クリップボード同期 / ワンアクション・ハンドオフは P2PNetworkEngine.ClipboardAndHandoff.cs へ分離。
 
     // ==================================================================
     // 設定ファイル同期確認 (HotSync, 仕様書 5.5)

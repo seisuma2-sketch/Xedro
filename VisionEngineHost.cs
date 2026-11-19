@@ -81,6 +81,8 @@ public sealed class VisionEngineHost : IDisposable
     private bool _wakePending;
     // 画面 OFF / スリープ中: カメラを強制的に休止させ、オートウェイクを受け付けない。
     private bool _wakeSuppressed;
+    // プレゼン・メディア操作モード中: 12 秒オートスリープを抑止してカメラを継続稼働させる。
+    private bool _continuousMode;
     private bool _handVisible;
     private bool _started;
     private bool _stopping;
@@ -418,6 +420,42 @@ public sealed class VisionEngineHost : IDisposable
         }
     }
 
+    /// <summary>プレゼン・メディア操作モード用の継続稼働フラグを切り替える。</summary>
+    public void SetContinuousMode(bool continuous)
+    {
+        _dispatcher.VerifyAccess();
+        if (_continuousMode == continuous)
+        {
+            return;
+        }
+
+        _continuousMode = continuous;
+        if (_disposed || !_started)
+        {
+            return;
+        }
+
+        if (continuous)
+        {
+            _autoSleepTimer.Stop();
+            if (!_wakeSuppressed)
+            {
+                if (State is VisionEngineState.Sleeping or VisionEngineState.Awake)
+                {
+                    SendCommand(_cmdWake);
+                }
+                else
+                {
+                    _wakePending = true;
+                }
+            }
+        }
+        else
+        {
+            RequestSleep();
+        }
+    }
+
     /// <summary>即座にカメラを解放させる。</summary>
     public void RequestSleep()
     {
@@ -425,6 +463,97 @@ public sealed class VisionEngineHost : IDisposable
         _autoSleepTimer.Stop();
         _wakePending = false;
         SendCommand(_cmdSleep);
+    }
+
+    /// <summary>
+    /// Python エンジンと UDP ソケットを安全に停止し、未起動状態へ戻す (設定でジェスチャー機能を OFF にした時など)。
+    /// 停止後に再度 Start() を呼ぶことで再起動できる。UI スレッドから呼ぶこと。
+    /// </summary>
+    public async Task StopAsync(string reason = "DISABLED")
+    {
+        _dispatcher.VerifyAccess();
+        if (_disposed || !_started)
+        {
+            return;
+        }
+
+        _stopping = true;
+        _autoSleepTimer.Stop();
+        _resumeProbeTimer.Stop();
+        _resumeProbePending = false;
+        _wakePending = false;
+        try
+        {
+            Process? process = _process;
+            _process = null;
+            if (process != null)
+            {
+                process.Exited -= OnProcessExited;
+                SendCommand(_cmdQuit);
+                try
+                {
+                    if (!await WaitForExitAsync(process, QuitGracePeriod).ConfigureAwait(true))
+                    {
+                        process.Kill();
+                        await WaitForExitAsync(process, QuitGracePeriod).ConfigureAwait(true);
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // 既に終了済み。
+                }
+                catch (Win32Exception ex)
+                {
+                    Debug.WriteLine($"[ WARN ] Vision engine kill failed: {ex.Message}");
+                }
+                finally
+                {
+                    process.Dispose();
+                }
+            }
+
+            if (_job != IntPtr.Zero)
+            {
+                NativeMethods.CloseHandle(_job);
+                _job = IntPtr.Zero;
+            }
+
+            _cts?.Cancel();
+            _receiveSocket?.Dispose();
+            _receiveSocket = null;
+            _commandSocket?.Dispose();
+            _commandSocket = null;
+            Task? receiveTask = _receiveTask;
+            _receiveTask = null;
+            if (receiveTask != null)
+            {
+                try
+                {
+                    await Task.WhenAny(receiveTask, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    // キャンセルによる終了。
+                }
+            }
+
+            _cts?.Dispose();
+            _cts = null;
+            _handVisible = false;
+            _recentExits.Clear();
+            _started = false;
+            if (!_disposed)
+            {
+                SetState(VisionEngineState.Stopped, reason);
+            }
+        }
+        finally
+        {
+            if (!_disposed)
+            {
+                _stopping = false;
+            }
+        }
     }
 
     public void Dispose()
@@ -809,7 +938,12 @@ public sealed class VisionEngineHost : IDisposable
                 else if (reason is "TIMEOUT" or "CAMERA_LOST")
                 {
                     // エンジン側が自発的にスリープした場合はオートウェイク期限も終了させる。
+                    // プレゼン・メディア継続モード中で画面 ON の時は再起床させる。
                     _autoSleepTimer.Stop();
+                    if (_continuousMode && !_wakeSuppressed && reason == "TIMEOUT")
+                    {
+                        SendCommand(_cmdWake);
+                    }
                 }
 
                 break;
@@ -926,6 +1060,13 @@ internal static class PythonLocator
         if (File.Exists(bundled))
         {
             return bundled;
+        }
+
+        // オンデマンド導入 (VisionRuntimeInstaller) されたランタイムは UserData\python に配置される。
+        string userBundled = Path.Combine(AppPaths.DataDirectory, BundledRuntimeDirectory, PythonExe);
+        if (File.Exists(userBundled))
+        {
+            return userBundled;
         }
 
         string? path = Environment.GetEnvironmentVariable("PATH");

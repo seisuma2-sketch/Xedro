@@ -290,6 +290,57 @@ public sealed unsafe class SystemHookWatcher : IDisposable
         NativeMethods.keybd_event(NativeMethods.VK_CONTROL, 0, NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
 
+    /// <summary>プレゼン操作モード: スライド送り (Right) / 戻し (Left) キーを送出する。</summary>
+    public static void SendSlideNavigation(bool next)
+    {
+        byte key = next ? NativeMethods.VK_RIGHT : NativeMethods.VK_LEFT;
+        NativeMethods.keybd_event(key, 0, NativeMethods.KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+        NativeMethods.keybd_event(key, 0, NativeMethods.KEYEVENTF_EXTENDEDKEY | NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+
+    /// <summary>メディア操作モード: 動画・音楽の再生 / 一時停止キー (VK_MEDIA_PLAY_PAUSE) を送出する。</summary>
+    public static void SendMediaPlayPause()
+    {
+        NativeMethods.keybd_event(NativeMethods.VK_MEDIA_PLAY_PAUSE, 0, NativeMethods.KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+        NativeMethods.keybd_event(NativeMethods.VK_MEDIA_PLAY_PAUSE, 0, NativeMethods.KEYEVENTF_EXTENDEDKEY | NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+
+    /// <summary>メディア操作モード: 音量上げ / 下げキーを送出する。</summary>
+    public static void SendMediaVolumeStep(bool up)
+    {
+        byte key = up ? NativeMethods.VK_VOLUME_UP : NativeMethods.VK_VOLUME_DOWN;
+        NativeMethods.keybd_event(key, 0, NativeMethods.KEYEVENTF_EXTENDEDKEY, UIntPtr.Zero);
+        NativeMethods.keybd_event(key, 0, NativeMethods.KEYEVENTF_EXTENDEDKEY | NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+
+    /// <summary>Web ページ / ドキュメントの縦スクロール (正 = 上へ、負 = 下へ) を送出する。</summary>
+    public static void SendVerticalScroll(int wheelDelta)
+    {
+        if (wheelDelta == 0)
+        {
+            return;
+        }
+
+        NativeMethods.mouse_event(NativeMethods.MOUSEEVENTF_WHEEL, 0, 0, wheelDelta, UIntPtr.Zero);
+    }
+
+    /// <summary>
+    /// 現在のフォアグラウンド アプリへ Ctrl+C を 1 回送出する (選択中テキストのハンドオフ取得用)。
+    /// ホットキー由来の Alt / Shift が押下中のまま残らないよう先に解放してから Ctrl+C を送る。
+    /// </summary>
+    public static void SendCopyShortcut()
+    {
+        const byte vkShift = 0x10;
+        const byte vkMenu = 0x12;
+        const byte vkC = 0x43;
+        NativeMethods.keybd_event(vkMenu, 0, NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
+        NativeMethods.keybd_event(vkShift, 0, NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
+        NativeMethods.keybd_event(NativeMethods.VK_CONTROL, 0, 0, UIntPtr.Zero);
+        NativeMethods.keybd_event(vkC, 0, 0, UIntPtr.Zero);
+        NativeMethods.keybd_event(vkC, 0, NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
+        NativeMethods.keybd_event(NativeMethods.VK_CONTROL, 0, NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+
     public void Dispose()
     {
         if (_disposed)

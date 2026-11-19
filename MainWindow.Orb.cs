@@ -148,8 +148,9 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// ウィンドウを直径 OrbSize の正円だけに抜く (実ピクセルで作る。成功後の領域はシステムが所有する)。
-    /// 円の外へは何も突き出さない (光条は OrbStarHost が円の内側で描く)。
+    /// ウィンドウを OrbBody の実際の描画領域と一致する正円だけに抜く (実ピクセルで作る。成功後の領域はシステムが所有する)。
+    /// TryGetVisualDeviceRect でクライアント描画位置を実測して合わせるため、DPI 倍率やレイアウトの端数による
+    /// 見た目と当たり判定のズレが生じない。
     /// </summary>
     private void ApplyOrbRegion()
     {
@@ -160,8 +161,38 @@ public partial class MainWindow
         }
 
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
-        int size = (int)Math.Round(OrbWindowSize * dpi.DpiScaleX);
-        IntPtr region = NativeMethods.CreateEllipticRgn(0, 0, size + 1, size + 1);
+        int left;
+        int top;
+        int right;
+        int bottom;
+        if (TryGetPixelBounds(OrbBody, dpi, out NativeMethods.RECT visualRect))
+        {
+            // 見た目の OrbBody と中心・大きさを物理ピクセルで完全一致させる (正方形に揃えて正円を保つ)。
+            int width = visualRect.Right - visualRect.Left;
+            int height = visualRect.Bottom - visualRect.Top;
+            int diameter = Math.Min(width, height);
+            left = visualRect.Left + ((width - diameter) / 2);
+            top = visualRect.Top + ((height - diameter) / 2);
+            right = left + diameter;
+            bottom = top + diameter;
+        }
+        else
+        {
+            int sizeX = (int)Math.Round(OrbWindowSize * dpi.DpiScaleX);
+            int sizeY = (int)Math.Round(OrbWindowSize * dpi.DpiScaleY);
+            int diameter = Math.Min(sizeX, sizeY);
+            left = 0;
+            top = 0;
+            right = diameter;
+            bottom = diameter;
+        }
+
+        if (right <= left || bottom <= top)
+        {
+            return;
+        }
+
+        IntPtr region = NativeMethods.CreateEllipticRgn(left, top, right, bottom);
         if (region == IntPtr.Zero)
         {
             return;
@@ -420,6 +451,7 @@ public partial class MainWindow
         _settings.Ui.OrbX = Math.Round(placed.X, 1);
         _settings.Ui.OrbY = Math.Round(placed.Y, 1);
         ApplyOrbGeometry();
+        ScheduleWindowSizeReapply();
         ApplyWindowZOrder();
         SaveUiPreference(
             "orb moved (" + placed.X.ToString("0", CultureInfo.InvariantCulture) + ", " +
@@ -587,7 +619,7 @@ public partial class MainWindow
 
     private void Orb_DragEnter(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+        if (!IsRichDropSupported(e.Data))
         {
             e.Effects = DragDropEffects.None;
             e.Handled = true;
@@ -632,6 +664,8 @@ public partial class MainWindow
 
         if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths)
         {
+            e.Handled = true;
+            TryHandleNonFileDrop(e);
             return;
         }
 

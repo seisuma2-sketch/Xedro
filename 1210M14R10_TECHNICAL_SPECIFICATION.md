@@ -1103,6 +1103,16 @@ dotnet publish -c Release -r win-x64 --self-contained true ^
 - settings.json は HotSync (5.5) の対象のため、保存すると次に接続した相手へ同期を提案する (相手の承認が必要)。
 
 ### 8.4 改訂履歴
+- 1.6.2 (2026-11-19)
+  - Drop Shelf (一時ストック棚): 未接続でも画像・ファイル・URL・テキスト断片をドロップして一時的に溜め、各カードから別のアプリへドラッグで取り出す / まとめて THROW DECK へ装填して送る独立ウィンドウ (`DropShelfWindow` / `DropShelfStore`)。
+  - ワンアクション・ハンドオフ: `handoff.send_hotkey` (既定 `Ctrl+Alt+Shift+H`) で選択中のテキスト (無ければクリップボードのテキスト) を接続中の相手へ送る。URL / テキストのドロップからも送れる。受け取った側は、制御文字を含まない単一の http / https の URL だけを開く対象にし (`HandoffValidator`)、既定 (`handoff.auto_open_trusted_urls = false`) ではフォーカスを奪わない通知カードから 1 クリックで開く / コピーする。URL は WinRT の `Launcher.LaunchUriAsync` で開く (外部プロセスを直接起動しない)。
+  - 送受信ヒストリー: `UserData\transfer_history.json` に原子的に保存する履歴台帳 (`history.enabled` 既定 true、`history.max_entries` 既定 200)。ピン留めした項目はローテーションと「履歴をクリア」で消さず、履歴のウィンドウから再送できる。
+  - エッジ・ワープ送信 (`edge_warp.enabled` 既定 false): 接続中かつ ON の間だけ専用スレッドのフックで画面の左右端へのファイルのドラッグを検出し (`edge_warp.dwell_ms` 既定 180 ms の押し当て)、フォーカスを奪わない縦型のドロップ カプセルを出して、落とされたファイルをその場で送る。ウィンドウの移動・スナップ中は反応しない。
+  - ジェスチャーの操作モード (`vision.gesture_mode` 既定 `Transfer`): 従来のスロー送信 + 仮想デスクトップ切り替えに加え、プレゼン操作 (スワイプでスライド送り / 戻し) と、メディア & スクロール操作 (再生 / 一時停止・音量・人差し指での縦スクロール)。この 2 つはカメラを動かし続けるため、バッテリー駆動で残量が `vision.media_mode_battery_floor_percent` (既定 20%、5 - 50 に制限) 以下になると `Transfer` へ自動で戻す。
+  - ファイアウォールの受信許可を設定画面と診断カードから 1 クリックで登録できるようにした (自分の exe を UAC で `--register-firewall` 付きで起動し、COM API で規則を登録して即終了する。CLAUDE.md 5 章の例外として 2026-11-19 にユーザー承認)。
+  - 配布: `make_velopack_release.bat /core` で Python を同梱しない「コア版」を作れるようにした (ジェスチャーパック `vision-runtime-win-x64.zip` を別に作り、アプリが必要な時に GitHub Releases からダウンロードして SHA-256 / ZipSlip の確認後に `UserData\python\` へ配置する。`VisionRuntimeInstaller`)。通常の公開は従来どおり Python 同梱。`M14_SIGN_PARAMS` があれば `vpk pack --signParams` でコード署名する。winget のマニフェスト (`packaging/winget/`) を追加した。
+  - 同梱 Python の依存を整理し、使っていない描画 / 音声のパッケージ (matplotlib / fonttools / pillow / contourpy / cycler / kiwisolver / pyparsing / python-dateutil / sounddevice / tzdata) を外した。mediapipe が読み込むだけの `matplotlib` は `vision_engine.py` の最小のスタブで代用する。
+  - クリップボード同期とハンドオフの処理を `P2PNetworkEngine.ClipboardAndHandoff.cs` へ分けた。単体テストを追加した (`HandoffValidator` / `TransferHistoryStore`)。
 - 1.6.1 (2026-11-19)
   - フローティングオーブのドラッグ移動 (3.10): WPF の `DragMove()` (モーダルのループに入るまでの遅れがある) をやめ、左ボタンを押した時のカーソルとウィンドウの物理座標 (`GetCursorPos` / `GetWindowRect`) を覚えて、マウスの移動のたびに `SetWindowPos` でカーソルへ 1:1 に追従させるようにした。クリックの手ブレと区別するしきい値は 3 物理ピクセル。マウスのキャプチャが外れた時 (`LostMouseCapture`) とオーブ以外の表示へ移る時にもドラッグを確実に終える (1 等星のまま固まらない)。周期タイマーは使わない (マウスのイベントだけで動く)。
   - ドキュメントの整理: 削除済みのスマホ瞬間転送 (Phone Drop Portal) を 3.10 で廃止と明記し、8.1 の settings.json の例から `phone_drop` を除いて `clipboard.enabled` を追記した。ダウンロード サイト (スマホ瞬間転送 QR / スクショ即装填の撤去、クリップボード共有 / オーブ / 保存先 / カプセルの大きさの表記の更新、E2EE と信頼済み PC の自動リンクの紹介) と `APP_OVERVIEW.md` を現行の実装に合わせた。

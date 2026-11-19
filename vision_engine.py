@@ -209,6 +209,7 @@ AFFINITY_MASK = apply_self_ecore_affinity()
 
 import argparse
 import collections
+import importlib.util
 import json
 import hmac
 import logging
@@ -217,8 +218,28 @@ import math
 import socket
 import threading
 import time
+import types
 import urllib.error
 import urllib.request
+
+
+def _ensure_optional_mediapipe_stubs():
+    """Register minimal stubs when optional drawing dependencies are omitted.
+
+    mediapipe.tasks.python.vision.__init__ imports drawing_styles -> drawing_utils
+    -> matplotlib.pyplot even though vision_engine.py only uses HandLandmarker.
+    Keeping this fallback allows the bundled runtime to omit matplotlib/fontTools/
+    pillow/sounddevice while staying compatible with full Python installs.
+    """
+    if "matplotlib" not in sys.modules and importlib.util.find_spec("matplotlib") is None:
+        mp_mod = types.ModuleType("matplotlib")
+        plt_mod = types.ModuleType("matplotlib.pyplot")
+        mp_mod.pyplot = plt_mod
+        sys.modules["matplotlib"] = mp_mod
+        sys.modules["matplotlib.pyplot"] = plt_mod
+
+
+_ensure_optional_mediapipe_stubs()
 
 import cv2
 import mediapipe as mp

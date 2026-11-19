@@ -14,6 +14,7 @@ public sealed class HotSyncMergeTests
         local.Application.Name = "1210M14R10";
         local.Application.Version = "1.5.9";
         local.Application.LogLevel = "DEBUG";
+        local.Vision.Enabled = false;
         local.Vision.PythonExecutable = @"C:\Python\python.exe";
         local.Vision.ModelPath = "hand_landmarker.task";
         local.Vision.CameraIndex = 1;
@@ -63,6 +64,7 @@ public sealed class HotSyncMergeTests
         incoming.Application.Name = "evil";
         incoming.Application.Version = "99.0.0";
         incoming.Application.LogLevel = "TRACE";
+        incoming.Vision.Enabled = true;
         incoming.Vision.PythonExecutable = @"C:\evil\payload.exe";
         incoming.Vision.ModelPath = @"\\attacker\share\model.task";
         incoming.Vision.CameraIndex = 7;
@@ -126,6 +128,7 @@ public sealed class HotSyncMergeTests
         Assert.Equal(expected.Application.Version, merged.Application.Version);
         Assert.Equal(expected.Application.LogLevel, merged.Application.LogLevel);
 
+        Assert.Equal(expected.Vision.Enabled, merged.Vision.Enabled);
         Assert.Equal(expected.Vision.PythonExecutable, merged.Vision.PythonExecutable);
         Assert.Equal(expected.Vision.ModelPath, merged.Vision.ModelPath);
         Assert.Equal(expected.Vision.CameraIndex, merged.Vision.CameraIndex);

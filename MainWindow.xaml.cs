@@ -109,7 +109,10 @@ public partial class MainWindow : Window
         StartServices();
         InstallPowerNotifications();
         InstallClipboardHotkey();
+        InstallHandoffHotkey();
         InstallUiToggleHotkey();
+        InitializeTransferHistory();
+        InitializeDropShelf();
         StartWindowsIntegration();
         // 右クリック メニュー (Win32 のポップアップ) を Windows のダーク テーマで描かせる。
         ApplyDarkMenuTheme();
@@ -128,7 +131,11 @@ public partial class MainWindow : Window
         StopClipboardApplyRetry();
         RemovePowerNotifications();
         RemoveClipboardHotkey();
+        DisposeHandoff();
         RemoveUiToggleHotkey();
+        DisposeTransferHistory();
+        DisposeDropShelf();
+        DisposeEdgeWarp();
         StopWindowsIntegration();
         DisposeBroadcast();
         DisposeAutoHide();
@@ -204,6 +211,7 @@ public partial class MainWindow : Window
         _p2p.FileReceived += args => Dispatcher.InvokeAsync(() => OnP2PFileReceived(args));
         _p2p.TransferProgressChanged += progress => Dispatcher.InvokeAsync(() => ShowTransfer(progress));
         _p2p.ClipboardReceived += data => Dispatcher.InvokeAsync(() => ApplyRemoteClipboard(data));
+        _p2p.HandoffReceived += data => Dispatcher.InvokeAsync(() => OnP2PHandoffReceived(data));
 
         _p2p.HotSyncCompared += differences => Dispatcher.InvokeAsync(() => OnHotSyncCompared(differences));
         _p2p.HotSyncApplied += fileName => Dispatcher.InvokeAsync(() => OnHotSyncApplied(fileName));
@@ -241,7 +249,18 @@ public partial class MainWindow : Window
         _vision.StateChanged += OnVisionStateChanged;
         _vision.QualityChanged += OnVisionQualityChanged;
         _vision.Diagnostic += AppendEvent;
-        _vision.Start();
+        if (_settings.Vision.Enabled)
+        {
+            _vision.Start();
+            InitializeGestureMode();
+        }
+        else
+        {
+            ApplyVisionDisabledVisuals();
+            AppendEvent("[ INFO ] VISION disabled (settings.vision.enabled = false) - Python not started");
+        }
+
+        UpdateEdgeWarpHookState();
 
         _powerMonitor.SampleTaken += OnPowerSampleTaken;
         UpdateAppPowerState();
@@ -339,6 +358,7 @@ public partial class MainWindow : Window
         AppPowerMetricText.Text = sample.EstimatedAppWatts.ToString("0.000", CultureInfo.InvariantCulture) + " W";
         AppPowerText.Text = FormatAppPowerState(sample.AppState);
         CapsulePowerText.Text = sample.EstimatedAppWatts.ToString("0.00", CultureInfo.InvariantCulture) + "W";
+        EnforceGestureModeBatteryGuard(sample);
     }
 
     private void OnWindowVisibilityChanged()
@@ -601,6 +621,7 @@ public partial class MainWindow : Window
 
     private void OnLinkStateChanged(P2PConnectionState state, string? peer)
     {
+        UpdateEdgeWarpHookState();
         // 接続中は経路 (LAN / BT) を併記する。
         string route = state == P2PConnectionState.Connected
             ? _p2p.Link switch
@@ -1085,6 +1106,7 @@ public partial class MainWindow : Window
 
         // 写真・画像は (受信が終わって保存された後に) ピクチャ等の写真フォルダへ移す。移せなければ元の保存先のまま (MainWindow.PhotoSort.cs)。
         FileReceivedEventArgs args = await SortReceivedPhotoAsync(received).ConfigureAwait(true);
+        RecordHistoryFileReceive(args);
         StatusBarText.Text = "[ OK ] Received " + Path.GetFileName(args.FilePath) + " via " + RouteLabel(args.Route) + "  -> " + ReceivedFolderLabelFor(args.FilePath);
 
         // 仕様書 3.9 片側カメラ起動の原則: エンジンは常に wakeCamera: false を渡す。
@@ -1148,6 +1170,7 @@ public partial class MainWindow : Window
         string seconds = result.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
         string route = RouteLabel(result.Route);
         _lastSendRoute = route;
+        RecordHistoryFileSend(_deckItems, _p2p.SessionPeerName ?? "-", result.Bytes, route, result.Success);
         // 相手のファイアウォールが原因と分かった中止は、Wi-Fi の確認ではなく相手側での許可を案内する。
         bool firewall = result.Detail != null && result.Detail.Contains("ファイアウォール", StringComparison.Ordinal);
         _lastSendSummary = result.Success
@@ -1296,6 +1319,15 @@ public partial class MainWindow : Window
     /// </summary>
     private async void OnHotSyncApplied(string fileName)
     {
+        if (!_settings.Vision.Enabled)
+        {
+            AppendEvent("[ OK ] HOTSYNC " + fileName + " merged (safe items only; vision disabled)");
+            StatusBarText.Text = string.Equals(fileName, "settings.json", StringComparison.OrdinalIgnoreCase)
+                ? "[ WARN ] settings.json の安全な項目 (操作感 / 転送モード。テーマと画面の設定は除く) を HotSync で取り込みました - 反映するには 1210M14R10 を再起動してください"
+                : "[ OK ] " + fileName + " updated by HotSync";
+            return;
+        }
+
         AppendEvent("[ OK ] HOTSYNC " + fileName + " merged (safe items only), restarting vision engine");
         try
         {
@@ -1386,6 +1418,11 @@ public partial class MainWindow : Window
 
     private void RequestAutoWake(string trigger)
     {
+        if (!_settings.Vision.Enabled)
+        {
+            return;
+        }
+
         if (_displayOff)
         {
             // 画面 OFF / スリープ中はカメラを起こさない (仕様書 3.11)。
@@ -1395,6 +1432,20 @@ public partial class MainWindow : Window
 
         _vision.RequestAutoWake(_autoWakeDuration);
         AppendEvent($"[ OK ] AUTO WAKE {_autoWakeDuration.TotalSeconds:0}s ({trigger})");
+    }
+
+    /// <summary>ジェスチャー機能 OFF (Python 未起動) 時の表示を反映する。</summary>
+    private void ApplyVisionDisabledVisuals()
+    {
+        EngineText.Text = "エンジン [ INFO ] OFF (未使用)";
+        CameraText.Text = "OFF";
+        CameraText.ToolTip = "設定画面の「空間ジェスチャー機能」で有効化できます";
+        RadarHost.ClearHand();
+        _shownGesture = VisionGesture.Unknown;
+        _shownFps = -1;
+        _shownHand = false;
+        FpsText.Text = "--";
+        RadarStatusText.Text = "○ ジェスチャー機能 OFF (設定で有効化できます)";
     }
 
     // ==================================================================
@@ -1413,6 +1464,7 @@ public partial class MainWindow : Window
 
     private void OnVisionFrame(VisionFrame frame)
     {
+        ProcessMediaScrollFrame(frame);
         bool charging = frame.Hand && (frame.IsThrowCharge || frame.Gesture == VisionGesture.ThrowCharge);
         if (frame.Hand)
         {
@@ -1464,6 +1516,11 @@ public partial class MainWindow : Window
     private void OnVisionGesture(VisionGesture gesture)
     {
         AppendEvent($"[ OK ] GESTURE {s_gestureNames[(int)gesture]}");
+        if (TryHandleSpatialModeGesture(gesture))
+        {
+            return;
+        }
+
         switch (gesture)
         {
             case VisionGesture.SwipeLeft:
@@ -1563,9 +1620,16 @@ public partial class MainWindow : Window
                 AppendEvent("[ FAIL ] VISION" + suffix);
                 break;
             case VisionEngineState.Stopped:
-                EngineText.Text = "エンジン [ WAIT ] 停止" + suffix;
-                CameraText.Text = "停止中";
-                RadarHost.ClearHand();
+                if (string.Equals(reason, "DISABLED", StringComparison.Ordinal))
+                {
+                    ApplyVisionDisabledVisuals();
+                }
+                else
+                {
+                    EngineText.Text = "エンジン [ WAIT ] 停止" + suffix;
+                    CameraText.Text = "停止中";
+                    RadarHost.ClearHand();
+                }
                 break;
         }
 
@@ -1585,6 +1649,16 @@ public partial class MainWindow : Window
         UpdateHudCamera();
         UpdateCapsule();
         EvaluateAutoRetract();
+    }
+
+    private void ShelfButton_Click(object sender, RoutedEventArgs e)
+    {
+        OpenDropShelfWindow();
+    }
+
+    private void HistoryButton_Click(object sender, RoutedEventArgs e)
+    {
+        OpenHistoryWindow();
     }
 
     private void OnCopilotKeyPressed()

@@ -70,9 +70,9 @@ public partial class MainWindow
 
     private void DeckPanel_DragOver(object sender, DragEventArgs e)
     {
-        bool files = e.Data.GetDataPresent(DataFormats.FileDrop);
-        e.Effects = files ? DragDropEffects.Copy : DragDropEffects.None;
-        DeckPanel.SetResourceReference(System.Windows.Controls.Border.BorderBrushProperty, files ? "BrushAccent" : "BrushLine");
+        bool supported = IsRichDropSupported(e.Data);
+        e.Effects = supported ? DragDropEffects.Copy : DragDropEffects.None;
+        DeckPanel.SetResourceReference(System.Windows.Controls.Border.BorderBrushProperty, supported ? "BrushAccent" : "BrushLine");
         e.Handled = true;
     }
 
@@ -91,7 +91,7 @@ public partial class MainWindow
     /// <summary>ウィンドウ全体 (THROW DECK 枠以外を含む、コンパクト表示中も) へのドラッグを受け付ける。</summary>
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = IsRichDropSupported(e.Data) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
@@ -101,11 +101,12 @@ public partial class MainWindow
         LoadDeckFromDrop(e);
     }
 
-    /// <summary>ドロップされたすべてのファイル / フォルダを装填し、送信側 PC のカメラだけを起こす (仕様書 3.9)。</summary>
+    /// <summary>ドロップされたファイル / フォルダを装填する。URL・テキスト・画像はハンドオフまたは Drop Shelf へ振り分ける。</summary>
     private void LoadDeckFromDrop(DragEventArgs e)
     {
         if (e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: > 0 } paths)
         {
+            TryHandleNonFileDrop(e);
             return;
         }
 

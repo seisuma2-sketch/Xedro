@@ -46,12 +46,18 @@ set "M14_VERSION="
 set "M14_REPO="
 set "M14_UPLOAD=0"
 set "M14_NOPAUSE=0"
+set "M14_CORE=0"
 set "M14_EXIT_CODE=0"
 
 :parse_args
 if "%~1"=="" goto :args_done
 if /i "%~1"=="/nopause" (
     set "M14_NOPAUSE=1"
+    shift
+    goto :parse_args
+)
+if /i "%~1"=="/core" (
+    set "M14_CORE=1"
     shift
     goto :parse_args
 )
@@ -168,22 +174,34 @@ for %%F in (vision_engine.py settings.json hand_landmarker.task THIRD_PARTY_NOTI
     echo [ OK ] Bundled: %%F
 )
 
-call "%M14_SCRIPTDIR%prepare_python_runtime.bat" /nopause /ifneeded
-if errorlevel 1 (
-    echo [ FAIL ] prepare_python_runtime.bat failed.
-    set "M14_EXIT_CODE=1"
-    goto :finish
+if "%M14_CORE%"=="1" (
+    echo [ INFO ] /core: omitting bundled Python runtime from the installer ^(on-demand pack mode^).
+    if exist "%M14_OUTDIR%\hand_landmarker.task" del /q "%M14_OUTDIR%\hand_landmarker.task"
+    if not exist "%M14_RELEASEDIR%" mkdir "%M14_RELEASEDIR%"
+    call "%M14_SCRIPTDIR%prepare_python_runtime.bat" /nopause /ifneeded
+    if not errorlevel 1 (
+        echo [ WAIT ] Creating %M14_RELEASEDIR%\vision-runtime-win-x64.zip ...
+        tar -a -c -f "%M14_RELEASEDIR%\vision-runtime-win-x64.zip" -C "%M14_SCRIPTDIR%" python_runtime
+        if not errorlevel 1 echo [ OK ] Created: %M14_RELEASEDIR%\vision-runtime-win-x64.zip
+    )
+) else (
+    call "%M14_SCRIPTDIR%prepare_python_runtime.bat" /nopause /ifneeded
+    if errorlevel 1 (
+        echo [ FAIL ] prepare_python_runtime.bat failed.
+        set "M14_EXIT_CODE=1"
+        goto :finish
+    )
+    rem robocopy exit codes 0-7 are success (8 or higher means a copy failure).
+    robocopy "python_runtime" "%M14_OUTDIR%\python" /E /NFL /NDL /NJH /NJS /NP /XD __pycache__ /XF *.pyc >nul
+    if errorlevel 8 (
+        echo [ FAIL ] Could not copy python_runtime to %M14_OUTDIR%\python
+        set "M14_EXIT_CODE=1"
+        goto :finish
+    )
+    if exist "%M14_OUTDIR%\python\bundle_python_sha256.txt" del /q "%M14_OUTDIR%\python\bundle_python_sha256.txt"
+    if exist "%M14_OUTDIR%\python\python_requirements.txt" del /q "%M14_OUTDIR%\python\python_requirements.txt"
+    echo [ OK ] Bundled: python ^(embeddable Python runtime^)
 )
-rem robocopy exit codes 0-7 are success (8 or higher means a copy failure).
-robocopy "python_runtime" "%M14_OUTDIR%\python" /E /NFL /NDL /NJH /NJS /NP /XD __pycache__ /XF *.pyc >nul
-if errorlevel 8 (
-    echo [ FAIL ] Could not copy python_runtime to %M14_OUTDIR%\python
-    set "M14_EXIT_CODE=1"
-    goto :finish
-)
-if exist "%M14_OUTDIR%\python\bundle_python_sha256.txt" del /q "%M14_OUTDIR%\python\bundle_python_sha256.txt"
-if exist "%M14_OUTDIR%\python\python_requirements.txt" del /q "%M14_OUTDIR%\python\python_requirements.txt"
-echo [ OK ] Bundled: python (embeddable Python runtime)
 
 echo [ WAIT ] Removing files that end users do not need ...
 call :prune_dist "%M14_OUTDIR%"
@@ -200,8 +218,14 @@ if "%M14_UPLOAD%"=="1" (
 set "M14_ICON_ARGS="
 if exist "app.ico" set "M14_ICON_ARGS=-i app.ico"
 
+set "M14_SIGN_ARGS="
+if defined M14_SIGN_PARAMS (
+    echo [ INFO ] Code signing enabled via M14_SIGN_PARAMS.
+    set "M14_SIGN_ARGS=--signParams "%M14_SIGN_PARAMS%""
+)
+
 echo [ WAIT ] vpk pack %M14_PACKID% %M14_VERSION% ...
-vpk pack -u %M14_PACKID% -v %M14_VERSION% -p "%M14_OUTDIR%" -e 1210M14R10.exe -r win-x64 -o "%M14_RELEASEDIR%" --packTitle 1210M14R10 %M14_ICON_ARGS%
+vpk pack -u %M14_PACKID% -v %M14_VERSION% -p "%M14_OUTDIR%" -e 1210M14R10.exe -r win-x64 -o "%M14_RELEASEDIR%" --packTitle 1210M14R10 %M14_ICON_ARGS% %M14_SIGN_ARGS%
 if errorlevel 1 (
     echo [ FAIL ] vpk pack failed.
     set "M14_EXIT_CODE=1"

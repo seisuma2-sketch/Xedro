@@ -1,7 +1,7 @@
 {
   "application": {
     "name": "1210M14R10",
-    "version": "1.6.1",
+    "version": "1.6.2",
     "log_level": "INFO"
   },
   "update": {
@@ -32,6 +32,9 @@
     "transfer_speed_mode": "Stable10M"
   },
   "vision": {
+    "enabled": false,
+    "gesture_mode": "Transfer",
+    "media_mode_battery_floor_percent": 20,
     "camera_index": 0,
     "frame_width": 320,
     "frame_height": 240,
@@ -108,5 +111,18 @@
   "clipboard": {
     "enabled": false,
     "send_hotkey": "Ctrl+Alt+Shift+C"
+  },
+  "handoff": {
+    "send_hotkey": "Ctrl+Alt+Shift+H",
+    "auto_open_trusted_urls": false
+  },
+  "history": {
+    "enabled": true,
+    "max_entries": 200
+  },
+  "edge_warp": {
+    "enabled": false,
+    "edge": "Right",
+    "dwell_ms": 180
   }
 }

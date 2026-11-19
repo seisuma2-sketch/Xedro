@@ -23,6 +23,10 @@ public partial class MainWindow
 {
     private SendToPipeServer? _sendToServer;
     // 設定画面で選択中の値 ([ 保存 ] まで settings.json には書かない)。
+    private bool _settingsVisionEnabled;
+    private bool _settingsHandoffAutoOpen;
+    private EdgeWarpSide _settingsEdgeWarpSide;
+    private bool _settingsHistoryEnabled;
     private int _settingsCameraIndex;
     private string _settingsSensitivity = SensitivityNormal;
     private string _settingsSaveDirectory = "";
@@ -219,6 +223,10 @@ public partial class MainWindow
     {
         CloseHelp();
         CloseReceivedPhoto();
+        _settingsVisionEnabled = _settings.Vision.Enabled;
+        _settingsHandoffAutoOpen = _settings.Handoff.AutoOpenTrustedUrls;
+        _settingsEdgeWarpSide = ConfiguredEdgeWarpSide;
+        _settingsHistoryEnabled = _settings.History.Enabled;
         _settingsCameraIndex = Math.Max(0, _settings.Vision.CameraIndex);
         _settingsSensitivity = DetectSensitivity(_settings.Gesture);
         _settingsSaveDirectory = _settings.Receive.SaveDirectory ?? "";
@@ -235,6 +243,8 @@ public partial class MainWindow
         _settingsToggleHotkey = (_settings.Ui.ToggleHotkey ?? "").Trim();
         _trustResetArmed = false;
         SettingsStatusText.Text = "";
+        UpdateSettingsVisionEnabledButtons();
+        UpdateSettingsWorkflowButtons();
         UpdateSettingsSensitivityButtons();
         UpdateSettingsSaveDirectoryText();
         _settingsPhotoSubFolderUpdating = true;
@@ -741,12 +751,159 @@ public partial class MainWindow
         (string text, string brush) = result.Verdict switch
         {
             FirewallVerdict.Allowed => ("[ OK ] パブリック受信: 許可", "BrushLinked"),
-            FirewallVerdict.Blocked => ("[ WARN ] パブリック受信: ブロックの可能性 (firewall_allow.bat を実行してください)", "BrushLinkPending"),
+            FirewallVerdict.Blocked => ("[ WARN ] パブリック受信: ブロックの可能性 (「今すぐ許可する」を押してください)", "BrushLinkPending"),
             _ => ("[ INFO ] パブリック受信: 判定できません (他社製のファイアウォール等)", "BrushTextDim"),
         };
         SettingsFirewallText.Text = text;
         SettingsFirewallText.SetResourceReference(TextBlock.ForegroundProperty, brush);
         SettingsFirewallText.ToolTip = result.Reason;
+    }
+
+    /// <summary>設定画面の「今すぐ許可する (管理者)」: 自アプリを UAC 昇格して COM API で受信規則を登録し、直後に再診断する。</summary>
+    private async void SettingsFirewallFixButton_Click(object sender, RoutedEventArgs e)
+    {
+        SettingsFirewallFixButton.IsEnabled = false;
+        SettingsStatusText.Text = "[ WAIT ] Windows ファイアウォールの許可を登録しています (管理者の確認に同意してください)";
+        try
+        {
+            (bool succeeded, bool cancelled, string? error) = await WindowsIntegration.RunElevatedFirewallSetupAsync().ConfigureAwait(true);
+            if (succeeded)
+            {
+                SettingsStatusText.Text = "[ OK ] Windows ファイアウォールの受信許可を登録しました (パブリック含む)";
+                AppendEvent("[ OK ] FIREWALL inbound rules registered via elevated COM helper");
+                await LoadSettingsFirewallAsync(_settingsGeneration);
+            }
+            else if (cancelled)
+            {
+                SettingsStatusText.Text = "[ INFO ] 管理者確認がキャンセルされました";
+                AppendEvent("[ INFO ] FIREWALL setup cancelled by user");
+            }
+            else
+            {
+                SettingsStatusText.Text = "[ FAIL ] ファイアウォールの登録に失敗しました: " + (error ?? "unknown error");
+                AppendEvent("[ FAIL ] FIREWALL setup failed: " + (error ?? "unknown error"));
+            }
+        }
+        finally
+        {
+            SettingsFirewallFixButton.IsEnabled = true;
+        }
+    }
+
+    private void SettingsVisionEnabledButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsVisionEnabled = value == "on";
+            UpdateSettingsVisionEnabledButtons();
+        }
+    }
+
+    private void UpdateSettingsVisionEnabledButtons()
+    {
+        SettingsVisionEnabledOff.Content = (!_settingsVisionEnabled ? "● " : "○ ") + "OFF (未使用 / 省電力)";
+        SettingsVisionEnabledOn.Content = (_settingsVisionEnabled ? "● " : "○ ") + "ON (カメラ認識を使う)";
+        SetSettingsChoice(SettingsVisionEnabledOff, !_settingsVisionEnabled);
+        SetSettingsChoice(SettingsVisionEnabledOn, _settingsVisionEnabled);
+
+        bool hasPython = PythonLocator.Find(_settings.Vision.PythonExecutable, out _) != null;
+        SettingsVisionRuntimeRow.Visibility = _settingsVisionEnabled && !hasPython ? Visibility.Visible : Visibility.Collapsed;
+        SettingsVisionEnabledText.Text = _settingsVisionEnabled
+            ? hasPython
+                ? "ON: 装填時などに Web カメラと Python エンジンが起動し、スロー送信・仮想デスクトップ切替が使えます。"
+                : "[ WARN ] Python ランタイムが見つかりません。上のボタンからジェスチャーパックをオンデマンド導入してください。"
+            : "OFF: カメラと Python エンジンを一切起動しません。マウス・ドラッグ＆ドロップでのファイル共有のみを使う場合は OFF が推奨です。";
+    }
+
+    private async void SettingsVisionRuntimeDownloadButton_Click(object sender, RoutedEventArgs e)
+    {
+        string repo = (_settings.Update.GithubRepository ?? "").Trim().TrimEnd('/');
+        if (repo.Length == 0)
+        {
+            SettingsStatusText.Text = "[ FAIL ] 更新元の GitHub リポジトリ URL が設定されていません";
+            return;
+        }
+
+        string url = repo + "/releases/latest/download/" + VisionRuntimeInstaller.RuntimePackAssetName;
+        SettingsVisionRuntimeDownloadButton.IsEnabled = false;
+        SettingsStatusText.Text = "[ WAIT ] ジェスチャーパックをダウンロードしています...";
+        try
+        {
+            var progress = new Progress<double>(ratio =>
+            {
+                int pct = (int)Math.Round(ratio * 100.0);
+                SettingsStatusText.Text = "[ WAIT ] ジェスチャーパックをダウンロード中 (" + pct.ToString(CultureInfo.InvariantCulture) + "%)...";
+            });
+            (bool succeeded, string? error) = await VisionRuntimeInstaller.DownloadAndInstallAsync(
+                url, expectedSha256: null, progress, System.Threading.CancellationToken.None).ConfigureAwait(true);
+            if (succeeded)
+            {
+                SettingsStatusText.Text = "[ OK ] ジェスチャーパックを UserData\\python へ導入しました。「保存」で有効化できます。";
+                AppendEvent("[ OK ] VISION runtime pack installed on demand");
+                UpdateSettingsVisionEnabledButtons();
+            }
+            else
+            {
+                SettingsStatusText.Text = "[ FAIL ] ダウンロードに失敗しました: " + (error ?? "unknown error");
+                AppendEvent("[ FAIL ] VISION runtime pack install failed: " + (error ?? "unknown error"));
+            }
+        }
+        finally
+        {
+            SettingsVisionRuntimeDownloadButton.IsEnabled = true;
+        }
+    }
+
+    private void SettingsHandoffAutoOpenButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsHandoffAutoOpen = value == "on";
+            UpdateSettingsWorkflowButtons();
+        }
+    }
+
+    private void SettingsEdgeWarpButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsEdgeWarpSide = value switch
+            {
+                "right" => EdgeWarpSide.Right,
+                "left" => EdgeWarpSide.Left,
+                _ => EdgeWarpSide.None,
+            };
+            UpdateSettingsWorkflowButtons();
+        }
+    }
+
+    private void SettingsHistoryEnabledButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsHistoryEnabled = value == "on";
+            UpdateSettingsWorkflowButtons();
+        }
+    }
+
+    private void UpdateSettingsWorkflowButtons()
+    {
+        SettingsHandoffAutoOpenOff.Content = (!_settingsHandoffAutoOpen ? "● " : "○ ") + "1クリック確認カード (安全 / 既定)";
+        SettingsHandoffAutoOpenOn.Content = (_settingsHandoffAutoOpen ? "● " : "○ ") + "信頼済みピアの URL を即開く";
+        SetSettingsChoice(SettingsHandoffAutoOpenOff, !_settingsHandoffAutoOpen);
+        SetSettingsChoice(SettingsHandoffAutoOpenOn, _settingsHandoffAutoOpen);
+
+        SettingsEdgeWarpOff.Content = (_settingsEdgeWarpSide == EdgeWarpSide.None ? "● " : "○ ") + "OFF";
+        SettingsEdgeWarpRight.Content = (_settingsEdgeWarpSide == EdgeWarpSide.Right ? "● " : "○ ") + "画面右端";
+        SettingsEdgeWarpLeft.Content = (_settingsEdgeWarpSide == EdgeWarpSide.Left ? "● " : "○ ") + "画面左端";
+        SetSettingsChoice(SettingsEdgeWarpOff, _settingsEdgeWarpSide == EdgeWarpSide.None);
+        SetSettingsChoice(SettingsEdgeWarpRight, _settingsEdgeWarpSide == EdgeWarpSide.Right);
+        SetSettingsChoice(SettingsEdgeWarpLeft, _settingsEdgeWarpSide == EdgeWarpSide.Left);
+
+        SettingsHistoryOn.Content = (_settingsHistoryEnabled ? "● " : "○ ") + "ON (記録する)";
+        SettingsHistoryOff.Content = (!_settingsHistoryEnabled ? "● " : "○ ") + "OFF (記録しない)";
+        SetSettingsChoice(SettingsHistoryOn, _settingsHistoryEnabled);
+        SetSettingsChoice(SettingsHistoryOff, !_settingsHistoryEnabled);
     }
 
     /// <summary>実行フォルダの firewall_allow.bat を選択した状態でエクスプローラーを開く (SHOpenFolderAndSelectItems。外部プロセスは起動しない)。</summary>
@@ -901,6 +1058,8 @@ public partial class MainWindow
         GesturePreset preset = s_gesturePresets[_settingsSensitivity];
         VisionSettings vision = _settings.Vision;
         GestureSettings gesture = _settings.Gesture;
+        bool oldVisionEnabled = vision.Enabled;
+        bool visionEnabledChanged = oldVisionEnabled != _settingsVisionEnabled;
         bool visionChanged = vision.CameraIndex != _settingsCameraIndex ||
                              DetectSensitivity(gesture) != _settingsSensitivity ||
                              Math.Abs(gesture.PinchThreshold - preset.Pinch) > 1e-9;
@@ -925,8 +1084,13 @@ public partial class MainWindow
         bool oldTransferBoost = network.TransferBoostEnabled;
         bool oldPowerOverlayBoost = network.PowerOverlayBoostEnabled;
         bool oldClipboardShare = _settings.Clipboard.Enabled;
+        bool oldHandoffAutoOpen = _settings.Handoff.AutoOpenTrustedUrls;
+        bool oldEdgeWarpEnabled = _settings.EdgeWarp.Enabled;
+        string oldEdgeWarpEdge = _settings.EdgeWarp.Edge;
+        bool oldHistoryEnabled = _settings.History.Enabled;
         string oldToggleHotkey = _settings.Ui.ToggleHotkey;
 
+        vision.Enabled = _settingsVisionEnabled;
         vision.CameraIndex = _settingsCameraIndex;
         ApplyGesturePreset(gesture, preset);
         _settings.Receive.SaveDirectory = _settingsSaveDirectory;
@@ -941,10 +1105,19 @@ public partial class MainWindow
         network.TransferBoostEnabled = _settingsTransferBoost;
         network.PowerOverlayBoostEnabled = _settingsPowerOverlayBoost;
         _settings.Clipboard.Enabled = _settingsClipboardShare;
+        _settings.Handoff.AutoOpenTrustedUrls = _settingsHandoffAutoOpen;
+        _settings.EdgeWarp.Enabled = _settingsEdgeWarpSide != EdgeWarpSide.None;
+        if (_settingsEdgeWarpSide != EdgeWarpSide.None)
+        {
+            _settings.EdgeWarp.Edge = _settingsEdgeWarpSide.ToString();
+        }
+
+        _settings.History.Enabled = _settingsHistoryEnabled;
         _settings.Ui.ToggleHotkey = _settingsToggleHotkey;
         if (!_settings.TrySave(AppPaths.SettingsPath, out string? error))
         {
             // 書き込めなかった: 実行中の値も元に戻す (画面と settings.json を食い違わせない)。
+            vision.Enabled = oldVisionEnabled;
             vision.CameraIndex = oldCamera;
             ApplyGesturePreset(gesture, oldGesture);
             _settings.Receive.SaveDirectory = oldSaveDirectory;
@@ -961,6 +1134,10 @@ public partial class MainWindow
             network.TransferBoostEnabled = oldTransferBoost;
             network.PowerOverlayBoostEnabled = oldPowerOverlayBoost;
             _settings.Clipboard.Enabled = oldClipboardShare;
+            _settings.Handoff.AutoOpenTrustedUrls = oldHandoffAutoOpen;
+            _settings.EdgeWarp.Enabled = oldEdgeWarpEnabled;
+            _settings.EdgeWarp.Edge = oldEdgeWarpEdge;
+            _settings.History.Enabled = oldHistoryEnabled;
             _settings.Ui.ToggleHotkey = oldToggleHotkey;
             SettingsStatusText.Text = "[ FAIL ] settings.json に保存できませんでした: " + error;
             AppendEvent("[ FAIL ] SETTINGS not saved: " + error);
@@ -997,6 +1174,9 @@ public partial class MainWindow
         }
         // ブロードキャスト送信モードは再起動なしで反映する (自動リンクの停止 / 再開と PEERS の行の表示)。
         ApplyBroadcastMode(_settingsBroadcastMode);
+        // エッジ・ワープ送信は再起動なしでフックを切り替える。
+        _edgeWarpHook?.Stop();
+        UpdateEdgeWarpHookState();
         // アプリ呼び出しキーは変わった時だけ解放して登録し直す (他のアプリが使用中なら [ WARN ] を記録して続行)。
         if (!string.Equals((oldToggleHotkey ?? "").Trim(), _settingsToggleHotkey, StringComparison.OrdinalIgnoreCase))
         {
@@ -1008,7 +1188,29 @@ public partial class MainWindow
         }
 
         CloseSettings();
-        if (visionChanged)
+        if (visionEnabledChanged)
+        {
+            if (_settingsVisionEnabled)
+            {
+                StatusBarText.Text = "[ WAIT ] Settings saved - starting the vision engine";
+                AppendEvent("[ OK ] VISION enabled from settings - starting Python engine");
+                _vision.Start();
+            }
+            else
+            {
+                StatusBarText.Text = "[ WAIT ] Settings saved - stopping the vision engine";
+                AppendEvent("[ OK ] VISION disabled from settings - stopping Python engine");
+                try
+                {
+                    await _vision.StopAsync("DISABLED");
+                }
+                catch (ObjectDisposedException)
+                {
+                    return;
+                }
+            }
+        }
+        else if (_settingsVisionEnabled && visionChanged)
         {
             StatusBarText.Text = "[ WAIT ] Settings saved - restarting the vision engine";
             try

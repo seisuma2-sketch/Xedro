@@ -327,6 +327,7 @@ public partial class MainWindow
         DiagnosticTitleText.Text = title;
         DiagnosticReasonText.Text = reason;
         DiagnosticActionText.Text = action;
+        DiagnosticFirewallFixButton.Visibility = showFirewallButton ? Visibility.Visible : Visibility.Collapsed;
         DiagnosticFirewallButton.Visibility = showFirewallButton ? Visibility.Visible : Visibility.Collapsed;
         DiagnosticBluetoothButton.Visibility = showBluetoothButton ? Visibility.Visible : Visibility.Collapsed;
         // 再試行 (今の設定の経路) は、送り直せる時 (Bluetooth で送れる時と同じ条件) だけ出す。
@@ -450,6 +451,37 @@ public partial class MainWindow
     private void DiagnosticCloseButton_Click(object sender, RoutedEventArgs e)
     {
         DiagnosticPanel.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>診断カードの「今すぐファイアウォールを許可する (管理者)」: 自アプリを UAC 昇格して COM API で受信規則を登録する。</summary>
+    private async void DiagnosticFirewallFixButton_Click(object sender, RoutedEventArgs e)
+    {
+        DiagnosticFirewallFixButton.IsEnabled = false;
+        StatusBarText.Text = "[ WAIT ] Windows ファイアウォールの許可を登録しています (管理者の確認に同意してください)";
+        try
+        {
+            (bool succeeded, bool cancelled, string? error) = await WindowsIntegration.RunElevatedFirewallSetupAsync().ConfigureAwait(true);
+            if (succeeded)
+            {
+                DiagnosticPanel.Visibility = Visibility.Collapsed;
+                StatusBarText.Text = "[ OK ] Windows ファイアウォールの受信許可を登録しました (パブリック含む)";
+                AppendEvent("[ OK ] FIREWALL inbound rules registered via elevated COM helper");
+            }
+            else if (cancelled)
+            {
+                StatusBarText.Text = "[ INFO ] 管理者確認がキャンセルされました";
+                AppendEvent("[ INFO ] FIREWALL setup cancelled by user");
+            }
+            else
+            {
+                StatusBarText.Text = "[ FAIL ] ファイアウォールの登録に失敗しました: " + (error ?? "unknown error");
+                AppendEvent("[ FAIL ] FIREWALL setup failed: " + (error ?? "unknown error"));
+            }
+        }
+        finally
+        {
+            DiagnosticFirewallFixButton.IsEnabled = true;
+        }
     }
 
     /// <summary>診断カードの「firewall_allow.bat の場所を開く」: 実行フォルダの bat を選択した状態で開く (シェル API。外部プロセスは起動しない)。</summary>
