@@ -166,7 +166,10 @@ public partial class MainWindow
                 break;
             case AppUpdateStatus.Offline:
                 // 生の例外文 (HttpRequestException: そのようなホストは不明です ...) は出さず、理由はログにだけ残す。
-                _updateStatusText = "[ WARN ] インターネットに接続されていません (Wi-Fi Direct 接続中はルーター接続が一時切断される場合があります)";
+                // 名前解決 (DNS) の失敗は、回線ではなくこのネットワークの DNS の問題であることが多いため、対処の案内を分けて出す。
+                _updateStatusText = result.Detail.Contains(AppUpdater.NameResolutionMarker, StringComparison.Ordinal)
+                    ? "[ WARN ] GitHub の名前解決 (DNS) ができませんでした。このネットワークの DNS が不安定な可能性があります (Wi-Fi の DNS 設定を「自動」に戻すか、別のネットワークで [ 更新を確認 ] を押してください)"
+                    : "[ WARN ] インターネットに接続されていません (Wi-Fi Direct 接続中はルーター接続が一時切断される場合があります)";
                 if (trigger == UpdateCheckTrigger.Startup && ArmUpdateNetworkRetry())
                 {
                     AppendEvent("[ WARN ] UPDATE offline (" + result.Detail + "), retried once when the network connects");

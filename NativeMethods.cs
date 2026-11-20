@@ -426,6 +426,9 @@ internal static unsafe class NativeMethods
     [DllImport("user32.dll")]
     public static extern short GetAsyncKeyState(int vKey);
 
+    [DllImport("user32.dll")]
+    public static extern uint GetMessagePos();
+
     [StructLayout(LayoutKind.Sequential)]
     public struct GUITHREADINFO
     {
@@ -925,4 +928,24 @@ internal static unsafe class NativeMethods
 
     [DllImport("wintrust.dll", ExactSpelling = true)]
     public static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr pProvData, uint idxSigner, [MarshalAs(UnmanagedType.Bool)] bool fCounterSigner, uint idxCounterSigner);
+
+    // ==================================================================
+    // DNS (dnsapi.dll): ResilientDns が Windows の名前解決のキャッシュ (否定キャッシュを含む) を通さずに問い合わせる
+    // ==================================================================
+
+    /// <summary>DNS_TYPE_A (IPv4 のアドレス)。</summary>
+    public const ushort DNS_TYPE_A = 0x0001;
+    /// <summary>DnsQuery_W: TCP だけで問い合わせる (UDP の DNS を捨てる / 遅らせるネットワーク向け)。</summary>
+    public const uint DNS_QUERY_USE_TCP_ONLY = 0x00000002;
+    /// <summary>DnsQuery_W: 名前解決のキャッシュを引かずに問い合わせる (前の失敗の否定キャッシュに当たらない)。</summary>
+    public const uint DNS_QUERY_BYPASS_CACHE = 0x00000008;
+    /// <summary>DnsRecordListFree: DnsQuery_W が返した一覧を解放する (DnsFreeRecordList)。</summary>
+    public const int DnsFreeRecordList = 1;
+
+    /// <summary>名前を問い合わせる。戻り値は DNS_STATUS (0 = 成功)。結果の一覧は必ず DnsRecordListFree で解放する。</summary>
+    [DllImport("dnsapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern int DnsQuery_W(string pszName, ushort wType, uint options, IntPtr pExtra, out IntPtr ppQueryResults, IntPtr pReserved);
+
+    [DllImport("dnsapi.dll", ExactSpelling = true)]
+    public static extern void DnsRecordListFree(IntPtr pRecordList, int freeType);
 }

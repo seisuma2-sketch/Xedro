@@ -51,14 +51,16 @@ internal sealed partial class AppUpdater
 {
     /// <summary>
     /// GitHub Releases への問い合わせ (CheckForUpdatesAsync) を待つ最大の時間。新しい版のダウンロードは大きいため、この時間では区切らない。
-    /// オフライン (Wi-Fi Direct だけでつながっている時など) は先に ProbeDnsAsync (2 秒) で見分けるため、ここで長く待つのはネットワークがある時だけ。
+    /// オフライン (Wi-Fi Direct だけでつながっている時など) は先に ProbeDnsAsync (ResilientDns) で見分けるため、ここで長く待つのはネットワークがある時だけ。
     /// 2026-11-11: 以前は 10 秒だったが、Velopack の確認は GitHub API のリリース一覧 (約 140 KB) と releases.win.json (別ホストへの
     /// リダイレクト付き) の 2 段階で、正常なネットワーク・通常の優先度でも 5.6 - 11.6 秒かかっていた (実測)。アプリは IDLE 優先度 + EcoQoS +
     /// E コアで動き、起動直後は Wi-Fi Direct の接続と無線を分け合うため、10 秒ではほぼ毎回「did not answer」で失敗していた。
     /// </summary>
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(60);
-    /// <summary>GitHub の API ホストの名前解決 (インターネットに出られるかの事前確認) を待つ最大の時間。届かない環境で長く待たせない。</summary>
-    private static readonly TimeSpan DnsTimeout = TimeSpan.FromSeconds(2);
+    /// <summary>
+    /// オフラインの理由が名前解決 (DNS) の失敗であることを表す、Detail の中の語句 (MainWindow がこのネットワークの DNS の案内を出すのに使う)。
+    /// </summary>
+    public const string NameResolutionMarker = "name resolution";
     /// <summary>GithubSource が版の一覧を問い合わせるホスト。名前解決できなければインターネットに出られないと判断する。</summary>
     private const string GithubApiHost = "api.github.com";
 
@@ -89,7 +91,8 @@ internal sealed partial class AppUpdater
 
         try
         {
-            var manager = new UpdateManager(new GithubSource(_repository, accessToken: null, prerelease: settings.IncludePrerelease));
+            // 2026-11-19: 名前解決は ResilientDns (遅い DNS / 否定キャッシュ / UDP の DNS を捨てるネットワークでも通す。仕様書 8.2)。
+            var manager = new UpdateManager(new GithubSource(_repository, accessToken: null, prerelease: settings.IncludePrerelease, new ResilientHttpFileDownloader()));
             _manager = manager.IsInstalled ? manager : null;
         }
         catch (Exception ex) when (ex is ArgumentException or UriFormatException or InvalidOperationException or IOException)
@@ -160,7 +163,7 @@ internal sealed partial class AppUpdater
             }
 
             // Wi-Fi Direct だけでつながっている時はアダプターは「接続」でもインターネットに出られないため、
-            // 先に GitHub の API ホストを名前解決し、解決できなければ (または時間内に終わらなければ) すぐに終える。
+            // 先に GitHub の API ホストを名前解決し、どの段階でも解決できなければ終える (ResilientDns。最長で約 25 秒)。
             string? dnsFailure = await ProbeDnsAsync(token).ConfigureAwait(false);
             if (dnsFailure != null)
             {
@@ -278,26 +281,16 @@ internal sealed partial class AppUpdater
     }
 
     /// <summary>
-    /// GitHub の API ホストを DnsTimeout (2 秒) 以内に名前解決できるか確かめる。できれば null、できなければログ用の理由。
+    /// GitHub の API ホストを名前解決できるか確かめる (ResilientDns: 通常の名前解決 -> キャッシュを通さない問い合わせ -> TCP の DNS、
+    /// 各 8 秒)。できれば null、できなければログ用の理由 (NameResolutionMarker を含む)。
+    /// 2026-11-19: 以前は通常の名前解決を 2 秒だけ待って諦めていたため、応答に 3 秒前後かかる DNS や、1 回目の失敗が否定キャッシュに
+    /// 残った後の [ 更新を確認 ] で、つながるネットワークでも「インターネットに接続されていません」になっていた。
     /// 呼び出し元の token によるキャンセル (終了中) だけはそのまま投げる。
     /// </summary>
     private static async Task<string?> ProbeDnsAsync(CancellationToken token)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(DnsTimeout);
-        try
-        {
-            IPAddress[] addresses = await Dns.GetHostAddressesAsync(GithubApiHost, timeout.Token).ConfigureAwait(false);
-            return addresses.Length > 0 ? null : GithubApiHost + " has no address";
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        {
-            return GithubApiHost + " name resolution timed out";
-        }
-        catch (SocketException ex)
-        {
-            return GithubApiHost + " name resolution failed (" + ex.SocketErrorCode + ")";
-        }
+        ResilientDnsResult result = await ResilientDns.ResolveAsync(GithubApiHost, token).ConfigureAwait(false);
+        return result.Succeeded ? null : GithubApiHost + " " + NameResolutionMarker + " failed (" + result.Detail + ")";
     }
 
     /// <summary>
@@ -314,7 +307,9 @@ internal sealed partial class AppUpdater
                     SocketError.NetworkUnreachable or SocketError.NetworkDown or SocketError.HostUnreachable or
                     SocketError.HostDown or SocketError.TimedOut or SocketError.ConnectionRefused:
                     return "network unreachable (" + socket.SocketErrorCode + ")";
-                case HttpRequestException http when http.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError:
+                case HttpRequestException http when http.HttpRequestError is HttpRequestError.NameResolutionError:
+                    return NameResolutionMarker + " failed (" + http.Message + ")";
+                case HttpRequestException http when http.HttpRequestError is HttpRequestError.ConnectionError:
                     return "network unreachable (" + http.HttpRequestError + ")";
                 case TimeoutException:
                     return "request timed out";

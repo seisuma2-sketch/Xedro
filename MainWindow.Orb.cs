@@ -234,15 +234,20 @@ public partial class MainWindow
 
         IntPtr hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero ||
-            !NativeMethods.GetCursorPos(out NativeMethods.POINT cursor) ||
             !NativeMethods.GetWindowRect(hwnd, out NativeMethods.RECT rect))
         {
             return;
         }
 
+        // EcoQoS や MouseEnter の再描画直後など、押下からハンドラ実行までわずかに遅延した場合でも
+        // 押した瞬間の座標を基準にするため、現在座標 (GetCursorPos) ではなく GetMessagePos() を使う。
+        uint msgPos = NativeMethods.GetMessagePos();
+        int pressX = unchecked((short)(msgPos & 0xFFFF));
+        int pressY = unchecked((short)((msgPos >> 16) & 0xFFFF));
+
         _orbDragHwnd = hwnd;
-        _orbPressCursorX = cursor.X;
-        _orbPressCursorY = cursor.Y;
+        _orbPressCursorX = pressX;
+        _orbPressCursorY = pressY;
         _orbDragOriginX = rect.Left;
         _orbDragOriginY = rect.Top;
         _orbLastMovedX = rect.Left;
