@@ -55,12 +55,12 @@ public partial class MainWindow
         string? installed = _updater.CurrentVersion;
         if (installed != null)
         {
-            VersionText.Text = $"{_settings.Application.Name}  v{installed}";
+            VersionText.Text = $"{_settings.Application.Name}  v{installed}  [{AppEdition.DisplayName}]";
         }
 
         _updateCts = new CancellationTokenSource();
         // 確認は数秒かかる (GitHub への問い合わせ + 新しい版のダウンロード)。始めたことを記録し、終わらないまま終了した場合と区別できるようにする。
-        AppendEvent("[ INFO ] UPDATE checking for a new version (installed v" + (installed ?? AppVersion.Current) + ")");
+        AppendEvent("[ INFO ] UPDATE checking for a new version (installed v" + (installed ?? AppVersion.Current) + ", edition " + AppEdition.DisplayName + ", channel " + AppEdition.UpdateChannel + ")");
         _ = RunUpdateCheckAsync(_updater, UpdateCheckTrigger.Startup, _updateCts.Token);
         // 前回、相手の PC から受け取って未適用の版があれば [ 更新 vX (受信) ] を出し直す (MainWindow.PeerUpdate.cs)。
         _ = RestorePeerUpdateAsync(_updater);
@@ -342,7 +342,7 @@ public partial class MainWindow
         }
 
         string current = _updater?.CurrentVersion ?? AppVersion.Current;
-        SettingsUpdateText.Text = _updateStatusText ?? "[ INFO ] 現在の版 v" + current;
+        SettingsUpdateText.Text = _updateStatusText ?? "[ INFO ] 現在の版 v" + current + " (" + AppEdition.DisplayLabel + " / チャンネル: " + AppEdition.UpdateChannel + ")";
     }
 
     // ==================================================================

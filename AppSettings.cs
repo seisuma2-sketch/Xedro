@@ -392,7 +392,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.6.4";
+    public string Version { get; set; } = "1.6.5";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -760,11 +760,12 @@ public sealed class EdgeWarpSettings
 public sealed class VisionSettings
 {
     /// <summary>
-    /// 空間ハンドジェスチャー機能 (Web カメラ + Python ビジョンエンジン) を有効にするか (既定 false)。
+    /// 空間ハンドジェスチャー機能 (Web カメラ + Python ビジョンエンジン) を有効にするか。
+    /// Gesture Edition では既定 true、Standard Edition では常に起動しない (既定 false)。
     /// false の間は Python プロセスを起動せず、オートウェイク要求も無視する。
     /// HotSync では同期しない (PC ごとのカメラ有無・利用方針に依存するため)。
     /// </summary>
-    public bool Enabled { get; set; }
+    public bool Enabled { get; set; } = AppEdition.IsGestureEdition;
 
     /// <summary>
     /// 空間ジェスチャーの操作モード ("Transfer" = ファイル送信+仮想デスクトップ / "Presentation" = スライド操作 / "Media" = メディア+縦スクロール)。

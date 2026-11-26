@@ -174,7 +174,7 @@ public partial class MainWindow
             // 1 つを選ぶ項目 (表示モード / カラーテーマ / 自動格納の形) は "● " / "○ " で選択中を示す。オン / オフの項目は OS のチェックで示す。
             AppendChoice(modeMenu, MenuModeFull, "フル (THROW DECK)", _uiMode == UiMode.Full);
             AppendChoice(modeMenu, MenuModeCapsule, "ミニカプセル", _uiMode == UiMode.MiniCapsule);
-            AppendChoice(modeMenu, MenuModeHud, "3連HUD", _uiMode == UiMode.ThreeRingHud);
+            AppendChoice(modeMenu, MenuModeHud, AppEdition.IsGestureEdition ? "3連HUD" : "リングHUD", _uiMode == UiMode.ThreeRingHud);
             AppendChoice(modeMenu, MenuModeOrb, "フローティングオーブ", _uiMode == UiMode.FloatingOrb);
             for (int i = 0; i < s_menuThemes.Length; i++)
             {
@@ -210,10 +210,13 @@ public partial class MainWindow
             AppendChoice(settingsMenu, MenuEdgeWarpOff, "エッジ・ワープ送信: OFF", warpSide == EdgeWarpSide.None);
             AppendChoice(settingsMenu, MenuEdgeWarpRight, "エッジ・ワープ送信: 画面右端", warpSide == EdgeWarpSide.Right);
             AppendChoice(settingsMenu, MenuEdgeWarpLeft, "エッジ・ワープ送信: 画面左端", warpSide == EdgeWarpSide.Left);
-            NativeMethods.AppendMenu(settingsMenu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
-            AppendChoice(settingsMenu, MenuGestureTransfer, "ジェスチャー: ファイル送信 (省電力)", _gestureMode == SpatialGestureMode.Transfer);
-            AppendChoice(settingsMenu, MenuGesturePresentation, "ジェスチャー: プレゼン操作 (スライド)", _gestureMode == SpatialGestureMode.Presentation);
-            AppendChoice(settingsMenu, MenuGestureMedia, "ジェスチャー: メディア & スクロール", _gestureMode == SpatialGestureMode.Media);
+            if (AppEdition.IsGestureEdition)
+            {
+                NativeMethods.AppendMenu(settingsMenu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
+                AppendChoice(settingsMenu, MenuGestureTransfer, "ジェスチャー: ファイル送信 (省電力)", _gestureMode == SpatialGestureMode.Transfer);
+                AppendChoice(settingsMenu, MenuGesturePresentation, "ジェスチャー: プレゼン操作 (スライド)", _gestureMode == SpatialGestureMode.Presentation);
+                AppendChoice(settingsMenu, MenuGestureMedia, "ジェスチャー: メディア & スクロール", _gestureMode == SpatialGestureMode.Media);
+            }
 
             modeAttached = AttachSubmenu(menu, modeMenu, "表示モード");
             themeAttached = AttachSubmenu(menu, themeMenu, "カラーテーマ");

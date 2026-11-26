@@ -61,7 +61,8 @@ public partial class MainWindow : Window
         CapsulePeerList.ItemsSource = _peerRows;
         EngineText.Text = "エンジン [ WAIT ]";
         CameraText.Text = "停止中";
-        VersionText.Text = $"{_settings.Application.Name}  v{AppVersion.Current}";
+        VersionText.Text = $"{_settings.Application.Name}  v{AppVersion.Current}  [{AppEdition.DisplayName}]";
+        ApplyEditionUiLayout();
         // カプセル / オーブ / リキッド波形のカラーテーマ (ui.capsule_theme) を適用する。
         InitializeCapsuleTheme();
         // 送受信中のオーブの 1 等星の呼吸と、ゴースト表示の光量 (アクティブ化の変化) をつなぐ。
@@ -244,7 +245,7 @@ public partial class MainWindow : Window
         _vision.StateChanged += OnVisionStateChanged;
         _vision.QualityChanged += OnVisionQualityChanged;
         _vision.Diagnostic += AppendEvent;
-        if (_settings.Vision.Enabled)
+        if (AppEdition.ShouldStartVision(AppEdition.Current, _settings.Vision.Enabled))
         {
             _vision.Start();
             InitializeGestureMode();
@@ -252,7 +253,9 @@ public partial class MainWindow : Window
         else
         {
             ApplyVisionDisabledVisuals();
-            AppendEvent("[ INFO ] VISION disabled (settings.vision.enabled = false) - Python not started");
+            AppendEvent(AppEdition.IsGestureEdition
+                ? "[ INFO ] VISION disabled (settings.vision.enabled = false) - Python not started"
+                : "[ INFO ] Standard Edition - camera and gesture engine disabled");
         }
 
         UpdateEdgeWarpHookState();
@@ -274,8 +277,10 @@ public partial class MainWindow : Window
             RefreshBroadcastVisuals();
         }
 
-        AppendEvent("[ OK ] SYSTEM ONLINE");
-        StatusBarText.Text = "[ OK ] Standby  -  event driven, camera released";
+        AppendEvent("[ OK ] SYSTEM ONLINE (" + AppEdition.DisplayName + ")");
+        StatusBarText.Text = AppEdition.IsGestureEdition
+            ? "[ OK ] Standby  -  event driven, camera released"
+            : "[ OK ] Standby  -  event driven";
         StartUpdateCheck();
     }
 
@@ -402,7 +407,7 @@ public partial class MainWindow : Window
     {
         AppPowerState.Active => "カメラ認識中",
         AppPowerState.Full => "フル表示",
-        AppPowerState.ThreeRingHud => "3連リング表示",
+        AppPowerState.ThreeRingHud => AppEdition.IsGestureEdition ? "3連リング表示" : "リングHUD表示",
         AppPowerState.MiniCapsule => "ミニカプセル表示",
         AppPowerState.EdgeSensor => "格納中 / オーブ",
         _ => "スリープ",
@@ -1314,7 +1319,7 @@ public partial class MainWindow : Window
     /// </summary>
     private async void OnHotSyncApplied(string fileName)
     {
-        if (!_settings.Vision.Enabled)
+        if (!AppEdition.ShouldStartVision(AppEdition.Current, _settings.Vision.Enabled))
         {
             AppendEvent("[ OK ] HOTSYNC " + fileName + " merged (safe items only; vision disabled)");
             StatusBarText.Text = string.Equals(fileName, "settings.json", StringComparison.OrdinalIgnoreCase)
@@ -1405,6 +1410,49 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// Standard Edition (カメラなし軽量版) では、カメラ・ハンドジェスチャー関連の UI 要素をすべて非表示にし、
+    /// 左カラムの送信デッキとイベントログを全面に広げてすっきりとしたレイアウトに整える。
+    /// </summary>
+    private void ApplyEditionUiLayout()
+    {
+        if (AppEdition.IsGestureEdition)
+        {
+            return;
+        }
+
+        RadarPanel.Visibility = Visibility.Collapsed;
+        RadarRowDef.Height = new GridLength(0);
+        RadarSpacerRowDef.Height = new GridLength(0);
+        DeckEventsRowDef.Height = new GridLength(1, GridUnitType.Star);
+
+        VisionPowerSectionTag.Text = "POWER";
+        VisionPowerSectionTitle.Text = "電力";
+        CameraMetricCard.Visibility = Visibility.Collapsed;
+        FpsMetricCard.Visibility = Visibility.Collapsed;
+
+        SettingsVisionEnabledCard.Visibility = Visibility.Collapsed;
+        SettingsCameraCard.Visibility = Visibility.Collapsed;
+        SettingsSensitivityCard.Visibility = Visibility.Collapsed;
+        HelpGestureHintText.Visibility = Visibility.Collapsed;
+
+        CapsuleHandChip.Visibility = Visibility.Collapsed;
+        HudCamColumn.Visibility = Visibility.Collapsed;
+        HudCamColDef.Width = new GridLength(0);
+
+        SettingsTitleButton.ToolTip = "基本設定 (外観・カラーテーマ / 保存先フォルダ / 通信経路 / スタートアップ / 「送る」メニュー / 更新の確認)";
+        ToHudTitleButton.Content = "リングHUD";
+        ToHudTitleButton.ToolTip = "2連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)";
+        CapsuleToHudButton.ToolTip = "リング表示 (通信 / ファイルの 2 連リング)";
+        SettingsSaveButton.ToolTip = "保存先 / 通信経路 / 代替 HUD キーなどを settings.json へ保存して反映する";
+        SettingsAltKeysOn.ToolTip = "Right Ctrl / F12 でもリング HUD を開閉する (そのキーは他のアプリに届かなくなります)";
+        SettingsAltKeysOff.ToolTip = "Copilot キーだけでリング HUD を開閉する (既定)";
+        SettingsAltKeysNoteText.Text = "Copilot キーが無い PC で、Right Ctrl / F12 でもリング HUD を開閉します (ON の間、そのキーは他のアプリに届きません)。";
+        SettingsUiThemeLight.ToolTip = "白基調の明るい下地 (ui.ui_theme = Light。リングHUD / カプセル / オーブは暗いまま)";
+        SettingsSyncUiOn.ToolTip = "Full / リングHUD / 設定画面の枠線・見出し・選択中のボタンをテーマ (オーブ) の色に合わせる (ui.sync_ui_with_orb_color = true)";
+        HelpCompactModeText.Text = "- 右上の「カプセル」「オーブ」「リングHUD」を押すと、作業の邪魔にならないコンパクト表示になります。";
+    }
+
     private void RadarPanel_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         RequestAutoWake("CLICK");
@@ -1413,7 +1461,7 @@ public partial class MainWindow : Window
 
     private void RequestAutoWake(string trigger)
     {
-        if (!_settings.Vision.Enabled)
+        if (!AppEdition.ShouldStartVision(AppEdition.Current, _settings.Vision.Enabled))
         {
             return;
         }

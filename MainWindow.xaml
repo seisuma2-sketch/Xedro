@@ -69,8 +69,8 @@
                         <Button Content="棚 (Shelf)" Style="{StaticResource ChromeButton}" Height="30" Click="ShelfButton_Click" ToolTip="一時ストック棚 (Drop Shelf) を開きます。未接続時でもファイルや画像をストックして別アプリへドラッグ取り出しできます" />
                         <Button Content="履歴" Style="{StaticResource ChromeButton}" Height="30" Click="HistoryButton_Click" ToolTip="送受信ヒストリー (永続履歴台帳) とピン留め一覧を開きます" />
                         <Button Content="使い方" Style="{StaticResource ChromeButton}" Height="30" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します" />
-                        <Button Content="設定" Style="{StaticResource ChromeButton}" Height="30" Click="SettingsButton_Click" ToolTip="基本設定 (外観・カラーテーマ / カメラ / ジェスチャー感度 / 保存先フォルダ / スタートアップ / 「送る」メニュー / 更新の確認)" />
-                        <Button Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)" />
+                        <Button x:Name="SettingsTitleButton" Content="設定" Style="{StaticResource ChromeButton}" Height="30" Click="SettingsButton_Click" ToolTip="基本設定 (外観・カラーテーマ / カメラ / ジェスチャー感度 / 保存先フォルダ / スタートアップ / 「送る」メニュー / 更新の確認)" />
+                        <Button x:Name="ToHudTitleButton" Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)" />
                         <Button Content="カプセル" Style="{StaticResource ChromeButton}" Height="30" Click="ToCapsuleButton_Click" ToolTip="画面上部の 1 行のミニカプセルにたたむ" />
                         <Button Content="オーブ" Style="{StaticResource ChromeButton}" Height="30" Click="ToOrbButton_Click" ToolTip="デスクトップ常駐のフローティングオーブにたたむ (Ctrl + O)" />
                         <Button x:Name="MaximizeButton" Content="最大化" Style="{StaticResource ChromeButton}" Height="30" Click="MaximizeButton_Click" ToolTip="最大化 / 元のサイズ (タイトルバーのダブルクリックでも切り替え)" />
@@ -89,13 +89,14 @@
 
                     <Grid Grid.Column="0">
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="14" />
-                            <RowDefinition Height="230" />
+                            <RowDefinition x:Name="RadarRowDef" Height="*" />
+                            <RowDefinition x:Name="RadarSpacerRowDef" Height="14" />
+                            <RowDefinition x:Name="DeckEventsRowDef" Height="230" />
                         </Grid.RowDefinitions>
 
-                        <!-- HAND RADAR ブロック: 手のランドマーク + 認識不良の理由バッジ + 日本語の操作ガイド (角丸ミニチップ) -->
-                        <Border Grid.Row="0"
+                        <!-- HAND RADAR ブロック (Gesture Edition のみ表示): 手のランドマーク + 認識不良の理由バッジ + 日本語の操作ガイド -->
+                        <Border x:Name="RadarPanel"
+                                Grid.Row="0"
                                 Style="{StaticResource BlockPanel}"
                                 Padding="0"
                                 Cursor="Hand"
@@ -133,33 +134,36 @@
                                         <TextBlock Text="右クリック / Copilot キー : 3連リング" Style="{StaticResource TextUi}" FontSize="12" />
                                     </Border>
                                 </WrapPanel>
-
-                                <!-- File received card (non-image files / ZIP). Shown at the top of the radar area. -->
-                                <Border x:Name="FileReceivedCard"
-                                        Visibility="Collapsed"
-                                        Width="520"
-                                        Margin="0,48,0,0"
-                                        Padding="16,12,12,12"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Top"
-                                        Cursor="Arrow"
-                                        CornerRadius="10"
-                                        Background="{DynamicResource BrushSurfaceRaised}"
-                                        BorderBrush="{DynamicResource BrushLinked}"
-                                        BorderThickness="2"
-                                        MouseLeftButtonDown="FileReceivedCard_MouseLeftButtonDown">
-                                    <StackPanel>
-                                        <TextBlock Text="● ファイルを受信しました" Style="{StaticResource TextSection}" Foreground="{DynamicResource BrushLinked}" Margin="0,0,0,4" />
-                                        <TextBlock x:Name="FileCardNameText" Style="{StaticResource TextBase}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock x:Name="FileCardInfoText" Style="{StaticResource TextDim}" Margin="0,2,0,0" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                                            <Button Content="開く" Style="{StaticResource PrimaryButton}" FontSize="13.5" Height="32" Padding="16,0" Click="FileCardOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
-                                            <Button Content="保存先を表示" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="FileCardShowButton_Click" ToolTip="保存先のフォルダでこのファイルの位置をフォルダ表示で開く" />
-                                            <Button Content="閉じる" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="FileCardCloseButton_Click" ToolTip="このカードを閉じる" />
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
                             </Grid>
+                        </Border>
+
+                        <!-- File received card (non-image files / ZIP). Overlays the top of the left column in both Standard and Gesture editions. -->
+                        <Border x:Name="FileReceivedCard"
+                                Grid.Row="0"
+                                Grid.RowSpan="3"
+                                Panel.ZIndex="50"
+                                Visibility="Collapsed"
+                                Width="520"
+                                Margin="0,48,0,0"
+                                Padding="16,12,12,12"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Cursor="Arrow"
+                                CornerRadius="10"
+                                Background="{DynamicResource BrushSurfaceRaised}"
+                                BorderBrush="{DynamicResource BrushLinked}"
+                                BorderThickness="2"
+                                MouseLeftButtonDown="FileReceivedCard_MouseLeftButtonDown">
+                            <StackPanel>
+                                <TextBlock Text="● ファイルを受信しました" Style="{StaticResource TextSection}" Foreground="{DynamicResource BrushLinked}" Margin="0,0,0,4" />
+                                <TextBlock x:Name="FileCardNameText" Style="{StaticResource TextBase}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="FileCardInfoText" Style="{StaticResource TextDim}" Margin="0,2,0,0" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                                    <Button Content="開く" Style="{StaticResource PrimaryButton}" FontSize="13.5" Height="32" Padding="16,0" Click="FileCardOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
+                                    <Button Content="保存先を表示" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="FileCardShowButton_Click" ToolTip="保存先のフォルダでこのファイルの位置をフォルダ表示で開く" />
+                                    <Button Content="閉じる" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="FileCardCloseButton_Click" ToolTip="このカードを閉じる" />
+                                </StackPanel>
+                            </StackPanel>
                         </Border>
 
                         <Grid Grid.Row="2">
@@ -353,22 +357,22 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 3. ビジョンと電力: 2 列のミニブロック (ラベル + 大きな数値) と、その下の詳細 -->
+                                <!-- 3. ビジョンと電力 (Standard Edition では電力のみ表示): 2 列のミニブロック (ラベル + 大きな数値) と、その下の詳細 -->
                                 <Border Grid.Row="2" Style="{StaticResource BlockPanel}" Margin="0,0,0,12">
                                     <StackPanel>
                                         <DockPanel Margin="0,12,0,8">
-                                            <TextBlock DockPanel.Dock="Right" Text="VISION &amp; POWER" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
-                                            <TextBlock Text="ビジョンと電力" Style="{StaticResource TextSection}" Margin="0" />
+                                            <TextBlock x:Name="VisionPowerSectionTag" DockPanel.Dock="Right" Text="VISION &amp; POWER" Style="{StaticResource TextMetricLabel}" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="VisionPowerSectionTitle" Text="ビジョンと電力" Style="{StaticResource TextSection}" Margin="0" />
                                         </DockPanel>
                                         <UniformGrid Columns="2" Margin="-3,0,-3,0">
-                                            <Border Style="{StaticResource MiniBlock}" Margin="3">
+                                            <Border x:Name="CameraMetricCard" Style="{StaticResource MiniBlock}" Margin="3">
                                                 <StackPanel>
                                                     <TextBlock Text="カメラ" Style="{StaticResource TextMetricLabel}" />
                                                     <TextBlock x:Name="CameraText" Style="{StaticResource TextMetricValue}" Text="停止中" />
                                                     <TextBlock x:Name="EngineText" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
                                                 </StackPanel>
                                             </Border>
-                                            <Border Style="{StaticResource MiniBlock}" Margin="3">
+                                            <Border x:Name="FpsMetricCard" Style="{StaticResource MiniBlock}" Margin="3">
                                                 <StackPanel>
                                                     <TextBlock Text="認識の速さ" Style="{StaticResource TextMetricLabel}" />
                                                     <TextBlock x:Name="FpsText" Style="{StaticResource TextMetricValue}" Text="--" />
@@ -641,25 +645,25 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource SettingsCard}">
+                                <Border x:Name="SettingsVisionEnabledCard" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="● 空間ジェスチャー機能 (オプション・別途ダウンロード)" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="● 空間ジェスチャー機能 (Web カメラ)" Style="{StaticResource SettingsCardTitle}" />
                                             <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
                                         <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
-                                            <Button x:Name="SettingsVisionEnabledOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsVisionEnabledButton_Click" ToolTip="カメラと Python エンジンを起動しない (ファイル共有のみを使う場合の既定)" />
+                                            <Button x:Name="SettingsVisionEnabledOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsVisionEnabledButton_Click" ToolTip="カメラと Python エンジンを起動しない (ファイル共有のみを使う場合)" />
                                             <Button x:Name="SettingsVisionEnabledOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsVisionEnabledButton_Click" ToolTip="Web カメラで手のジェスチャー (スロー送信 / 仮想デスクトップ切替) を使う" />
                                         </UniformGrid>
                                         <TextBlock x:Name="SettingsVisionRuntimeStatusText" Style="{StaticResource SettingsCardNote}" Margin="0,2,0,4" />
                                         <StackPanel x:Name="SettingsVisionRuntimeRow" Orientation="Horizontal" Margin="0,2,0,4" Visibility="Collapsed">
-                                            <Button x:Name="SettingsVisionRuntimeDownloadButton" Content="ジェスチャーパックをダウンロード (別ダウンロード)" Style="{StaticResource SettingsChoiceButton}" Click="SettingsVisionRuntimeDownloadButton_Click" ToolTip="軽量コア版でジェスチャー機能を使いたい場合に、GitHub Releases からジェスチャーパック (Python + モデル) を取得して UserData\python へ導入します" />
+                                            <Button x:Name="SettingsVisionRuntimeDownloadButton" Content="ジェスチャーパックをダウンロード (別ダウンロード)" Style="{StaticResource SettingsChoiceButton}" Click="SettingsVisionRuntimeDownloadButton_Click" ToolTip="ランタイムが見つからない場合に GitHub Releases から取得して UserData\python へ導入します" />
                                         </StackPanel>
                                         <TextBlock x:Name="SettingsVisionEnabledText" Style="{StaticResource SettingsCardNote}" />
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource SettingsCard}">
+                                <Border x:Name="SettingsCameraCard" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● カメラ" Style="{StaticResource SettingsCardTitle}" />
@@ -670,7 +674,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource SettingsCard}">
+                                <Border x:Name="SettingsSensitivityCard" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● ジェスチャー感度" Style="{StaticResource SettingsCardTitle}" />
@@ -899,7 +903,7 @@
                                             <Button x:Name="SettingsAltKeysOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsAltKeysButton_Click" ToolTip="Right Ctrl / F12 でも 3 連リング HUD を開閉する (そのキーは他のアプリに届かなくなります)" />
                                             <Button x:Name="SettingsAltKeysOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsAltKeysButton_Click" ToolTip="Copilot キーだけで 3 連リング HUD を開閉する (既定)" />
                                         </UniformGrid>
-                                        <TextBlock Text="Copilot キーが無い PC で、Right Ctrl / F12 でも 3 連リング HUD を開閉します (ON の間、そのキーは他のアプリに届きません)。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock x:Name="SettingsAltKeysNoteText" Text="Copilot キーが無い PC で、Right Ctrl / F12 でも 3 連リング HUD を開閉します (ON の間、そのキーは他のアプリに届きません)。" Style="{StaticResource SettingsCardNote}" />
                                     </StackPanel>
                                 </Border>
 
@@ -967,7 +971,7 @@
                         </ScrollViewer>
 
                         <DockPanel Grid.Row="2" LastChildFill="True" Margin="0,8,0,0">
-                            <Button DockPanel.Dock="Right" Content="保存" Style="{StaticResource PrimaryButton}" FontSize="14" Height="34" Padding="26,0" Click="SettingsSaveButton_Click" ToolTip="カメラ / ジェスチャー感度 / 保存先 / 通信経路 / 代替 HUD キーを settings.json へ保存して反映する (カメラと感度はビジョンエンジンを再起動。通信経路と転送速度はその場で反映)" />
+                            <Button x:Name="SettingsSaveButton" DockPanel.Dock="Right" Content="保存" Style="{StaticResource PrimaryButton}" FontSize="14" Height="34" Padding="26,0" Click="SettingsSaveButton_Click" ToolTip="カメラ / ジェスチャー感度 / 保存先 / 通信経路 / 代替 HUD キーを settings.json へ保存して反映する (カメラと感度はビジョンエンジンを再起動。通信経路と転送速度はその場で反映)" />
                             <TextBlock x:Name="SettingsStatusText" Style="{StaticResource TextDim}" VerticalAlignment="Center" TextWrapping="Wrap" />
                         </DockPanel>
                     </Grid>
@@ -1019,9 +1023,9 @@
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <TextBlock Text="● 3. 4つの表示モードと画面上端センサー" Style="{StaticResource SettingsCardTitle}" />
-                                        <TextBlock Text="- 右上の「カプセル」「オーブ」「3連リング」を押すと、作業の邪魔にならないコンパクト表示になります。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock x:Name="HelpCompactModeText" Text="- 右上の「カプセル」「オーブ」「3連リング」を押すと、作業の邪魔にならないコンパクト表示になります。" Style="{StaticResource SettingsCardNote}" />
                                         <TextBlock Text="- ピン留めが OFF の時は数秒後に画面上端へ完全に隠れます。マウスを画面の一番上端に当てると即座に出現します。" Style="{StaticResource SettingsCardNote}" />
-                                        <TextBlock Text="- ハンドレーダーをクリックしてカメラを起動すると、手を握って前へ押し出すジェスチャーでも送信できます。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock x:Name="HelpGestureHintText" Text="- ハンドレーダーをクリックしてカメラを起動すると、手を握って前へ押し出すジェスチャーでも送信できます。" Style="{StaticResource SettingsCardNote}" />
                                     </StackPanel>
                                 </Border>
 
@@ -1123,7 +1127,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="HudCamColDef" Width="*" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" HorizontalAlignment="Center" ToolTip="通信: 周辺 PC の探索と接続の状態">
                         <TextBlock Text="【 通 信 】" Style="{StaticResource TextUi}" FontSize="10" Foreground="{DynamicResource BrushTextDim}" HorizontalAlignment="Center" />
@@ -1133,7 +1137,7 @@
                         <TextBlock Text="【 ファイル 】" Style="{StaticResource TextUi}" FontSize="10" Foreground="{DynamicResource BrushTextDim}" HorizontalAlignment="Center" />
                         <TextBlock x:Name="HudThrowText" Style="{StaticResource TextUi}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
                     </StackPanel>
-                    <StackPanel Grid.Column="2" HorizontalAlignment="Center" ToolTip="手認識: Web カメラによるジェスチャー認識の状態">
+                    <StackPanel x:Name="HudCamColumn" Grid.Column="2" HorizontalAlignment="Center" ToolTip="手認識: Web カメラによるジェスチャー認識の状態">
                         <TextBlock Text="【 手認識 】" Style="{StaticResource TextUi}" FontSize="10" Foreground="{DynamicResource BrushTextDim}" HorizontalAlignment="Center" />
                         <TextBlock x:Name="HudCamText" Style="{StaticResource TextUi}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
                     </StackPanel>
@@ -1349,7 +1353,7 @@
                              Full への展開ボタンは置かない (押し間違いで 1240 x 780 に広がるため。Full へはカプセルのダブルクリックで切り替える) -->
                         <StackPanel x:Name="CapsuleButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,9,0">
                             <Border x:Name="CapsuleSeparator" Width="1" Height="22" Margin="2,0,4,0" Background="{StaticResource BrushCapsuleDivider}" VerticalAlignment="Center" />
-                            <Button Style="{StaticResource CapsuleIconButton}" Click="ToHudButton_Click" ToolTip="リング表示 (通信 / ファイル / 手認識の 3 連リング)">
+                            <Button x:Name="CapsuleToHudButton" Style="{StaticResource CapsuleIconButton}" Click="ToHudButton_Click" ToolTip="リング表示 (通信 / ファイル / 手認識の 3 連リング)">
                                 <Image Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality">
                                     <Image.Source>
                                         <BitmapImage UriSource="pack://application:,,,/assets/capsule/ring.png" DecodePixelWidth="40" CacheOption="OnLoad" />

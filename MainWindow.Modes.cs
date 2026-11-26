@@ -537,7 +537,11 @@ public partial class MainWindow
         // 縁はドラッグ中に 2 px になるため、幅が揺れないよう常に 2 px 分を見込む。
         double required = CapsuleStatusRow.Margin.Left + CapsuleStatusRow.Margin.Right + 4.0;
         required += MeasureDesiredWidth(CapsuleLinkChip, unbounded);
-        required += MeasureDesiredWidth(CapsuleHandChip, unbounded);
+        if (CapsuleHandChip.Visibility == Visibility.Visible)
+        {
+            required += MeasureDesiredWidth(CapsuleHandChip, unbounded);
+        }
+
         required += MeasureDesiredWidth(CapsuleDeckChip, unbounded);
         required += MeasureDesiredWidth(CapsulePowerChip, unbounded);
         required += MeasureDesiredWidth(CapsuleButtons, unbounded);
@@ -1360,7 +1364,9 @@ public partial class MainWindow
         }
         else if (connected && loaded)
         {
-            hint = "ヒント: 手を前へ押し出すと相手PCへ送信されます";
+            hint = AppEdition.IsGestureEdition
+                ? "ヒント: 手を前へ押し出すと相手PCへ送信されます"
+                : "ヒント: 装填済みです。ダブルクリックで展開して「今すぐ送信」できます";
         }
         else if (connected)
         {
@@ -1589,7 +1595,9 @@ public partial class MainWindow
             CapsuleDeckText.Foreground = deckCount > 0 ? (Brush)FindResource("BrushText") : (Brush)FindResource("BrushTextDim");
             CapsuleDeckIcon.Opacity = deckCount > 0 ? 1.0 : 0.6;
             CapsuleDeckChip.ToolTip = deckCount > 0
-                ? "ファイル: " + deckCount.ToString(CultureInfo.InvariantCulture) + " 件を装填中 (接続中なら手を握って前へ押し出すと送信。クリックで選び直し)"
+                ? AppEdition.IsGestureEdition
+                    ? "ファイル: " + deckCount.ToString(CultureInfo.InvariantCulture) + " 件を装填中 (接続中なら手を握って前へ押し出すと送信。クリックで選び直し)"
+                    : "ファイル: " + deckCount.ToString(CultureInfo.InvariantCulture) + " 件を装填中 (ダブルクリックで展開して「今すぐ送信」できます。クリックで選び直し)"
                 : "ファイル: 未装填 (クリックでファイルを選択。カプセルへのドラッグ&ドロップでも装填できます)";
         }
 
@@ -1660,7 +1668,9 @@ public partial class MainWindow
         string? peer = _p2p.SessionPeerName;
         CapsuleDropDetailText.Text = _p2p.State == P2PConnectionState.Connected
             ? "接続中: 放すとそのまま " + (peer ?? "相手") + " へ送信します"
-            : "未接続: 装填しておき、接続後に手を押し出すと送信します";
+            : AppEdition.IsGestureEdition
+                ? "未接続: 装填しておき、接続後に手を押し出すと送信します"
+                : "未接続: 装填しておき、接続後に送信できます";
         if (_uiMode == UiMode.MiniCapsule)
         {
             _capsuleWidth = CapsuleMaxWidth;

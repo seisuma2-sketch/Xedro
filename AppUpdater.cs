@@ -92,7 +92,10 @@ internal sealed partial class AppUpdater
         try
         {
             // 2026-11-19: 名前解決は ResilientDns (遅い DNS / 否定キャッシュ / UDP の DNS を捨てるネットワークでも通す。仕様書 8.2)。
-            var manager = new UpdateManager(new GithubSource(_repository, accessToken: null, prerelease: settings.IncludePrerelease, new ResilientHttpFileDownloader()));
+            // 2026-11-26: エディション別チャンネル (Standard = "win", Gesture = "win-gesture") を明示指定し、
+            // 別エディションのパッケージで上書きされる事故を防ぐ。
+            UpdateOptions options = CreateUpdateOptions(AppEdition.Current);
+            var manager = new UpdateManager(new GithubSource(_repository, accessToken: null, prerelease: settings.IncludePrerelease, new ResilientHttpFileDownloader()), options);
             _manager = manager.IsInstalled ? manager : null;
         }
         catch (Exception ex) when (ex is ArgumentException or UriFormatException or InvalidOperationException or IOException)
@@ -102,6 +105,12 @@ internal sealed partial class AppUpdater
             InitializationError = ex.Message;
         }
     }
+
+    /// <summary>エディション種別に対応する Velopack の UpdateOptions を生成する (チャンネル分離用)。</summary>
+    internal static UpdateOptions CreateUpdateOptions(EditionKind edition) => new()
+    {
+        ExplicitChannel = AppEdition.GetUpdateChannel(edition),
+    };
 
     /// <summary>UpdateManager を作れなかった理由 (URL の誤りなど)。</summary>
     public string? InitializationError { get; }

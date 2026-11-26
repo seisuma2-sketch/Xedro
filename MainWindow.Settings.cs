@@ -268,7 +268,10 @@ public partial class MainWindow
         SettingsOverlay.Visibility = Visibility.Visible;
         int generation = ++_settingsGeneration;
         _ = LoadSettingsFirewallAsync(generation);
-        await LoadSettingsCamerasAsync(generation);
+        if (AppEdition.IsGestureEdition)
+        {
+            await LoadSettingsCamerasAsync(generation);
+        }
     }
 
     private void SettingsCloseButton_Click(object sender, RoutedEventArgs e)
@@ -824,6 +827,11 @@ public partial class MainWindow
 
     private void UpdateSettingsVisionEnabledButtons()
     {
+        if (!AppEdition.IsGestureEdition)
+        {
+            return;
+        }
+
         SettingsVisionEnabledOff.Content = (!_settingsVisionEnabled ? "● " : "○ ") + "OFF (未使用 / 省電力)";
         SettingsVisionEnabledOn.Content = (_settingsVisionEnabled ? "● " : "○ ") + "ON (カメラ認識を使う)";
         SetSettingsChoice(SettingsVisionEnabledOff, !_settingsVisionEnabled);
@@ -831,18 +839,18 @@ public partial class MainWindow
 
         bool hasPython = PythonLocator.Find(_settings.Vision.PythonExecutable, out _) != null;
         bool hasBundled = VisionRuntimeInstaller.IsBundledRuntimePresent();
-        // 軽量コア版でランタイム未導入の場合は、OFF のままでも別ダウンロード導線を表示する。
+        // Gesture Edition ではランタイム同梱済みのため、通常はダウンロード導線を表示しない (欠損時のみ表示)。
         SettingsVisionRuntimeRow.Visibility = !hasPython ? Visibility.Visible : Visibility.Collapsed;
         SettingsVisionRuntimeStatusText.Text = hasPython
             ? hasBundled
-                ? "[ OK ] ジェスチャーパック導入済み (Python ランタイム利用可能)"
+                ? "[ OK ] Python ランタイム同梱済み (すぐにご利用いただけます)"
                 : "[ OK ] システムの Python ランタイムを検出済み"
-            : "[ INFO ] 軽量コア版: ジェスチャーパックは未導入です (使いたい場合のみ別ダウンロードできます)";
+            : "[ WARN ] Python ランタイムが見つかりません (下のボタンから再取得できます)";
         SettingsVisionEnabledText.Text = _settingsVisionEnabled
             ? hasPython
                 ? "ON: 装填時などに Web カメラと Python エンジンが起動し、スロー送信・仮想デスクトップ切替が使えます。"
-                : "[ WARN ] ジェスチャーパックが未導入のため、このまま保存してもカメラ認識は起動できません。上のボタンからダウンロードしてください。"
-            : "OFF (既定): カメラと Python エンジンを一切起動しません。ファイル共有のみを使う場合は OFF のままで軽量に動作します。";
+                : "[ WARN ] Python ランタイムが見つからないため、このまま保存してもカメラ認識は起動できません。"
+            : "OFF: カメラと Python エンジンを一切起動しません。ファイル共有のみを使う場合は OFF のままでも動作します。";
     }
 
     private async void SettingsVisionRuntimeDownloadButton_Click(object sender, RoutedEventArgs e)
@@ -1122,9 +1130,12 @@ public partial class MainWindow
         bool oldHistoryEnabled = _settings.History.Enabled;
         string oldToggleHotkey = _settings.Ui.ToggleHotkey;
 
-        vision.Enabled = _settingsVisionEnabled;
-        vision.CameraIndex = _settingsCameraIndex;
-        ApplyGesturePreset(gesture, preset);
+        if (AppEdition.IsGestureEdition)
+        {
+            vision.Enabled = _settingsVisionEnabled;
+            vision.CameraIndex = _settingsCameraIndex;
+            ApplyGesturePreset(gesture, preset);
+        }
         _settings.Receive.SaveDirectory = _settingsSaveDirectory;
         receive.PhotoSaveDirectoryMode = AppPaths.NormalizePhotoMode(_settingsPhotoMode);
         receive.PhotoSubFolder = _settingsPhotoSubFolder.Trim();
@@ -1193,9 +1204,11 @@ public partial class MainWindow
         ApplyReceiveDirectorySetting();
         ApplyPhotoDirectorySetting();
         _hookWatcher.AlternateHudKeysEnabled = _settingsAlternateHudKeys;
-        AppendEvent("[ OK ] SETTINGS saved (camera " + _settingsCameraIndex.ToString(CultureInfo.InvariantCulture) +
-                    ", sensitivity " + _settingsSensitivity +
-                    ", route " + FormatRouteMode(DetectRouteMode(network)) +
+        string visionLogPrefix = AppEdition.IsGestureEdition
+            ? "camera " + _settingsCameraIndex.ToString(CultureInfo.InvariantCulture) + ", sensitivity " + _settingsSensitivity + ", "
+            : "";
+        AppendEvent("[ OK ] SETTINGS saved (" + visionLogPrefix +
+                    "route " + FormatRouteMode(DetectRouteMode(network)) +
                     ", lan " + (network.AllowLanPath ? "on" : "off") +
                     ", alternate HUD keys " + (_settingsAlternateHudKeys ? "on" : "off") +
                     ", broadcast " + (_settingsBroadcastMode ? "on" : "off") +
@@ -1224,38 +1237,41 @@ public partial class MainWindow
         }
 
         CloseSettings();
-        if (visionEnabledChanged)
+        if (AppEdition.IsGestureEdition)
         {
-            if (_settingsVisionEnabled)
+            if (visionEnabledChanged)
             {
-                StatusBarText.Text = "[ WAIT ] Settings saved - starting the vision engine";
-                AppendEvent("[ OK ] VISION enabled from settings - starting Python engine");
-                _vision.Start();
+                if (_settingsVisionEnabled)
+                {
+                    StatusBarText.Text = "[ WAIT ] Settings saved - starting the vision engine";
+                    AppendEvent("[ OK ] VISION enabled from settings - starting Python engine");
+                    _vision.Start();
+                }
+                else
+                {
+                    StatusBarText.Text = "[ WAIT ] Settings saved - stopping the vision engine";
+                    AppendEvent("[ OK ] VISION disabled from settings - stopping Python engine");
+                    try
+                    {
+                        await _vision.StopAsync("DISABLED");
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        return;
+                    }
+                }
             }
-            else
+            else if (_settingsVisionEnabled && visionChanged)
             {
-                StatusBarText.Text = "[ WAIT ] Settings saved - stopping the vision engine";
-                AppendEvent("[ OK ] VISION disabled from settings - stopping Python engine");
+                StatusBarText.Text = "[ WAIT ] Settings saved - restarting the vision engine";
                 try
                 {
-                    await _vision.StopAsync("DISABLED");
+                    await _vision.RestartAsync("SETTINGS");
                 }
                 catch (ObjectDisposedException)
                 {
                     return;
                 }
-            }
-        }
-        else if (_settingsVisionEnabled && visionChanged)
-        {
-            StatusBarText.Text = "[ WAIT ] Settings saved - restarting the vision engine";
-            try
-            {
-                await _vision.RestartAsync("SETTINGS");
-            }
-            catch (ObjectDisposedException)
-            {
-                return;
             }
         }
 

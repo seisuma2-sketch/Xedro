@@ -36,7 +36,6 @@ internal readonly record struct PeerPackageResult(bool Accepted, string? Version
 internal sealed partial class AppUpdater
 {
     private const string PeerStagingFolderName = "p2p_update";
-    private const string PeerFeedFileName = "releases.win.json";
     private const string FullPackageSuffix = "-full.nupkg";
 
     private static string PeerStagingDirectory => Path.Combine(AppPaths.DataDirectory, PeerStagingFolderName);
@@ -265,7 +264,8 @@ internal sealed partial class AppUpdater
 
         foreach (string file in Directory.EnumerateFiles(directory, "*" + FullPackageSuffix))
         {
-            if (TryReadPackageIdentity(file, out string id, out SemanticVersion? version, out _) &&
+            if (AppEdition.IsPeerPackageCompatibleWithEdition(AppEdition.Current, Path.GetFileName(file)) &&
+                TryReadPackageIdentity(file, out string id, out SemanticVersion? version, out _) &&
                 IsAcceptablePeerPackage(id, version, out _))
             {
                 // 起動時の復元でも受け入れの条件を確かめ直す (当たらなければ受け渡し用フォルダごと消す)。
@@ -301,6 +301,11 @@ internal sealed partial class AppUpdater
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
+            if (!AppEdition.IsPeerPackageCompatibleWithEdition(AppEdition.Current, Path.GetFileName(receivedPath)))
+            {
+                return new PeerPackageResult(false, null, "package channel does not match " + AppEdition.DisplayName + " edition (" + AppEdition.UpdateChannel + ")");
+            }
+
             if (!TryReadPackageIdentity(receivedPath, out string id, out SemanticVersion? version, out string readError))
             {
                 return new PeerPackageResult(false, null, readError);
@@ -321,7 +326,8 @@ internal sealed partial class AppUpdater
             string directory = PeerStagingDirectory;
             DeleteStagingDirectory();
             Directory.CreateDirectory(directory);
-            string target = Path.Combine(directory, id + "-" + versionText + FullPackageSuffix);
+            string channelPart = AppEdition.IsGestureEdition ? "-" + AppEdition.GestureChannel : "";
+            string target = Path.Combine(directory, id + "-" + versionText + channelPart + FullPackageSuffix);
             File.Move(receivedPath, target, overwrite: true);
             if (!string.IsNullOrWhiteSpace(peerName))
             {
@@ -366,10 +372,13 @@ internal sealed partial class AppUpdater
                 break;
             }
 
-            if (package == null || !TryReadPackageIdentity(package, out string id, out SemanticVersion? version, out string readError))
+            if (package == null ||
+                !AppEdition.IsPeerPackageCompatibleWithEdition(AppEdition.Current, Path.GetFileName(package)) ||
+                !TryReadPackageIdentity(package, out string id, out SemanticVersion? version, out string readError))
             {
                 PeerPendingVersion = null;
-                return (false, "received package is missing");
+                DeleteStagingDirectory();
+                return (false, "received package is missing or does not match edition");
             }
 
             if (!IsAcceptablePeerPackage(id, version, out string reason))
@@ -388,9 +397,9 @@ internal sealed partial class AppUpdater
                 return (false, "received package failed verification before applying (" + trust + ")");
             }
 
-            // 受け渡し用フォルダの中身から更新一覧 (releases.win.json) を作る。ハッシュは Velopack が取り込み時に照合する。
+            // 受け渡し用フォルダの中身から更新一覧 (releases.<channel>.json) を作る。ハッシュは Velopack が取り込み時に照合する。
             await Task.Run(() => WritePeerFeed(package, id, version!), token).ConfigureAwait(false);
-            var manager = new UpdateManager(new SimpleFileSource(new DirectoryInfo(directory)));
+            var manager = new UpdateManager(new SimpleFileSource(new DirectoryInfo(directory)), CreateUpdateOptions(AppEdition.Current));
             UpdateInfo? info = await Task.Run(() => manager.CheckForUpdatesAsync(), token).ConfigureAwait(false);
             if (info == null)
             {
@@ -528,7 +537,7 @@ internal sealed partial class AppUpdater
             sha1 = Convert.ToHexString(SHA1.HashData(stream));
         }
 
-        string feedPath = Path.Combine(Path.GetDirectoryName(package)!, PeerFeedFileName);
+        string feedPath = Path.Combine(Path.GetDirectoryName(package)!, AppEdition.PeerFeedFileName);
         using var output = new FileStream(feedPath, FileMode.Create, FileAccess.Write, FileShare.None);
         using var writer = new Utf8JsonWriter(output);
         writer.WriteStartObject();

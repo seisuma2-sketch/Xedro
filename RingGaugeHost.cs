@@ -61,6 +61,8 @@ public sealed class RingGaugeHost : FrameworkElement
     private readonly double[] _iconOpacity = { 0.4, 0.4, 0.4 };
     private readonly FormattedText?[] _centerTexts = new FormattedText?[RingCount];
     private bool _charging;
+    // Standard Edition では通信 / ファイルの 2 連リング、Gesture Edition では手認識を含む 3 連リングを描画する。
+    private readonly int _visibleRingCount = AppEdition.IsGestureEdition ? RingCount : 2;
     // リングの色一式 (標準のライム、または ui.sync_ui_with_orb_color の時はテーマ色。参照を差し替えるだけ)。
     private RingAccentPens _pens = RingAccentPens.Default;
     private double _pixelsPerDip = 1.0;
@@ -230,9 +232,9 @@ public sealed class RingGaugeHost : FrameworkElement
         return formatted;
     }
 
-    private static double ComputeRadius(double width, double height)
+    private double ComputeRadius(double width, double height)
     {
-        double cellWidth = width / RingCount;
+        double cellWidth = width / _visibleRingCount;
         return Math.Max(4.0, (Math.Min(cellWidth, height) / 2.0) - RingThickness - 4.0);
     }
 
@@ -246,10 +248,10 @@ public sealed class RingGaugeHost : FrameworkElement
             return;
         }
 
-        double cellWidth = width / RingCount;
+        double cellWidth = width / _visibleRingCount;
         double radius = ComputeRadius(width, height);
         RingAccentPens pens = _pens;
-        for (int i = 0; i < RingCount; i++)
+        for (int i = 0; i < _visibleRingCount; i++)
         {
             var center = new Point((cellWidth * i) + (cellWidth / 2.0), height / 2.0);
             dc.DrawEllipse(null, _baseLit[i] ? pens.TrackLit : s_penTrack, center, radius, radius);

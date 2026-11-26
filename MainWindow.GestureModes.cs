@@ -33,6 +33,12 @@ public partial class MainWindow
 
     private void InitializeGestureMode()
     {
+        if (!AppEdition.IsGestureEdition)
+        {
+            _gestureMode = SpatialGestureMode.Transfer;
+            return;
+        }
+
         _gestureMode = ParseGestureMode(_settings.Vision.GestureMode);
         if (_settings.Vision.Enabled && _gestureMode != SpatialGestureMode.Transfer)
         {
@@ -58,6 +64,11 @@ public partial class MainWindow
 
     private void SetSpatialGestureMode(SpatialGestureMode mode, bool save = true)
     {
+        if (!AppEdition.IsGestureEdition)
+        {
+            return;
+        }
+
         if (mode != SpatialGestureMode.Transfer && !_settings.Vision.Enabled)
         {
             StatusBarText.Text = "[ WARN ] 先に設定画面で「空間ジェスチャー機能 (Web カメラ)」を ON にしてください";
