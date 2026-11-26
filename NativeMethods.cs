@@ -208,42 +208,6 @@ internal static unsafe class NativeMethods
         uint outputBufferLength);
 
     // ==================================================================
-    // 電源プランの値の読み書き (powrprof。転送中のワイヤレス アダプターの省電力モードの一時解除: WirelessPowerBoost)
-    // ==================================================================
-
-    /// <summary>電源プランのサブグループ「ワイヤレス アダプターの設定」。</summary>
-    public static readonly Guid GUID_WIRELESS_ADAPTER_SUBGROUP = new("19CBB8FA-5279-450E-9FAC-8A3D5FEDD0C1");
-
-    /// <summary>「ワイヤレス アダプターの設定」-「省電力モード」 (0 = 最大パフォーマンス / 1 = 省電力 (低) / 2 = 省電力 (中) / 3 = 省電力 (高))。</summary>
-    public static readonly Guid GUID_WIRELESS_POWER_SAVING_MODE = new("12BBEBE6-58D6-4636-95BB-3217EF867C1A");
-
-    /// <summary>ワイヤレス アダプターの省電力モードの「最大パフォーマンス」の値。</summary>
-    public const uint WIRELESS_POWER_MAX_PERFORMANCE = 0;
-
-    /// <summary>今の電源プランの GUID を返す。成功は ERROR_SUCCESS (0)。activeScheme は LocalFree で解放する。</summary>
-    [DllImport("powrprof.dll")]
-    public static extern uint PowerGetActiveScheme(IntPtr userRootPowerKey, out IntPtr activeScheme);
-
-    [DllImport("powrprof.dll")]
-    public static extern uint PowerReadACValueIndex(IntPtr rootPowerKey, in Guid schemeGuid, in Guid subGroupOfPowerSettingsGuid, in Guid powerSettingGuid, out uint acValueIndex);
-
-    [DllImport("powrprof.dll")]
-    public static extern uint PowerReadDCValueIndex(IntPtr rootPowerKey, in Guid schemeGuid, in Guid subGroupOfPowerSettingsGuid, in Guid powerSettingGuid, out uint dcValueIndex);
-
-    [DllImport("powrprof.dll")]
-    public static extern uint PowerWriteACValueIndex(IntPtr rootPowerKey, in Guid schemeGuid, in Guid subGroupOfPowerSettingsGuid, in Guid powerSettingGuid, uint acValueIndex);
-
-    [DllImport("powrprof.dll")]
-    public static extern uint PowerWriteDCValueIndex(IntPtr rootPowerKey, in Guid schemeGuid, in Guid subGroupOfPowerSettingsGuid, in Guid powerSettingGuid, uint dcValueIndex);
-
-    /// <summary>電源プランを有効にする (書き換えた値をドライバへ反映させるため、同じプランを有効にし直す)。</summary>
-    [DllImport("powrprof.dll")]
-    public static extern uint PowerSetActiveScheme(IntPtr userRootPowerKey, in Guid schemeGuid);
-
-    [DllImport("kernel32.dll")]
-    public static extern IntPtr LocalFree(IntPtr hMem);
-
-    // ==================================================================
     // 転送中のスリープ抑制 (PowerCreateRequest) と Windows 電源モードオーバーレイ
     // ==================================================================
 

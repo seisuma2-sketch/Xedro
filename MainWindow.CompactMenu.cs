@@ -26,7 +26,9 @@ public partial class MainWindow
     private const uint MenuPin = 401;
     private const uint MenuMagnet = 402;
     private const uint MenuVitals = 403;
-    private const uint MenuAutoScreenshot = 405;
+    private const uint MenuOrbSizeSmall = 440;
+    private const uint MenuOrbSizeMedium = 441;
+    private const uint MenuOrbSizeLarge = 442;
     private const uint MenuPhotoFolder = 406;
     private const uint MenuReceiveFolder = 409;
     private const uint MenuCpuAura = 411;
@@ -191,12 +193,13 @@ public partial class MainWindow
             AppendItem(settingsMenu, MenuTopmost, "常に最前面に表示 (上にする)", IsTopmostZOrder);
             AppendItem(settingsMenu, MenuVitals, "PC バイタル連動 (星の呼吸)", IsOrbVitalsEnabled);
             AppendItem(settingsMenu, MenuCpuAura, "PC 負荷オーラ (CPUアンビエント)", IsCpuAuraEnabled);
-            if (FeatureFlags.EnableAutoLoadScreenshot)
-            {
-                AppendItem(settingsMenu, MenuAutoScreenshot, "スクショを自動で装填する", _settings.Ui.AutoLoadScreenshot);
-            }
             AppendItem(settingsMenu, MenuPin, "ピン留め (常時展開)", _pinned);
             AppendItem(settingsMenu, MenuMagnet, "画面端マグネット吸着 (オーブ)", _settings.Ui.OrbEdgeMagnet);
+            NativeMethods.AppendMenu(settingsMenu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
+            string orbSize = OrbSizePresets.Normalize(_settings.Ui.OrbSizePreset);
+            AppendChoice(settingsMenu, MenuOrbSizeSmall, "オーブのサイズ: 小 (44px)", orbSize == OrbSizePresets.Small);
+            AppendChoice(settingsMenu, MenuOrbSizeMedium, "オーブのサイズ: 中 (56px・既定)", orbSize == OrbSizePresets.Medium);
+            AppendChoice(settingsMenu, MenuOrbSizeLarge, "オーブのサイズ: 大 (72px)", orbSize == OrbSizePresets.Large);
             NativeMethods.AppendMenu(settingsMenu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
             bool orbIdle = UiIdleForms.IsOrb(_settings.Ui.IdleForm);
             AppendChoice(idleMenu, MenuIdleEdge, "画面の端に完全に隠す", !orbIdle);
@@ -373,8 +376,14 @@ public partial class MainWindow
             case MenuVitals:
                 ToggleOrbVitals();
                 return;
-            case MenuAutoScreenshot:
-                ToggleAutoLoadScreenshot();
+            case MenuOrbSizeSmall:
+                ApplyOrbSizePreset(OrbSizePresets.Small, save: true);
+                return;
+            case MenuOrbSizeMedium:
+                ApplyOrbSizePreset(OrbSizePresets.Medium, save: true);
+                return;
+            case MenuOrbSizeLarge:
+                ApplyOrbSizePreset(OrbSizePresets.Large, save: true);
                 return;
             case MenuPhotoFolder:
                 _ = OpenPhotoFolderAsync();

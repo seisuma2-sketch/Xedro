@@ -486,110 +486,6 @@ public sealed partial class P2PNetworkEngine
     /// </summary>
     private static readonly TimeSpan WfdRetryDebounce = TimeSpan.FromSeconds(15);
 
-    /// <summary>Wi-Fi Direct の確立後、転送が始まらないまま Wi-Fi の省電力の解除 (WfdPowerHold) を保つ上限。過ぎたら元の設定へ戻す。</summary>
-    private static readonly TimeSpan WfdPowerHoldIdleLimit = TimeSpan.FromSeconds(30);
-
-    /// <summary>転送ブースト (または超高速ターボ) が有効で、転送や確立の間に Wi-Fi の省電力モードを解除してよいか。</summary>
-    private bool WantsWirelessPowerBoost => _networkSettings.WifiPowerBoostEnabled && (IsTurboMode || _networkSettings.TransferBoostEnabled);
-
-    /// <summary>
-    /// Wi-Fi Direct の確立 (探索 / アドバタイズ / 接続) を始める直前に呼ぶ。無線ドライバーが接続の確立時にだけ電源プランの値を読む場合に備え、
-    /// 確立の前から Wi-Fi の省電力モードを最大パフォーマンスにしておく (WirelessPowerBoost は参照カウントのため、転送ごとのスコープと重ねてよい)。
-    /// セッションにつき 1 つだけ持つ (既に持っていれば何もしない)。解放は ReleaseWfdPowerHold。
-    /// </summary>
-    private void BeginWfdPowerHold(Session session, string reason)
-    {
-        if (!WantsWirelessPowerBoost || _disposed)
-        {
-            return;
-        }
-
-        lock (_sessionGate)
-        {
-            if (!ReferenceEquals(_session, session) || session.WfdPowerHold != null)
-            {
-                return;
-            }
-
-            // 確立の途中で前の無転送の時間切れが動かないよう、残っていれば止める。
-            DisposeWfdPowerHoldTimerLocked(session);
-        }
-
-        ReportDiagnostic("[ INFO ] XFER Wi-Fi power hold: before the Wi-Fi Direct setup (" + reason + ")");
-        WirelessPowerBoost.Scope scope = WirelessPowerBoost.Begin(ReportDiagnostic);
-        bool keep = false;
-        lock (_sessionGate)
-        {
-            if (ReferenceEquals(_session, session) && session.WfdPowerHold == null)
-            {
-                session.WfdPowerHold = scope;
-                keep = true;
-            }
-        }
-
-        if (!keep)
-        {
-            // 待っている間にセッションが閉じた / 別の経路で既に保持した: 取り直した分はすぐ戻す。
-            scope.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// Wi-Fi 省電力の解除 (WfdPowerHold) を解放して元の設定へ戻す。保持していなければ何もしない。
-    /// 呼ぶ場所: 確立の失敗 / 中止、受付期間の満了、Bluetooth への切り戻し、セッションの終了、最初の転送の終わり、無転送の時間切れ。
-    /// </summary>
-    private void ReleaseWfdPowerHold(Session session, string reason)
-    {
-        WirelessPowerBoost.Scope? scope;
-        lock (_sessionGate)
-        {
-            scope = session.WfdPowerHold;
-            session.WfdPowerHold = null;
-            DisposeWfdPowerHoldTimerLocked(session);
-        }
-
-        if (scope == null)
-        {
-            return;
-        }
-
-        ReportDiagnostic("[ INFO ] XFER Wi-Fi power hold released (" + reason + ")");
-        scope.Dispose();
-    }
-
-    /// <summary>
-    /// Wi-Fi Direct の確立に成功した後に呼ぶ。転送中なら何もしない (最初の転送の終わり = EndTcpTransfer で解放する)。
-    /// 転送が無ければ WfdPowerHoldIdleLimit 後に 1 回だけ解放するワンショット タイマーを掛ける (周期タイマーではない)。
-    /// </summary>
-    private void ArmWfdPowerHoldExpiry(Session session)
-    {
-        lock (_sessionGate)
-        {
-            if (!ReferenceEquals(_session, session) || session.WfdPowerHold == null || session.IsDataTransferActive)
-            {
-                return;
-            }
-
-            session.WfdPowerHoldTimer ??= new Timer(
-                static state =>
-                {
-                    var (owner, target) = ((P2PNetworkEngine, Session))state!;
-                    owner.ReleaseWfdPowerHold(target, "no transfer within " + FormatDuration(WfdPowerHoldIdleLimit) + " after the Wi-Fi Direct setup");
-                },
-                (this, session),
-                Timeout.Infinite,
-                Timeout.Infinite);
-            session.WfdPowerHoldTimer.Change(WfdPowerHoldIdleLimit, Timeout.InfiniteTimeSpan);
-        }
-    }
-
-    /// <summary>無転送の時間切れのタイマーを止めて破棄する。_sessionGate を保持した状態で呼ぶ。</summary>
-    private static void DisposeWfdPowerHoldTimerLocked(Session session)
-    {
-        session.WfdPowerHoldTimer?.Dispose();
-        session.WfdPowerHoldTimer = null;
-    }
-
     /// <summary>
     /// 要求側: このセッションで直前の昇格に失敗し終えてから WfdRetryDebounce が過ぎていなければ、残りの時間だけ待つ
     /// (1 回の Task.Delay。ポーリングしない)。相手から昇格要求が届いて承認側に回る時は token で取り消される。
@@ -995,10 +891,6 @@ public sealed partial class P2PNetworkEngine
             // 送信前の昇格 / 装填時 / 接続直後の再試行 / 経路設定の変更のどこから呼ばれても同じ間隔を守る。
             await WaitForWfdRetryDebounceAsync(session, token).ConfigureAwait(false);
 
-            // 案 B (2026-11-12 ユーザー指示): 探索 / アドバタイズ / 接続を始める前に Wi-Fi の省電力モードを最大パフォーマンスにする
-            // (無線ドライバーが接続の確立時にだけ値を読む場合に備える)。確立に失敗 / 中止したら finally で戻す。
-            BeginWfdPowerHold(session, "requesting side");
-
             // 直前の切断 / 切り戻しで解放したリンクの片付けが終わるまで待つ (待たずに探索すると相手が見つからない)。
             await WaitForWiFiDirectReleaseSettleAsync(token).ConfigureAwait(false);
 
@@ -1173,8 +1065,6 @@ public sealed partial class P2PNetworkEngine
             {
                 channel?.Dispose();
                 DisposeWiFiDirectDevice(device);
-                // 確立に失敗 / 中止した: 確立のために外した Wi-Fi の省電力を元へ戻す。承認側に回った場合は、承認側の処理が改めて保持する。
-                ReleaseWfdPowerHold(session, report.YieldedToPeer ? "yielded to the peer's request" : "Wi-Fi Direct setup did not complete");
                 if (attempted && !report.YieldedToPeer && !session.Cts.IsCancellationRequested)
                 {
                     // 次の昇格は WfdRetryDebounce が過ぎるまで要求しない。
@@ -1183,9 +1073,7 @@ public sealed partial class P2PNetworkEngine
             }
             else
             {
-                // 確立した: 最初の転送の終わり (EndTcpTransfer) まで保つ。転送が始まらなければ時間切れで戻す。
                 Interlocked.Exchange(ref session.LastWfdFailureTimestamp, 0);
-                ArmWfdPowerHoldExpiry(session);
             }
 
             lock (_sessionGate)
@@ -1752,10 +1640,6 @@ public sealed partial class P2PNetworkEngine
             // (2026-10-27 の実機ログ)。ここで判定して案内する。判定が外れている可能性もあるため、要求は断らずに続ける。
             CheckLocalFirewall(sender);
 
-            // 案 B (2026-11-12 ユーザー指示): Publisher / Listener を起動する前に Wi-Fi の省電力モードを最大パフォーマンスにする。
-            // 受け付けられなかった時 (下の finally) と受付期間の満了 (ExpireWiFiDirectUpgradeWindowAsync) で元へ戻す。
-            BeginWfdPowerHold(session, "accepting side");
-
             // WFD_LISTEN_REQ = Listen (GO Negotiation)、WFD_REQ = 自律 GroupOwner + Legacy AP。別の手順で動作中なら止め、片付けを待ってから起動し直す。
             ReportDiagnostic($"[ INFO ] WIFI-DIRECT {sender} requested {(listenMode ? "GO negotiation (listen mode)" : "autonomous group owner")}");
             WfdListenResult start = await StartWiFiDirectListeningAsync(listenMode, requestToken).ConfigureAwait(false);
@@ -1794,17 +1678,6 @@ public sealed partial class P2PNetworkEngine
             if (!accepted)
             {
                 AbandonWiFiDirectUpgradeRequest(session, generation);
-                // 要求は 1 件ずつ処理する (_wfdRequestGate) ため、ここで断った時に受付中の別の要求は無い。既に Wi-Fi Direct で接続中なら保つ。
-                bool onWiFiDirect;
-                lock (_sessionGate)
-                {
-                    onWiFiDirect = session.Link == P2PLinkKind.WiFiDirect;
-                }
-
-                if (!onWiFiDirect)
-                {
-                    ReleaseWfdPowerHold(session, "Wi-Fi Direct request not accepted");
-                }
             }
         }
 
@@ -2590,7 +2463,6 @@ public sealed partial class P2PNetworkEngine
 
         DisposeWiFiDirectDevice(device);
         StopWiFiDirectListening();
-        ReleaseWfdPowerHold(session, "upgrade window expired");
         session.SignalPathChange();
         ReportDiagnostic($"[ INFO ] WIFI-DIRECT upgrade window expired ({session.PeerName} did not join), staying on BLUETOOTH RFCOMM");
         if (IsBluetoothConnected(session))
@@ -3078,7 +2950,6 @@ public sealed partial class P2PNetworkEngine
         dataListener?.Stop();
         DisposeWiFiDirectDevice(device);
         StopWiFiDirectListening();
-        ReleaseWfdPowerHold(session, "fell back to BLUETOOTH RFCOMM");
         session.SignalPathChange();
         if (idleTeardown)
         {
@@ -3107,35 +2978,19 @@ public sealed partial class P2PNetworkEngine
         session.BeginDataTransfer();
         lock (_sessionGate)
         {
-            // 転送中はアイドルの計時を止める (終わった時に数え直す)。Wi-Fi の省電力の解除の無転送の時間切れも止める。
+            // 転送中はアイドルの計時を止める (終わった時に数え直す)。
             session.WfdIdleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-            session.WfdPowerHoldTimer?.Change(Timeout.Infinite, Timeout.Infinite);
         }
     }
 
     /// <summary>
     /// TCP 経路の転送 / 照合が終わった。Wi-Fi Direct 経路で残りが 0 件になったら、アイドルの計時を始める。
-    /// Wi-Fi の省電力の解除 (WfdPowerHold) を保っていれば、無転送の時間切れを掛け直す (小さな転送 = HotSync の settings.json 等の後も、
-    /// 次の大きな転送まで WfdPowerHoldIdleLimit だけ保つ。大きな転送の終わりでは ReleaseWfdPowerHoldAfterTransfer が解放する)。
     /// </summary>
     private void EndTcpTransfer(Session session)
     {
         if (session.EndDataTransfer() == 0)
         {
             ArmWfdIdleTeardown(session);
-            ArmWfdPowerHoldExpiry(session);
-        }
-    }
-
-    /// <summary>
-    /// TransferRadioFocusMinBytes (1 MiB) 以上の送受信の終わりに呼ぶ: 確立の前から保っている Wi-Fi の省電力の解除を解放する
-    /// (「転送完了後に元の設定へ戻す」。転送ごとのスコープは別に数えているため、同時に別の転送が続いていればその転送の終わりまで最大のまま)。
-    /// </summary>
-    private void ReleaseWfdPowerHoldAfterTransfer(Session session, long size)
-    {
-        if (size >= TransferRadioFocusMinBytes)
-        {
-            ReleaseWfdPowerHold(session, "first transfer finished");
         }
     }
 

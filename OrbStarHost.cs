@@ -234,6 +234,8 @@ public sealed class OrbStarHost : FrameworkElement
         CapsuleThemePalette palette = _palette;
         var center = new Point(width / 2.0, height / 2.0);
         double bodyRadius = Math.Min(width, height) / 2.0;
+        double scale = Math.Min(width, height) / BodyDiameter;
+        double scaledCoreRadius = coreRadius * scale;
         // 1. 外周の内側のコロナ (待機中はほどほど、1 等星は強い。PC 負荷オーラで暖色を混ぜる)。
         Brush corona = _aura switch
         {
@@ -265,11 +267,11 @@ public sealed class OrbStarHost : FrameworkElement
             dc.Pop();
         }
         // 4. 恒星ハロー (待機中から常に。1 等星は外側に第 2 の淡い光輪を重ねて 2 重にする)。
-        double halo = coreRadius * HaloScale;
+        double halo = scaledCoreRadius * HaloScale;
         dc.DrawEllipse(null, palette.StarHaloPen, center, halo, halo);
         if (first)
         {
-            double outer = coreRadius * OuterHaloScale;
+            double outer = scaledCoreRadius * OuterHaloScale;
             dc.DrawEllipse(null, palette.StarHaloOuterPen, center, outer, outer);
         }
 
@@ -285,11 +287,11 @@ public sealed class OrbStarHost : FrameworkElement
         dc.DrawGeometry(palette.SpikeCoreVertical, null, star.CoreVertical);
         // 7.5 レンズフレアのゴースト (右下の対角線上に淡い光の玉を 2 つ)。
         double diagonal = bodyRadius / Math.Sqrt(2.0);
-        dc.DrawEllipse(palette.FlareGhost, null, new Point(center.X + (diagonal * GhostNear), center.Y + (diagonal * GhostNear)), GhostNearRadius, GhostNearRadius);
-        dc.DrawEllipse(palette.FlareGhost, null, new Point(center.X + (diagonal * GhostFar), center.Y + (diagonal * GhostFar)), GhostFarRadius, GhostFarRadius);
+        dc.DrawEllipse(palette.FlareGhost, null, new Point(center.X + (diagonal * GhostNear), center.Y + (diagonal * GhostNear)), GhostNearRadius * scale, GhostNearRadius * scale);
+        dc.DrawEllipse(palette.FlareGhost, null, new Point(center.X + (diagonal * GhostFar), center.Y + (diagonal * GhostFar)), GhostFarRadius * scale, GhostFarRadius * scale);
         dc.Pop();
         // 8. 中心の恒星コア (送受信中は呼吸するように大きさが変わる)。
-        dc.DrawEllipse(palette.Core, null, center, coreRadius, coreRadius);
+        dc.DrawEllipse(palette.Core, null, center, scaledCoreRadius, scaledCoreRadius);
     }
 
     private static TranslateTransform[] CreateDustDrift()
@@ -344,15 +346,17 @@ public sealed class OrbStarHost : FrameworkElement
         public static StarGeometry Create(double width, double height, double reach)
         {
             var center = new Point(width / 2.0, height / 2.0);
-            double length = Math.Min(center.X, center.Y) * reach;
+            double diameter = Math.Min(width, height);
+            double scale = diameter / BodyDiameter;
+            double length = (diameter / 2.0) * reach;
             double inv = 1.0 / Math.Sqrt(2.0);
             return new StarGeometry(
-                TaperedSpike(center, 1.0, 0.0, length, GlowHalfWidth),
-                TaperedSpike(center, 0.0, 1.0, length, GlowHalfWidth),
-                TaperedSpike(center, 1.0, 0.0, length * CoreLineReach, CoreLineHalfWidth),
-                TaperedSpike(center, 0.0, 1.0, length * CoreLineReach, CoreLineHalfWidth),
-                TaperedSpike(center, inv, inv, length * DiagonalReach, DiagonalHalfWidth),
-                TaperedSpike(center, inv, -inv, length * DiagonalReach, DiagonalHalfWidth));
+                TaperedSpike(center, 1.0, 0.0, length, GlowHalfWidth * scale),
+                TaperedSpike(center, 0.0, 1.0, length, GlowHalfWidth * scale),
+                TaperedSpike(center, 1.0, 0.0, length * CoreLineReach, CoreLineHalfWidth * scale),
+                TaperedSpike(center, 0.0, 1.0, length * CoreLineReach, CoreLineHalfWidth * scale),
+                TaperedSpike(center, inv, inv, length * DiagonalReach, DiagonalHalfWidth * scale),
+                TaperedSpike(center, inv, -inv, length * DiagonalReach, DiagonalHalfWidth * scale));
         }
 
         /// <summary>
@@ -427,8 +431,9 @@ public sealed class OrbStarHost : FrameworkElement
         /// <summary>外周のすぐ内側の、30 度ごと 12 本の極細の目盛り (1 つのジオメトリにまとめる)。</summary>
         private static StreamGeometry CreateTicks(Point center, double radius)
         {
-            double outer = radius - TickOuterInset;
-            double inner = radius - TickInnerInset;
+            double scale = (radius * 2.0) / BodyDiameter;
+            double outer = radius - (TickOuterInset * scale);
+            double inner = radius - (TickInnerInset * scale);
             var geometry = new StreamGeometry();
             using (StreamGeometryContext ctx = geometry.Open())
             {

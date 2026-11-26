@@ -27,8 +27,6 @@ internal sealed unsafe class EdgeWarpHook : IDisposable
     private const int EdgeBandPixels = 3;
 
     private static EdgeWarpHook? s_active;
-    [ThreadStatic]
-    private static List<IntPtr>? t_enumMonitors;
 
     private readonly Dispatcher _dispatcher;
     private readonly Action _notifyAction;
@@ -246,7 +244,7 @@ internal sealed unsafe class EdgeWarpHook : IDisposable
 
     private static Zone[] BuildZones(EdgeWarpSide side)
     {
-        List<IntPtr> monitors = EnumerateMonitors();
+        List<IntPtr> monitors = MonitorEdgeHelper.EnumerateMonitors();
         var zones = new List<Zone>(monitors.Count);
         bool isRight = side == EdgeWarpSide.Right;
         for (int pass = 0; pass < 2 && zones.Count == 0; pass++)
@@ -265,7 +263,7 @@ internal sealed unsafe class EdgeWarpHook : IDisposable
                 if (skipShared)
                 {
                     int probeX = isRight ? b.Right : b.Left - 1;
-                    if (HasMonitorAt(probeX, midY))
+                    if (MonitorEdgeHelper.HasMonitorAt(probeX, midY))
                     {
                         continue;
                     }
@@ -286,42 +284,6 @@ internal sealed unsafe class EdgeWarpHook : IDisposable
         }
 
         return zones.ToArray();
-    }
-
-    private static bool HasMonitorAt(int x, int y)
-    {
-        var pt = new NativeMethods.POINT { X = x, Y = y };
-        return NativeMethods.MonitorFromPoint(pt, NativeMethods.MONITOR_DEFAULTTONULL) != IntPtr.Zero;
-    }
-
-    private static List<IntPtr> EnumerateMonitors()
-    {
-        var monitors = new List<IntPtr>(4);
-        t_enumMonitors = monitors;
-        try
-        {
-            NativeMethods.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, &EnumMonitorCallback, IntPtr.Zero);
-        }
-        finally
-        {
-            t_enumMonitors = null;
-        }
-
-        return monitors;
-    }
-
-    [UnmanagedCallersOnly]
-    private static int EnumMonitorCallback(IntPtr monitor, IntPtr hdc, NativeMethods.RECT* rect, IntPtr data)
-    {
-        try
-        {
-            t_enumMonitors?.Add(monitor);
-            return 1;
-        }
-        catch (Exception)
-        {
-            return 0;
-        }
     }
 
     private struct Zone

@@ -138,6 +138,10 @@ public partial class MainWindow
         SetToggleChoice(SettingsVitalsOn, SettingsVitalsOff, _settings.Ui.OrbVitals);
         SetToggleChoice(SettingsAuraOn, SettingsAuraOff, _settings.Ui.CpuAmbientAura);
         SetToggleChoice(SettingsMagnetOn, SettingsMagnetOff, _settings.Ui.OrbEdgeMagnet);
+        string orbSize = OrbSizePresets.Normalize(_settings.Ui.OrbSizePreset);
+        SetThemeChoice(SettingsOrbSizeSmall, "小 (44px)", orbSize == OrbSizePresets.Small);
+        SetThemeChoice(SettingsOrbSizeMedium, "中 (56px・既定)", orbSize == OrbSizePresets.Medium);
+        SetThemeChoice(SettingsOrbSizeLarge, "大 (72px)", orbSize == OrbSizePresets.Large);
         bool orbIdle = UiIdleForms.IsOrb(_settings.Ui.IdleForm);
         SettingsIdleOrb.Content = (orbIdle ? "● " : "○ ") + "フローティングオーブを残す";
         SetSettingsChoice(SettingsIdleOrb, orbIdle);
@@ -294,6 +298,9 @@ public partial class MainWindow
             case "idle":
                 SetIdleForm(value == UiIdleForms.Orb ? UiIdleForms.Orb : UiIdleForms.Edge);
                 break;
+            case "orbsize":
+                ApplyOrbSizePreset(value, save: true);
+                break;
             case "uitheme":
                 string next = UiThemes.Normalize(value);
                 string previous = UiThemes.Normalize(ui.UiTheme);
@@ -380,9 +387,9 @@ public partial class MainWindow
 
         if (!_p2p.IsLanPathAllowed && _p2p.LanNic != null)
         {
-            action += " 両方の PC が同じ Wi-Fi ルーターにつながっているなら、settings.json の network.allow_lan_path を true にすると、Wi-Fi Direct より安定しやすい LAN 経路 (TCP " +
+            action += " 両方の PC が同じ Wi-Fi ルーター / 有線 LAN につながっているなら、基本設定の「通信経路と転送速度」→「LAN 経路」を ON にすると、LAN 優先 (届かない時は Wi-Fi Direct へ自動フォールバック) で高速転送できます (TCP " +
                       _p2p.ControlPort.ToString(System.Globalization.CultureInfo.InvariantCulture) + " / " +
-                      _p2p.DataPort.ToString(System.Globalization.CultureInfo.InvariantCulture) + ") を優先して使えます。";
+                      _p2p.DataPort.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")。";
         }
 
         bool canResend = _p2p.State == P2PConnectionState.Connected && _deckPath != null && !_broadcastMode;

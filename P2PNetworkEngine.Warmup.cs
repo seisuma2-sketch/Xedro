@@ -1,4 +1,5 @@
 using System;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -232,17 +233,20 @@ public sealed partial class P2PNetworkEngine
     }
 
     /// <summary>
-    /// 設定画面の [ 保存 ] で通信経路のモード (wifi_direct_enabled / wifi_direct_min_file_bytes / wifi_direct_idle_teardown_seconds) を
-    /// 再起動なしで反映する (UI スレッドから呼ぶ。待たない)。転送速度モード (transfer_speed_mode) は転送を始めるたびに読むため、ここでは扱わない。
-    /// 接続中なら今の経路を新しいモードに合わせる:
-    /// - Wi-Fi Direct で接続中: Bluetooth のみにしたら Bluetooth へ戻す。省電力にしたらアイドル ティアダウンを掛け、常時維持にしたら止める。
-    /// - Bluetooth で接続中: 高速モード (安定 / 超高速ターボ) にしたら裏で Wi-Fi Direct へ昇格する。
+    /// 設定画面の [ 保存 ] で通信経路のモード (wifi_direct_enabled / wifi_direct_min_file_bytes / wifi_direct_idle_teardown_seconds /
+    /// allow_lan_path / transfer_speed_mode) を再起動なしで反映する (UI スレッドから呼ぶ。待たない)。
+    /// - allow_lan_path を切り替えた場合、UDP 50057 探索を裏で開始 / 停止する。LAN 接続中に OFF にした場合は Bluetooth へ切り戻し、
+    ///   高速モードなら Wi-Fi Direct へ再昇格する。ON にした場合は Bluetooth 接続中なら LAN 優先で昇格を試す。
+    /// - 接続中のデータ待ち受けソケット (DataListener) の送受信バッファも最新の転送速度モード (Stable10M / Turbo20M) に更新する。
     /// </summary>
     public void ApplyRouteSettings(NetworkSettings settings)
     {
         bool enabled = settings.WifiDirectEnabled;
         bool wasEnabled = _wifiDirectEnabled;
+        bool allowLan = settings.AllowLanPath;
+        bool wasLan = _allowLanPath;
         _wifiDirectEnabled = enabled;
+        _allowLanPath = allowLan;
         _wfdMinFileBytes = ResolveWfdMinFileBytes(settings);
         _wfdIdleTeardown = ResolveWfdIdleTeardown(settings);
         if (enabled != wasEnabled)
@@ -251,17 +255,63 @@ public sealed partial class P2PNetworkEngine
             Volatile.Write(ref _wfdSupport, enabled ? 1 : -1);
         }
 
+        if (_started && !_disposed && allowLan != wasLan)
+        {
+            // StopUdpDiscovery は待機を伴うため、UI スレッドを止めずに _discoveryPauseGate で排他して切り替える。
+            Observe(Task.Run(() =>
+            {
+                lock (_discoveryPauseGate)
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    if (_allowLanPath)
+                    {
+                        if (!_discoveryPaused && _discoverySocket == null)
+                        {
+                            StartUdpDiscovery();
+                        }
+                    }
+                    else
+                    {
+                        StopUdpDiscovery();
+                        // UDP 探索を止めたため、既存ピアのタイムアウト消去用タイマーを再装填する。
+                        ArmPruneTimer();
+                    }
+                }
+            }));
+        }
+
+        string lanText = allowLan ? " + LAN preferred (WFD fallback)" : " (Wi-Fi Direct primary)";
         string mode = !enabled
-            ? "bluetooth-only"
+            ? "bluetooth-only" + (allowLan ? " + LAN" : "")
             : _wfdIdleTeardown > TimeSpan.Zero
-                ? $"power-save (>= {FormatBytes(_wfdMinFileBytes)}, released after {FormatDuration(_wfdIdleTeardown)} idle)"
-                : (TransferSpeedModes.IsTurbo(settings.TransferSpeedMode) ? "turbo" : "stable") + " (Wi-Fi Direct only)";
+                ? $"power-save (>= {FormatBytes(_wfdMinFileBytes)}, released after {FormatDuration(_wfdIdleTeardown)} idle)" + lanText
+                : (TransferSpeedModes.IsTurbo(settings.TransferSpeedMode) ? "turbo" : "stable") + lanText;
         ReportDiagnostic("[ OK ] ROUTE mode applied: " + mode);
 
         Session? session = GetConnectedSession();
         if (session == null)
         {
             return;
+        }
+
+        // 接続中のデータ待ち受けソケットの送受信バッファも最新モード (Stable 4MB / Turbo 8MB) へ追従させる。
+        TcpListener? listener = session.DataListener;
+        if (listener != null)
+        {
+            try
+            {
+                int bufferSize = CurrentSocketBufferSize;
+                listener.Server.ReceiveBufferSize = bufferSize;
+                listener.Server.SendBufferSize = bufferSize;
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                // 既に閉じている場合は無視する。
+            }
         }
 
         P2PLinkKind link;
@@ -273,6 +323,25 @@ public sealed partial class P2PNetworkEngine
                 // 常時維持へ: 掛かっているアイドル ティアダウンを止める。
                 session.WfdIdleTimer?.Change(Timeout.Infinite, Timeout.Infinite);
             }
+        }
+
+        if (allowLan && !wasLan)
+        {
+            session.LanPathRuledOut = false;
+        }
+
+        if (link == P2PLinkKind.Lan)
+        {
+            if (!allowLan)
+            {
+                TryFallBackToBluetooth(session, null, "LAN path disabled in settings");
+                if (IsFastRouteMode && IsWiFiDirectAvailable && !IsDataPathSwitching(session))
+                {
+                    Observe(RunWiFiDirectUpgradeAsync(session, "LAN path disabled"));
+                }
+            }
+
+            return;
         }
 
         if (link == P2PLinkKind.WiFiDirect)
@@ -289,9 +358,10 @@ public sealed partial class P2PNetworkEngine
             return;
         }
 
-        if (link == P2PLinkKind.Bluetooth && IsFastRouteMode && IsWiFiDirectAvailable && !IsDataPathSwitching(session))
+        if (link == P2PLinkKind.Bluetooth && !IsDataPathSwitching(session) &&
+            ((IsFastRouteMode && IsWiFiDirectAvailable) || (allowLan && !wasLan)))
         {
-            Observe(RunWiFiDirectUpgradeAsync(session, "route mode changed"));
+            Observe(RunWiFiDirectUpgradeAsync(session, allowLan && !wasLan ? "LAN path enabled" : "route mode changed"));
         }
     }
 

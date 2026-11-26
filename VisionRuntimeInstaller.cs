@@ -94,21 +94,14 @@ internal static class VisionRuntimeInstaller
             Directory.CreateDirectory(stagingDir);
             ExtractZipSafely(tempZip, stagingDir);
 
-            // パック内に python\ サブフォルダがある場合はその中身を、無ければ直下を配置する。
-            string sourceRoot = File.Exists(Path.Combine(stagingDir, "python", "python.exe"))
-                ? Path.Combine(stagingDir, "python")
-                : stagingDir;
+            // パック内に python\ または python_runtime\ サブフォルダがある場合はその中身を、無ければ直下を配置する。
+            string sourceRoot = ResolveExtractedPythonRoot(stagingDir);
             if (!File.Exists(Path.Combine(sourceRoot, "python.exe")))
             {
                 return (false, "python.exe not found in archive");
             }
 
-            if (Directory.Exists(targetDir))
-            {
-                Directory.Delete(targetDir, recursive: true);
-            }
-
-            Directory.Move(sourceRoot, targetDir);
+            ReplaceDirectorySafely(sourceRoot, targetDir);
             return (true, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or InvalidDataException or OperationCanceledException)
@@ -120,6 +113,64 @@ internal static class VisionRuntimeInstaller
             TryDeleteFile(tempZip);
             TryDeleteDirectory(stagingDir);
         }
+    }
+
+    /// <summary>
+    /// 既存の targetDir がある場合は一時バックアップへ退避してから sourceRoot を配置し、
+    /// 配置に失敗した場合はバックアップを復元する。
+    /// </summary>
+    internal static void ReplaceDirectorySafely(string sourceRoot, string targetDir)
+    {
+        string? backupDir = null;
+        if (Directory.Exists(targetDir))
+        {
+            backupDir = targetDir + "_backup_" + Guid.NewGuid().ToString("N");
+            Directory.Move(targetDir, backupDir);
+        }
+
+        try
+        {
+            Directory.Move(sourceRoot, targetDir);
+        }
+        catch
+        {
+            if (backupDir != null && Directory.Exists(backupDir) && !Directory.Exists(targetDir))
+            {
+                try
+                {
+                    Directory.Move(backupDir, targetDir);
+                }
+                catch
+                {
+                    // 復元も失敗した場合は元の例外を優先して送出する。
+                }
+            }
+
+            throw;
+        }
+
+        if (backupDir != null)
+        {
+            TryDeleteDirectory(backupDir);
+        }
+    }
+
+    /// <summary>展開先ステージング内の python.exe の親フォルダを特定する (python\ / python_runtime\ / 直下に対応)。</summary>
+    internal static string ResolveExtractedPythonRoot(string stagingDir)
+    {
+        string pythonSub = Path.Combine(stagingDir, "python");
+        if (File.Exists(Path.Combine(pythonSub, "python.exe")))
+        {
+            return pythonSub;
+        }
+
+        string runtimeSub = Path.Combine(stagingDir, "python_runtime");
+        if (File.Exists(Path.Combine(runtimeSub, "python.exe")))
+        {
+            return runtimeSub;
+        }
+
+        return stagingDir;
     }
 
     private static void ExtractZipSafely(string zipPath, string destinationRoot)

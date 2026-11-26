@@ -36,7 +36,6 @@ public sealed class HotSyncMergeTests
         local.Network.BleManufacturerId = 4624;
         local.Network.WifiDirectSubnet = "192.168.137.0/24";
         local.Network.AllowLanPath = false;
-        local.Network.WifiPowerBoostEnabled = false;
         local.Network.PowerOverlayBoostEnabled = true;
         local.Power.LogFileName = "power_consumption_log.csv";
         local.Power.LogMaxBytes = 10L * 1024 * 1024;
@@ -86,7 +85,6 @@ public sealed class HotSyncMergeTests
         incoming.Network.BleManufacturerId = 76;
         incoming.Network.WifiDirectSubnet = "0.0.0.0/0";
         incoming.Network.AllowLanPath = true;
-        incoming.Network.WifiPowerBoostEnabled = true;
         incoming.Network.PowerOverlayBoostEnabled = false;
         incoming.Power.LogFileName = @"..\..\Windows\win.ini";
         incoming.Power.LogMaxBytes = long.MaxValue;
@@ -153,7 +151,6 @@ public sealed class HotSyncMergeTests
         Assert.Equal(expected.Network.BleManufacturerId, merged.Network.BleManufacturerId);
         Assert.Equal(expected.Network.WifiDirectSubnet, merged.Network.WifiDirectSubnet);
         Assert.False(merged.Network.AllowLanPath);
-        Assert.False(merged.Network.WifiPowerBoostEnabled);
         Assert.True(merged.Network.PowerOverlayBoostEnabled);
 
         Assert.Equal(expected.Power.LogFileName, merged.Power.LogFileName);

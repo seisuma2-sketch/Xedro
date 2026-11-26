@@ -163,11 +163,6 @@ public partial class MainWindow : Window
 
         _servicesStarted = true;
         ShowEcoQosStatus(App.EcoQosStatus);
-        if (App.WirelessPowerRestoreMessage != null)
-        {
-            AppendEvent(App.WirelessPowerRestoreMessage);
-        }
-
         if (App.PowerOverlayRestoreMessage != null)
         {
             AppendEvent(App.PowerOverlayRestoreMessage);

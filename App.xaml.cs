@@ -22,8 +22,7 @@ public partial class App : Application
     /// <summary>起動時に自プロセスへ適用した EcoQoS の結果。</summary>
     public static EcoQosResult EcoQosStatus { get; private set; }
 
-    /// <summary>起動時に Wi-Fi の省電力モードを元へ戻した結果 (戻すものが無ければ null)。MainWindow がイベント ログへ出す。</summary>
-    public static string? WirelessPowerRestoreMessage { get; private set; }
+    /// <summary>起動時に電源モードオーバーレイを元へ戻した結果 (戻すものが無ければ null)。MainWindow がイベント ログへ出す。</summary>
     public static string? PowerOverlayRestoreMessage { get; private set; }
 
     /// <summary>Windows の起動時 (Run キー、引数 --startup) に起動された: MiniCapsule で静かに起動する。</summary>
@@ -68,8 +67,7 @@ public partial class App : Application
             EcoQosStatus = EcoQos.ApplyToCurrentProcess();
             // 利用者の settings.json は AppPaths.DataDirectory に置く (Velopack の更新で消えないように。仕様書 8.2)。
             AppPaths.EnsureUserSettings();
-            // 前回の転送中に異常終了して、Wi-Fi の省電力モードや電源モードを最大パフォーマンスにしたまま残っていれば元へ戻す。
-            WirelessPowerRestoreMessage = WirelessPowerBoost.RestorePendingAtStartup();
+            // 前回の転送中に異常終了して、電源モードオーバーレイを最大パフォーマンスにしたまま残っていれば元へ戻す。
             PowerOverlayRestoreMessage = TransferPowerGuard.RestorePendingAtStartup();
             Settings = AppSettings.Load(AppPaths.SettingsPath);
             // 前の版の settings.json なら、版ごとの既定値の変更 (1.2.9: 受信の保存先をダウンロード フォルダへ) を 1 回だけ当てはめる。

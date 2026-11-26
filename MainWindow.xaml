@@ -627,6 +627,12 @@
                                             </StackPanel>
                                             <TextBlock Text="画面端マグネット吸着" Style="{StaticResource SettingsToggleLabel}" />
                                         </DockPanel>
+                                        <TextBlock Text="オーブのサイズ (フローティングオーブの直径)" Style="{StaticResource SettingsToggleLabel}" Margin="0,12,0,6" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button x:Name="SettingsOrbSizeSmall" Style="{StaticResource SettingsChoiceButton}" Tag="orbsize:Small" Click="SettingsAppearanceToggle_Click" ToolTip="コンパクトな小サイズ (直径 44 px。ui.orb_size_preset = Small)" />
+                                            <Button x:Name="SettingsOrbSizeMedium" Style="{StaticResource SettingsChoiceButton}" Tag="orbsize:Medium" Click="SettingsAppearanceToggle_Click" ToolTip="標準サイズ (直径 56 px・既定。ui.orb_size_preset = Medium)" />
+                                            <Button x:Name="SettingsOrbSizeLarge" Style="{StaticResource SettingsChoiceButton}" Tag="orbsize:Large" Click="SettingsAppearanceToggle_Click" ToolTip="見やすい大サイズ (直径 72 px。ui.orb_size_preset = Large)" />
+                                        </StackPanel>
                                         <TextBlock Text="自動格納時のスタイル (ピン留め OFF のカプセル / リングからマウスが離れた時)" Style="{StaticResource SettingsToggleLabel}" Margin="0,12,0,6" />
                                         <StackPanel Orientation="Horizontal">
                                             <Button x:Name="SettingsIdleOrb" Style="{StaticResource SettingsChoiceButton}" Tag="idle:orb" Click="SettingsAppearanceToggle_Click" ToolTip="デスクトップにフローティングオーブを残す (ui.idle_form = orb)" />
@@ -638,15 +644,16 @@
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="● 空間ジェスチャー機能 (Web カメラ / Python)" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="● 空間ジェスチャー機能 (オプション・別途ダウンロード)" Style="{StaticResource SettingsCardTitle}" />
                                             <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
                                         <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
-                                            <Button x:Name="SettingsVisionEnabledOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsVisionEnabledButton_Click" ToolTip="カメラと Python エンジンを起動しない (ファイル共有のみを使う場合の推奨設定)" />
+                                            <Button x:Name="SettingsVisionEnabledOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsVisionEnabledButton_Click" ToolTip="カメラと Python エンジンを起動しない (ファイル共有のみを使う場合の既定)" />
                                             <Button x:Name="SettingsVisionEnabledOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsVisionEnabledButton_Click" ToolTip="Web カメラで手のジェスチャー (スロー送信 / 仮想デスクトップ切替) を使う" />
                                         </UniformGrid>
+                                        <TextBlock x:Name="SettingsVisionRuntimeStatusText" Style="{StaticResource SettingsCardNote}" Margin="0,2,0,4" />
                                         <StackPanel x:Name="SettingsVisionRuntimeRow" Orientation="Horizontal" Margin="0,2,0,4" Visibility="Collapsed">
-                                            <Button x:Name="SettingsVisionRuntimeDownloadButton" Content="ジェスチャーパックをダウンロード (オンデマンド導入)" Style="{StaticResource SettingsChoiceButton}" Click="SettingsVisionRuntimeDownloadButton_Click" ToolTip="コア版で Python ランタイムが未導入の場合に、GitHub Releases からジェスチャーパックを取得して UserData\python へ導入します" />
+                                            <Button x:Name="SettingsVisionRuntimeDownloadButton" Content="ジェスチャーパックをダウンロード (別ダウンロード)" Style="{StaticResource SettingsChoiceButton}" Click="SettingsVisionRuntimeDownloadButton_Click" ToolTip="軽量コア版でジェスチャー機能を使いたい場合に、GitHub Releases からジェスチャーパック (Python + モデル) を取得して UserData\python へ導入します" />
                                         </StackPanel>
                                         <TextBlock x:Name="SettingsVisionEnabledText" Style="{StaticResource SettingsCardNote}" />
                                     </StackPanel>
@@ -759,13 +766,19 @@
                                             <TextBlock Text="「保存」 でその場で反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
                                         <UniformGrid Columns="2" HorizontalAlignment="Left" Margin="0,6,0,6">
-                                            <Button x:Name="SettingsRouteStable" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" HorizontalContentAlignment="Left" Tag="stable" Click="SettingsRouteButton_Click" ToolTip="推奨。Wi-Fi Direct を常時維持し、ファイルは Wi-Fi Direct でしか送らない。パイプライン 64KB x 16 / ソケット バッファ 2 MB (transfer_speed_mode = Stable10M)" />
-                                            <Button x:Name="SettingsRouteTurbo" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" HorizontalContentAlignment="Left" Tag="turbo" Click="SettingsRouteButton_Click" ToolTip="Wi-Fi Direct を常時維持し、ファイルは Wi-Fi Direct でしか送らない。パイプライン 64KB x 64 / ソケット バッファ 4 MB、転送中は EcoQoS 解除 + 優先度 ABOVE_NORMAL (transfer_speed_mode = Turbo20M)" />
+                                            <Button x:Name="SettingsRouteStable" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" HorizontalContentAlignment="Left" Tag="stable" Click="SettingsRouteButton_Click" ToolTip="推奨。Wi-Fi Direct を常時維持し、ファイルは高速経路 (Wi-Fi Direct / LAN) で送る。パイプライン 64KB x 16 / ソケット バッファ 4 MB (transfer_speed_mode = Stable10M)" />
+                                            <Button x:Name="SettingsRouteTurbo" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" HorizontalContentAlignment="Left" Tag="turbo" Click="SettingsRouteButton_Click" ToolTip="Wi-Fi Direct を常時維持し、ファイルは高速経路 (Wi-Fi Direct / LAN) で送る。パイプライン 64KB x 64 / ソケット バッファ 8 MB、転送中は EcoQoS 解除 + 優先度 ABOVE_NORMAL (transfer_speed_mode = Turbo20M)" />
                                             <Button x:Name="SettingsRoutePowerSave" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,0" HorizontalContentAlignment="Left" Tag="powersave" Click="SettingsRouteButton_Click" ToolTip="1 MiB 以上のファイルの時だけ Wi-Fi Direct へ切り替え、使わない時間が 20 秒続くと Bluetooth に戻して Wi-Fi を休ませる (wifi_direct_min_file_bytes = 1048576 / wifi_direct_idle_teardown_seconds = 20)" />
                                             <Button x:Name="SettingsRouteBluetooth" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,0" HorizontalContentAlignment="Left" Tag="bluetooth" Click="SettingsRouteButton_Click" ToolTip="Wi-Fi Direct を使わず、すべて Bluetooth RFCOMM で送る (Wi-Fi Direct に対応していない PC 向け。wifi_direct_enabled = false)" />
                                         </UniformGrid>
                                         <TextBlock x:Name="SettingsRouteText" Style="{StaticResource SettingsCardNote}" />
-                                        <TextBlock Text="[ INFO ] 両方の PC で同じモードに設定してください。" Style="{StaticResource SettingsCardNote}" Foreground="{DynamicResource BrushLinkPending}" />
+                                        <TextBlock Text="LAN 経路 (任意オプション・基本は Wi-Fi Direct)" Style="{StaticResource SettingsToggleLabel}" Margin="0,12,0,6" />
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,0,0,6">
+                                            <Button x:Name="SettingsAllowLanOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsAllowLanButton_Click" ToolTip="既定。通常の LAN を使わず、ルーター不要の Wi-Fi Direct (+ Bluetooth) だけで通信します (network.allow_lan_path = false)" />
+                                            <Button x:Name="SettingsAllowLanOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsAllowLanButton_Click" ToolTip="同じ Wi-Fi ルーター / 有線 LAN につながっている時は LAN を優先して高速転送し、届かない環境では自動で Wi-Fi Direct へフォールバックします (network.allow_lan_path = true)" />
+                                        </UniformGrid>
+                                        <TextBlock x:Name="SettingsAllowLanText" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="[ INFO ] 両方の PC で同じ設定にしてください。" Style="{StaticResource SettingsCardNote}" Foreground="{DynamicResource BrushLinkPending}" />
                                     </StackPanel>
                                 </Border>
 
@@ -776,10 +789,10 @@
                                             <TextBlock Text="「保存」 で次の転送から反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
                                         <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
-                                            <Button x:Name="SettingsTransferBoostOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsTransferBoostButton_Click" ToolTip="ON: 送受信中のみCPUの省電力制限(EcoQoS)とWi-Fiの省電力モードを解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" />
-                                            <Button x:Name="SettingsTransferBoostOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsTransferBoostButton_Click" ToolTip="ON: 送受信中のみCPUの省電力制限(EcoQoS)とWi-Fiの省電力モードを解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" />
+                                            <Button x:Name="SettingsTransferBoostOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsTransferBoostButton_Click" ToolTip="ON: 送受信中のみ CPU の省電力制限 (EcoQoS) を解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" />
+                                            <Button x:Name="SettingsTransferBoostOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsTransferBoostButton_Click" ToolTip="ON: 送受信中のみ CPU の省電力制限 (EcoQoS) を解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" />
                                         </UniformGrid>
-                                        <TextBlock Text="ON: 送受信中のみCPUの省電力制限(EcoQoS)とWi-Fiの省電力モード (バッテリー駆動時の電源プラン) を解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" Style="{StaticResource SettingsCardNote}" />
+                                        <TextBlock Text="ON: 送受信中のみ CPU の省電力制限 (EcoQoS) を解除して最高速で転送します (転送後は即座に省電力へ復帰)。OFF: 送受信中も完全省電力を維持します。" Style="{StaticResource SettingsCardNote}" />
                                     </StackPanel>
                                 </Border>
 

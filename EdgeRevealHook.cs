@@ -23,8 +23,6 @@ internal sealed unsafe class EdgeRevealHook : IDisposable
     private const double BottomBandDip = 3.0;
 
     private static EdgeRevealHook? s_active;
-    [ThreadStatic]
-    private static List<IntPtr>? t_enumMonitors;
 
     private readonly Dispatcher _dispatcher;
     private readonly Action _notifyAction;
@@ -247,7 +245,7 @@ internal sealed unsafe class EdgeRevealHook : IDisposable
     /// </summary>
     private static Zone[] BuildZones(Request request)
     {
-        List<IntPtr> monitors = EnumerateMonitors();
+        List<IntPtr> monitors = MonitorEdgeHelper.EnumerateMonitors();
         var zones = new List<Zone>(monitors.Count);
         for (int pass = 0; pass < 2 && zones.Count == 0; pass++)
         {
@@ -298,7 +296,7 @@ internal sealed unsafe class EdgeRevealHook : IDisposable
             int band = Math.Max(2, (int)Math.Round(BottomBandDip * scale));
             top = work.Bottom - band;
             bottom = work.Bottom;
-            if (skipShared && work.Bottom == bounds.Bottom && HasMonitorAt(centerX, bounds.Bottom))
+            if (skipShared && work.Bottom == bounds.Bottom && MonitorEdgeHelper.HasMonitorAt(centerX, bounds.Bottom))
             {
                 return false;
             }
@@ -307,7 +305,7 @@ internal sealed unsafe class EdgeRevealHook : IDisposable
         {
             top = bounds.Top;
             bottom = bounds.Top + 1;
-            if (skipShared && HasMonitorAt(centerX, bounds.Top - 1))
+            if (skipShared && MonitorEdgeHelper.HasMonitorAt(centerX, bounds.Top - 1))
             {
                 return false;
             }
@@ -325,13 +323,34 @@ internal sealed unsafe class EdgeRevealHook : IDisposable
         return true;
     }
 
-    private static bool HasMonitorAt(int x, int y)
+    /// <summary>検出領域 (物理ピクセル。Right / Bottom は含まない)。</summary>
+    private struct Zone
+    {
+        public int Left;
+        public int Right;
+        public int Top;
+        public int Bottom;
+        public IntPtr Monitor;
+        public bool IsBottom;
+    }
+}
+
+/// <summary>
+/// EdgeRevealHook / EdgeWarpHook 共通のモニター列挙と隣接モニター判定ヘルパー。
+/// Per-Monitor DPI v2 スレッド上で物理ピクセル座標のモニター一覧を取得する。
+/// </summary>
+internal static unsafe class MonitorEdgeHelper
+{
+    [ThreadStatic]
+    private static List<IntPtr>? t_enumMonitors;
+
+    public static bool HasMonitorAt(int x, int y)
     {
         var point = new NativeMethods.POINT { X = x, Y = y };
         return NativeMethods.MonitorFromPoint(point, NativeMethods.MONITOR_DEFAULTTONULL) != IntPtr.Zero;
     }
 
-    private static List<IntPtr> EnumerateMonitors()
+    public static List<IntPtr> EnumerateMonitors()
     {
         var monitors = new List<IntPtr>(4);
         t_enumMonitors = monitors;
@@ -360,16 +379,5 @@ internal sealed unsafe class EdgeRevealHook : IDisposable
             Debug.WriteLine($"[ FAIL ] EnumDisplayMonitors callback: {ex.Message}");
             return 0;
         }
-    }
-
-    /// <summary>検出領域 (物理ピクセル。Right / Bottom は含まない)。</summary>
-    private struct Zone
-    {
-        public int Left;
-        public int Right;
-        public int Top;
-        public int Bottom;
-        public IntPtr Monitor;
-        public bool IsBottom;
     }
 }

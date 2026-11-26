@@ -1,7 +1,7 @@
 {
   "application": {
     "name": "1210M14R10",
-    "version": "1.6.3",
+    "version": "1.6.4",
     "log_level": "INFO"
   },
   "update": {
@@ -27,7 +27,6 @@
     "wifi_direct_idle_teardown_seconds": 0.0,
     "broadcast_mode_enabled": false,
     "transfer_boost_enabled": true,
-    "wifi_power_boost_enabled": false,
     "power_overlay_boost_enabled": true,
     "transfer_speed_mode": "Stable10M"
   },
@@ -99,6 +98,7 @@
     "sync_ui_with_orb_color": true,
     "orb_state_color_sync": true,
     "ui_theme": "Dark",
+    "orb_size_preset": "Medium",
     "allow_pipe_auto_send": false
   },
   "receive": {

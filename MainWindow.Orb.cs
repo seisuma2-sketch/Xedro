@@ -34,10 +34,10 @@ namespace _1210M14R10;
 /// </summary>
 public partial class MainWindow
 {
-    /// <summary>オーブ本体 (円) の直径 (DIP)。位置 (ui.orb_x / ui.orb_y) はこの本体の左上。</summary>
-    private const double OrbSize = OrbStarHost.BodyDiameter;
+    /// <summary>オーブ本体 (円) の直径 (DIP)。ui.orb_size_preset (Small 44 / Medium 56 / Large 72) に従う。位置 (ui.orb_x / ui.orb_y) はこの本体の左上。</summary>
+    private double OrbSize => OrbSizePresets.GetDiameter(_settings.Ui.OrbSizePreset);
     /// <summary>オーブのウィンドウの大きさ (DIP)。本体と同じ (光条は円の内側で完結させ、円の外へは何も出さない)。</summary>
-    private const double OrbWindowSize = OrbSize;
+    private double OrbWindowSize => OrbSize;
     /// <summary>ウィンドウの左上から本体の左上までの距離 (DIP)。ウィンドウ = 本体のため 0。</summary>
     private const double OrbInset = 0;
     /// <summary>ドラッグを放した位置が作業領域の端からこの距離 (DIP) 以内なら端へ吸着させる。</summary>
@@ -101,17 +101,20 @@ public partial class MainWindow
     /// </summary>
     private void ApplyOrbGeometry()
     {
+        double size = OrbSize;
+        ApplyOrbSizeElements(size);
+
         Point body = ResolveOrbPosition();
         double left = body.X - OrbInset;
         double top = body.Y - OrbInset;
-        if (Width != OrbWindowSize)
+        if (Width != size)
         {
-            Width = OrbWindowSize;
+            Width = size;
         }
 
-        if (Height != OrbWindowSize)
+        if (Height != size)
         {
-            Height = OrbWindowSize;
+            Height = size;
         }
 
         if (Left != left)
@@ -127,6 +130,68 @@ public partial class MainWindow
         ApplyOrbRegion();
     }
 
+    /// <summary>オーブ本体のビジュアル要素 (OrbBody / OrbRing / OrbSymbolText) のサイズを現在のプリセット直径へ合わせる。</summary>
+    private void ApplyOrbSizeElements(double size)
+    {
+        if (OrbBody.Width != size)
+        {
+            OrbBody.Width = size;
+        }
+
+        if (OrbBody.Height != size)
+        {
+            OrbBody.Height = size;
+        }
+
+        double radius = size / 2.0;
+        if (OrbRing.CornerRadius.TopLeft != radius)
+        {
+            OrbRing.CornerRadius = new CornerRadius(radius);
+        }
+
+        double scale = size / OrbStarHost.BodyDiameter;
+        OrbSymbolText.FontSize = Math.Round(11.0 * scale, 1);
+        OrbSymbolText.Margin = new Thickness(0, Math.Round(24.0 * scale), 0, 0);
+    }
+
+    /// <summary>オーブのサイズプリセットを切り替えて即座に反映・保存する (待機中は 0 FPS を維持)。</summary>
+    private void ApplyOrbSizePreset(string preset, bool save)
+    {
+        string next = OrbSizePresets.Normalize(preset);
+        string previous = OrbSizePresets.Normalize(_settings.Ui.OrbSizePreset);
+        if (string.Equals(previous, next, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _settings.Ui.OrbSizePreset = next;
+        ApplyOrbSizeElements(OrbSize);
+        if (_uiMode == UiMode.FloatingOrb)
+        {
+            ApplyOrbGeometry();
+            // レイアウト確定後に物理ピクセル単位の正円リージョンを再適用する。
+            ScheduleWindowSizeReapply();
+            UpdateOrbVisuals();
+        }
+
+        if (save)
+        {
+            SaveUiPreference("orb size " + next, () =>
+            {
+                _settings.Ui.OrbSizePreset = previous;
+                ApplyOrbSizeElements(OrbSize);
+                if (_uiMode == UiMode.FloatingOrb)
+                {
+                    ApplyOrbGeometry();
+                    ScheduleWindowSizeReapply();
+                    UpdateOrbVisuals();
+                }
+
+                UpdateSettingsAppearanceSection();
+            });
+        }
+    }
+
     private Point ResolveOrbPosition()
     {
         if (_settings.Ui.OrbX is double x && _settings.Ui.OrbY is double y && double.IsFinite(x) && double.IsFinite(y))
@@ -140,10 +205,11 @@ public partial class MainWindow
         return new Point(work.Right - OrbSize - OrbEdgeMargin, work.Top + (work.Height * 0.25));
     }
 
-    private static Point ClampOrbToWorkArea(Point position, Rect work)
+    private Point ClampOrbToWorkArea(Point position, Rect work)
     {
-        double left = Math.Max(work.Left, Math.Min(position.X, work.Right - OrbSize));
-        double top = Math.Max(work.Top, Math.Min(position.Y, work.Bottom - OrbSize));
+        double size = OrbSize;
+        double left = Math.Max(work.Left, Math.Min(position.X, work.Right - size));
+        double top = Math.Max(work.Top, Math.Min(position.Y, work.Bottom - size));
         return new Point(left, top);
     }
 

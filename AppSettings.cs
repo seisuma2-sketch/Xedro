@@ -392,7 +392,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.6.3";
+    public string Version { get; set; } = "1.6.4";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -485,13 +485,6 @@ public sealed class NetworkSettings
     /// </summary>
     public bool TransferBoostEnabled { get; set; } = true;
     /// <summary>
-    /// 転送時および Wi-Fi Direct 確立時に Windows 電源プランの「ワイヤレス アダプターの省電力モード」を一時的に書き換えて
-    /// PowerSetActiveScheme で再適用するか (既定 false)。
-    /// true の場合、送信前後で電源プランの再適用が走るため、無線ドライバー (Intel AX211 等) によっては
-    /// 送信後に通常の Wi-Fi 接続が一時的に切断されることがある。false にすると OS の電源プランを一切変更しない。
-    /// </summary>
-    public bool WifiPowerBoostEnabled { get; set; } = false;
-    /// <summary>
     /// 1 MiB 以上の送受信の間だけ Windows 電源モード (オーバーレイ) の診断および可能環境での一時昇格 (最適なパフォーマンス) を
     /// 試みるか (既定 true)。OFF にするとオーバーレイの確認・昇格を行わない (システムの電源要求 PowerRequestSystemRequired のみ維持)。
     /// </summary>
@@ -500,8 +493,8 @@ public sealed class NetworkSettings
     /// Wi-Fi Direct を常時維持する経路 (wifi_direct_enabled = true かつ wifi_direct_idle_teardown_seconds &lt;= 0) の転送速度モード
     /// (TransferSpeedModes。既定 Stable10M)。どちらのモードも Wi-Fi Direct / LAN に切り替えられなければファイルを送らない
     /// (Bluetooth RFCOMM へは黙ってフォールバックしない)。
-    /// Stable10M: 送受信パイプライン 64KB x 16 (約 1 MB)、データ接続のソケット バッファ 2 MB (詰め込みすぎによる急減速を避ける)。
-    /// Turbo20M: 送受信パイプライン 64KB x 64 (約 4 MB)、ソケット バッファ 4 MB。転送中は transfer_boost_enabled に関係なく EcoQoS を外し、
+    /// Stable10M: 送受信パイプライン 64KB x 16 (約 1 MB)、データ接続のソケット バッファ 4 MB (詰め込みすぎによる急減速を避ける)。
+    /// Turbo20M: 送受信パイプライン 64KB x 64 (約 4 MB)、ソケット バッファ 8 MB。転送中は transfer_boost_enabled に関係なく EcoQoS を外し、
     /// プロセスの優先度クラスを ABOVE_NORMAL に上げる (最後の転送の終了で必ず戻す)。
     /// 転送を始めるたびに読むため、設定画面の [ 保存 ] で次の転送から反映される。
     /// </summary>
@@ -617,6 +610,48 @@ public sealed class UiSettings
     /// (HUD / カプセル / オーブはデスクトップの上の暗い表示のまま)。設定画面の「外観・カラーテーマ」で切り替えると、その場で反映して保存する。
     /// </summary>
     public string UiTheme { get; set; } = UiThemes.Dark;
+
+    /// <summary>
+    /// フローティングオーブの大きさプリセット (OrbSizePresets): "Small" (44px) / "Medium" (56px・既定) / "Large" (72px)。
+    /// PC の解像度や好みに依存するため HotSync では同期しない。設定画面または右クリックメニューで切り替えると即座に反映して保存する。
+    /// </summary>
+    public string OrbSizePreset { get; set; } = OrbSizePresets.Medium;
+}
+
+/// <summary>ui.orb_size_preset の値と直径 (DIP)。</summary>
+public static class OrbSizePresets
+{
+    public const string Small = "Small";
+    public const string Medium = "Medium";
+    public const string Large = "Large";
+
+    public const double SmallDiameter = 44.0;
+    public const double MediumDiameter = OrbStarHost.BodyDiameter; // 56.0
+    public const double LargeDiameter = 72.0;
+
+    /// <summary>大文字小文字を吸収して正規のプリセット名を返す (不明な値は Medium)。</summary>
+    public static string Normalize(string? value)
+    {
+        if (string.Equals(value?.Trim(), Small, StringComparison.OrdinalIgnoreCase))
+        {
+            return Small;
+        }
+
+        if (string.Equals(value?.Trim(), Large, StringComparison.OrdinalIgnoreCase))
+        {
+            return Large;
+        }
+
+        return Medium;
+    }
+
+    /// <summary>プリセットに対応するオーブの直径 (DIP) を返す。</summary>
+    public static double GetDiameter(string? value) => Normalize(value) switch
+    {
+        Small => SmallDiameter,
+        Large => LargeDiameter,
+        _ => MediumDiameter,
+    };
 }
 
 /// <summary>ui.z_order_mode の値。</summary>

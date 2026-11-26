@@ -443,8 +443,9 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// <summary>
     /// settings.json の allow_lan_path。false (既定) なら通常の LAN を使わない:
     /// UDP 50057 の探索を行わず、Wi-Fi Direct サブネット以外の IPv4 との TCP (送受信とも) を行わない。
+    /// 設定画面の [ 保存 ] で ApplyRouteSettings が書き換える (起動後も反映する)。
     /// </summary>
-    private readonly bool _allowLanPath;
+    private volatile bool _allowLanPath;
     // UDP 探索を行わない時に、ピアのタイムアウト消去だけを行うワンショット再装填タイマー (ピアが居る間だけ動かす)。
     private Timer? _pruneTimer;
     private int _pruneTimerArmed;
@@ -2871,8 +2872,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
             ReportDiagnostic($"[ OK ] DATA PATH {FormatLink(kind)} accepted from {name} ({remote})");
             EstablishSession(upgrade, channel, null);
-            // 承認側で確立した: 確立の前から保っている Wi-Fi の省電力の解除は、最初の転送の終わりまで保つ (転送が始まらなければ時間切れで戻す)。
-            ArmWfdPowerHoldExpiry(upgrade);
         }
         catch (OperationCanceledException)
         {
@@ -3062,9 +3061,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
             session.RfcommCipher = null;
             DisposeWfdIdleTimerLocked(session);
         }
-
-        // Wi-Fi Direct の確立のために外した Wi-Fi の省電力を、セッションの終了で必ず元へ戻す。
-        ReleaseWfdPowerHold(session, "session closed");
 
         // D-02: 解放の各段階は前の段階の例外に関係なく必ず行う (キャンセルの登録先の例外 / ソケットの例外で
         // Wi-Fi Direct のリンクや待ち受けが残らないようにする)。セッションの CTS はキャンセルだけ行い、破棄はしない
@@ -4170,8 +4166,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
             var stats = new TransferStats();
             failure.WireDuration = await StreamFileAsync(client, path, wireName, size, session.Link, control, stats, token).ConfigureAwait(false);
             failure.Stats = stats;
-            // 大きな転送を送り終えた: 確立の前から保っている Wi-Fi の省電力の解除を戻す (この転送のスコープは StreamFileAsync の中で外した)。
-            ReleaseWfdPowerHoldAfterTransfer(session, size);
 
             // 受信側の検証 / 保存完了を待つ間もデータ接続は維持する。受信側は残りの受信・SHA-256 の検証・ファイルを閉じて移す処理を
             // 終えてから FILE_DONE を返すため、大きなファイルほど長く待つ (CompletionTimeout)。
@@ -4252,8 +4246,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
         using EcoQos.TransferBoostScope? boost = BeginTransferBoostIfEnabled();
         // 転送の間だけ OS のスリープ / モダンスタンバイ省電力移行を防ぎ、現在の電源モードを診断 (可能環境なら昇格) する。
         using TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(size);
-        // 転送の間だけ Wi-Fi の省電力モードを最大パフォーマンスにする (wifi_power_boost_enabled = true の場合のみ)。
-        using WirelessPowerBoost.Scope? wifiPower = BeginWirelessPowerBoostIfEnabled(size);
         // 転送の間だけ BLE の発信と受信を休ませる (同じ無線チップの電波の時間を Wi-Fi に譲る。成功 / 失敗 / 取り消しのどの経路でも再開する)。
         using TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(size);
         ReportDiagnostic("[ INFO ] XFER path: " + DescribeTransferPath(route, client.Client));
@@ -4418,7 +4410,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// 「読む -> 書く -> 次を読む」の直列待ちで電波側の受信が止まらないようにする。
     /// チャンクは ArrayPool から借り、書き終えたら (失敗時は残りもすべて) 返す。末尾の SHA-256 はここでは読まない。
     /// </summary>
-    private async Task ReceiveToFileAsync(NetworkStream network, FileStream target, IncrementalHash hash, IncomingTransfer incoming, P2PLinkKind route, E2ee.DataCipher cipher, TransferStats stats, CancellationToken token)
+    private async Task ReceiveToFileAsync(BufferedFrameReader frameReader, FileStream target, IncrementalHash hash, IncomingTransfer incoming, P2PLinkKind route, E2ee.DataCipher cipher, TransferStats stats, CancellationToken token)
     {
         Channel<FileChunk> chunks = Channel.CreateBounded<FileChunk>(new BoundedChannelOptions(CurrentPipelineDepth)
         {
@@ -4428,7 +4420,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         });
         using var pipeline = CancellationTokenSource.CreateLinkedTokenSource(token);
         stats.Start();
-        Task receiver = ReceiveNetworkChunksAsync(network, incoming.Size, hash, chunks.Writer, cipher, stats, pipeline.Token);
+        Task receiver = ReceiveNetworkChunksAsync(frameReader, incoming.Size, hash, chunks.Writer, cipher, stats, pipeline.Token);
         // まとめ書き用の 1 MiB (ArrayPool から 1 回だけ借り、転送の終わりに返す)。
         byte[] batch = ArrayPool<byte>.Shared.Rent(ReceiveBatchWriteBytes);
         try
@@ -4498,7 +4490,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// 無通信の監視 (DataStallTimeout) はソケットの読み出し中だけ数え、ディスク側が詰まってチャネルが満杯の間は数えない。
     /// 終了時 (正常 / 失敗 / キャンセル) は必ずチャネルを完了させる。失敗時はその例外で完了させ、書き込み側へ伝える。
     /// </summary>
-    private static async Task ReceiveNetworkChunksAsync(NetworkStream network, long size, IncrementalHash hash, ChannelWriter<FileChunk> writer, E2ee.DataCipher cipher, TransferStats stats, CancellationToken token)
+    private static async Task ReceiveNetworkChunksAsync(BufferedFrameReader frameReader, long size, IncrementalHash hash, ChannelWriter<FileChunk> writer, E2ee.DataCipher cipher, TransferStats stats, CancellationToken token)
     {
         Exception? failure = null;
         // E2EE のフレーム ([長さ 4][暗号文][タグ 16]) を受け取る配列 (転送ごとに 1 回だけ借りる)。
@@ -4512,7 +4504,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 // 一定時間データが届かなければ中断する (停止したピアでの永久待機を防ぐ)。
                 // socket_read_wait: ソケットからフレームが届くのを待った時間 (ネットワークが遅いとここが wire に近づく)。
                 long readStarted = Stopwatch.GetTimestamp();
-                int length = await ReadSealedFrameAsync(network, frame, (int)Math.Min(ChunkSize, remaining), stall).ConfigureAwait(false);
+                int length = await frameReader.ReadSealedFrameAsync(frame, (int)Math.Min(ChunkSize, remaining), stall).ConfigureAwait(false);
                 stats.SocketReadWaitTicks += Stopwatch.GetTimestamp() - readStarted;
                 byte[] buffer = ArrayPool<byte>.Shared.Rent(ChunkSize);
                 try
@@ -4595,21 +4587,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
         }
 
         return _networkSettings.TransferBoostEnabled ? EcoQos.BeginTransferBoost() : null;
-    }
-
-    /// <summary>
-    /// 転送ブースト (network.transfer_boost_enabled、または超高速ターボ) が有効で、size が TransferRadioFocusMinBytes (1 MiB) 以上なら、
-    /// 転送の間だけ電源プランのワイヤレス アダプターの省電力モードを最大パフォーマンスにするスコープを返す (WirelessPowerBoost)。
-    /// それ以外は null (using / Dispose は null でも安全)。2026-11-11 ユーザー指示: バッテリー駆動の「省電力 (中)」で Wi-Fi Direct が 1 MB/s 前後に落ちていた。
-    /// </summary>
-    private WirelessPowerBoost.Scope? BeginWirelessPowerBoostIfEnabled(long size)
-    {
-        if (size < TransferRadioFocusMinBytes || !WantsWirelessPowerBoost)
-        {
-            return null;
-        }
-
-        return WirelessPowerBoost.Begin(ReportDiagnostic);
     }
 
     private TransferPowerGuard.Scope? BeginTransferPowerGuardIfEnabled(long size)
@@ -4965,8 +4942,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
         EcoQos.TransferBoostScope? boost = BeginTransferBoostIfEnabled();
         // 受信の間だけ OS のスリープ / モダンスタンバイ省電力移行を防ぎ、現在の電源モードを診断 (可能環境なら昇格) する。
         TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(incoming.Size);
-        // 受信の間だけ Wi-Fi の省電力モードを最大パフォーマンスにする (finally で必ず元へ戻す)。
-        WirelessPowerBoost.Scope? wifiPower = BeginWirelessPowerBoostIfEnabled(incoming.Size);
         // 受信の間だけ BLE の発信と受信を休ませる (同じ無線チップの電波の時間を Wi-Fi に譲る。finally で必ず再開する)。
         TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(incoming.Size);
         // 純粋な受信時間: 認証済みのデータ接続から本体を読み始めてから、末尾の SHA-256 のフレームを読み終えるまで (ディスクへの書き込みを含む)。
@@ -4982,6 +4957,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 long wireStarted = Stopwatch.GetTimestamp();
                 NetworkStream network = client.GetStream();
                 // E2EE: ソルトと認証フレームは AuthenticateDataConnectionAsync で受け取り済み (暗号化された制御チャネルの親鍵で照合した)。
+                // 512 KiB の先読みバッファを本体と末尾の SHA-256 トレーラーで共有し、チャンクごとの未バッファ 2 回 Read とタイマー再設定を排除する。
+                using var frameReader = new BufferedFrameReader(network, DataStallTimeout);
                 using var stall = CancellationTokenSource.CreateLinkedTokenSource(token);
                 using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 // FileStream のバッファは 64KB (ChunkSize)。64KB ちょうどの書き込みはそのまま OS へ渡り、端数の書き込みだけがまとめられる。
@@ -4990,12 +4967,12 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 // D-04: DisposeAsync の継続も UI スレッドへ戻さない。
                 await using (target.ConfigureAwait(false))
                 {
-                    await ReceiveToFileAsync(network, target, hash, incoming, session.Link, cipher, stats, token).ConfigureAwait(false);
+                    await ReceiveToFileAsync(frameReader, target, hash, incoming, session.Link, cipher, stats, token).ConfigureAwait(false);
                 }
 
                 // 末尾の SHA-256 も暗号化されたフレームで届く (認証タグの検証に加えた完全性の二重確認)。
                 byte[] trailer = new byte[Sha256Length + E2ee.FrameOverhead];
-                int trailerLength = await ReadSealedFrameAsync(network, trailer, Sha256Length, stall).ConfigureAwait(false);
+                int trailerLength = await frameReader.ReadSealedFrameAsync(trailer, Sha256Length, stall).ConfigureAwait(false);
                 wireDuration = Stopwatch.GetElapsedTime(wireStarted);
                 if (trailerLength != Sha256Length)
                 {
@@ -5046,10 +5023,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         finally
         {
             radioFocus?.Dispose();
-            wifiPower?.Dispose();
             powerGuard?.Dispose();
-            // 大きな転送を受け終えた (失敗を含む): 確立の前から保っている Wi-Fi の省電力の解除を戻す。
-            ReleaseWfdPowerHoldAfterTransfer(session, incoming.Size);
             boost?.Dispose();
             if (finalPath == null)
             {
@@ -5633,13 +5607,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
         public long LastWfdFailureTimestamp;
         /// <summary>要求側: このセッションで相手が Listen (WFD_LISTEN_REQ) を受け入れたことがある (= 相手は Listen に対応する版)。</summary>
         public volatile bool PeerAcceptedListenMode;
-        /// <summary>
-        /// Wi-Fi Direct の確立の前から最初の転送の終わりまで、Wi-Fi の省電力モードを最大パフォーマンスに保つスコープ
-        /// (BeginWfdPowerHold。確立の失敗 / 中止 / 切り戻し / セッション終了 / 最初の転送の終わり / 無転送の時間切れで解放)。_sessionGate で保護する。
-        /// </summary>
-        public WirelessPowerBoost.Scope? WfdPowerHold;
-        /// <summary>確立後に転送が始まらなかった時に WfdPowerHold を解放するワンショット タイマー (保持中で転送が無い間だけ動かす)。_sessionGate で保護する。</summary>
-        public Timer? WfdPowerHoldTimer;
         /// <summary>RFCOMM のセッション トークン (V-02。CONNECT_REQ の承認で両端が共有。旧版の相手とは null)。_sessionGate で保護する。</summary>
         public string? RfcommToken;
         /// <summary>RFCOMM の暗号 (V-07。CONNECT_REQ の鍵交換で両端が導出。旧版の相手とは null)。_sessionGate で保護する。</summary>

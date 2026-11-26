@@ -1,10 +1,12 @@
 using System;
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace _1210M14R10;
 
@@ -444,6 +446,128 @@ internal static class E2ee
             {
                 throw new InvalidDataException("E2EE RFCOMM session is closed.");
             }
+        }
+    }
+}
+
+/// <summary>
+/// E2EE データフレーム ([長さ 4][暗号文][タグ 16]) を大きな読み出しバッファ (既定 512 KiB) 経由で一括先読みして切り出すリーダー。
+/// 未バッファの 2 回 ReadAsync (4 バイト + 本体) とチャンクごとの 4 回の stall.CancelAfter 登録 / 解除を排除し、
+/// バッファ内に必要バイト数がある間はカーネル遷移とタイマー操作を一切行わずにフレームを返す。
+/// ReceivePayloadAsync で本体と末尾の SHA-256 トレーラーの読み出しに同一インスタンスを共有することで、
+/// 先読み済みのトレーラーを取りこぼさずに復号できる。
+/// </summary>
+internal sealed class BufferedFrameReader : IDisposable
+{
+    /// <summary>既定の先読みバッファサイズ (512 KiB = 約 8 チャンク分)。</summary>
+    public const int DefaultBufferSize = 512 * 1024;
+
+    private readonly Stream _stream;
+    private readonly TimeSpan _stallTimeout;
+    private byte[]? _buffer;
+    private int _offset;
+    private int _count;
+
+    public BufferedFrameReader(Stream stream, TimeSpan stallTimeout, int bufferSize = DefaultBufferSize)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        _stream = stream;
+        _stallTimeout = stallTimeout;
+        _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(bufferSize, E2ee.FrameOverhead + 1024));
+    }
+
+    /// <summary>
+    /// E2EE のフレームを 1 つ読む (frame の先頭へ [長さ 4][暗号文][タグ 16])。暗号文の長さを返す。
+    /// 長さが 1 - maxLength の範囲外なら InvalidDataException。途中で切れたら EndOfStreamException。
+    /// </summary>
+    public async ValueTask<int> ReadSealedFrameAsync(byte[] frame, int maxLength, CancellationTokenSource stall)
+    {
+        await ReadExactAsync(frame.AsMemory(0, E2ee.LengthPrefixSize), stall).ConfigureAwait(false);
+        int length = BinaryPrimitives.ReadInt32BigEndian(frame.AsSpan(0, E2ee.LengthPrefixSize));
+        if (length <= 0 || length > maxLength || length + E2ee.FrameOverhead > frame.Length)
+        {
+            throw new InvalidDataException("E2EE data frame has an invalid length.");
+        }
+
+        await ReadExactAsync(frame.AsMemory(E2ee.LengthPrefixSize, length + E2ee.TagSize), stall).ConfigureAwait(false);
+        return length;
+    }
+
+    /// <summary>
+    /// destination がいっぱいになるまで読む。バッファ内に必要分が揃っていればシステムコールもタイマー操作も呼ばない。
+    /// ネットワーク待ちが発生した間だけ stall に無通信タイムアウトを掛ける。
+    /// </summary>
+    public async ValueTask ReadExactAsync(Memory<byte> destination, CancellationTokenSource stall)
+    {
+        byte[] buffer = _buffer ?? throw new ObjectDisposedException(nameof(BufferedFrameReader));
+        int filled = 0;
+        int needed = destination.Length;
+        if (needed == 0)
+        {
+            return;
+        }
+
+        // 先読み済みのバッファから先に渡す (カーネル遷移・タイマー操作なし)。
+        stall.Token.ThrowIfCancellationRequested();
+        if (_count > 0)
+        {
+            int take = Math.Min(_count, needed);
+            buffer.AsSpan(_offset, take).CopyTo(destination.Span);
+            _offset += take;
+            _count -= take;
+            filled += take;
+            if (filled == needed)
+            {
+                return;
+            }
+        }
+
+        _offset = 0;
+        bool timerArmed = false;
+        try
+        {
+            while (filled < needed)
+            {
+                stall.CancelAfter(_stallTimeout);
+                timerArmed = true;
+                int read = await _stream.ReadAsync(buffer.AsMemory(0, buffer.Length), stall.Token).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    throw new EndOfStreamException("Sender closed the data connection early.");
+                }
+
+                int take = Math.Min(read, needed - filled);
+                buffer.AsSpan(0, take).CopyTo(destination.Span.Slice(filled, take));
+                filled += take;
+                if (read > take)
+                {
+                    _offset = take;
+                    _count = read - take;
+                }
+            }
+        }
+        finally
+        {
+            if (timerArmed)
+            {
+                try
+                {
+                    stall.CancelAfter(Timeout.InfiniteTimeSpan);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // 呼び出し側で既に破棄されている場合は無視する。
+                }
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        byte[]? buf = Interlocked.Exchange(ref _buffer, null);
+        if (buf != null)
+        {
+            ArrayPool<byte>.Shared.Return(buf);
         }
     }
 }

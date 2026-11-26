@@ -22,8 +22,13 @@ rem     (not a draft) and has all assets. vpk can exit with 0 even when its
 rem     last step (draft -> published) failed, e.g. on a DNS error. A draft
 rem     that has all assets is published with gh (up to 5 tries).
 rem
-rem  Usage : make_velopack_release.bat <version> [/upload <repo url>] [/nopause]
+rem  Usage : make_velopack_release.bat <version> [/full] [/upload <repo url>] [/nopause]
+rem          default: lightweight core installer (Python runtime is built separately
+rem                   as Releases\vision-runtime-win-x64.zip for optional download)
+rem          /full  : bundle embeddable Python runtime inside the installer
+rem          /core  : explicit alias for the default lightweight core mode
 rem          example: make_velopack_release.bat 1.0.1
+rem          example: make_velopack_release.bat 1.0.1 /full
 rem          example: make_velopack_release.bat 1.0.1 /upload https://github.com/owner/name
 rem          /upload reads the GitHub token from the GITHUB_TOKEN environment
 rem          variable (a token with "contents: write" on that repository).
@@ -46,7 +51,7 @@ set "M14_VERSION="
 set "M14_REPO="
 set "M14_UPLOAD=0"
 set "M14_NOPAUSE=0"
-set "M14_CORE=0"
+set "M14_CORE=1"
 set "M14_EXIT_CODE=0"
 
 :parse_args
@@ -58,6 +63,11 @@ if /i "%~1"=="/nopause" (
 )
 if /i "%~1"=="/core" (
     set "M14_CORE=1"
+    shift
+    goto :parse_args
+)
+if /i "%~1"=="/full" (
+    set "M14_CORE=0"
     shift
     goto :parse_args
 )
@@ -175,14 +185,22 @@ for %%F in (vision_engine.py settings.json hand_landmarker.task THIRD_PARTY_NOTI
 )
 
 if "%M14_CORE%"=="1" (
-    echo [ INFO ] /core: omitting bundled Python runtime from the installer ^(on-demand pack mode^).
+    echo [ INFO ] Core mode ^(default^): omitting bundled Python runtime from the installer ^(separate gesture pack^).
     if exist "%M14_OUTDIR%\hand_landmarker.task" del /q "%M14_OUTDIR%\hand_landmarker.task"
     if not exist "%M14_RELEASEDIR%" mkdir "%M14_RELEASEDIR%"
     call "%M14_SCRIPTDIR%prepare_python_runtime.bat" /nopause /ifneeded
     if not errorlevel 1 (
         echo [ WAIT ] Creating %M14_RELEASEDIR%\vision-runtime-win-x64.zip ...
-        tar -a -c -f "%M14_RELEASEDIR%\vision-runtime-win-x64.zip" -C "%M14_SCRIPTDIR%" python_runtime
-        if not errorlevel 1 echo [ OK ] Created: %M14_RELEASEDIR%\vision-runtime-win-x64.zip
+        if exist "%M14_OUTDIR%_vision_stage" rmdir /s /q "%M14_OUTDIR%_vision_stage"
+        robocopy "python_runtime" "%M14_OUTDIR%_vision_stage\python" /E /NFL /NDL /NJH /NJS /NP /XD __pycache__ /XF *.pyc >nul
+        if not errorlevel 8 (
+            if exist "%M14_OUTDIR%_vision_stage\python\bundle_python_sha256.txt" del /q "%M14_OUTDIR%_vision_stage\python\bundle_python_sha256.txt"
+            if exist "%M14_OUTDIR%_vision_stage\python\python_requirements.txt" del /q "%M14_OUTDIR%_vision_stage\python\python_requirements.txt"
+            if exist "hand_landmarker.task" copy /y "hand_landmarker.task" "%M14_OUTDIR%_vision_stage\python\" >nul
+            tar -a -c -f "%M14_RELEASEDIR%\vision-runtime-win-x64.zip" -C "%M14_OUTDIR%_vision_stage" python
+            if not errorlevel 1 echo [ OK ] Created: %M14_RELEASEDIR%\vision-runtime-win-x64.zip
+        )
+        if exist "%M14_OUTDIR%_vision_stage" rmdir /s /q "%M14_OUTDIR%_vision_stage"
     )
 ) else (
     call "%M14_SCRIPTDIR%prepare_python_runtime.bat" /nopause /ifneeded
@@ -240,6 +258,14 @@ if "%M14_UPLOAD%"=="1" (
         echo [ FAIL ] vpk upload failed.
         set "M14_EXIT_CODE=1"
         goto :finish
+    )
+    if "%M14_CORE%"=="1" (
+        call :upload_vision_pack
+        if errorlevel 1 (
+            echo [ FAIL ] Failed to upload vision-runtime-win-x64.zip to GitHub Releases.
+            set "M14_EXIT_CODE=1"
+            goto :finish
+        )
     )
     call :verify_release
     if errorlevel 1 (
@@ -339,3 +365,27 @@ if not defined M14_DRAFT echo [ WARN ] Could not read v%M14_VERSION% from GitHub
 rem About 5 seconds. timeout.exe is not used: it fails when the input is redirected.
 ping -n 6 127.0.0.1 >nul
 goto :verify_loop
+
+rem ----------------------------------------------------------------------
+rem :upload_vision_pack
+rem  Attaches Releases\vision-runtime-win-x64.zip to the GitHub Release
+rem  v<version> via gh CLI so the lightweight core installer can download
+rem  the optional gesture pack on demand.
+rem ----------------------------------------------------------------------
+:upload_vision_pack
+set "M14_VISION_ZIP=%M14_RELEASEDIR%\vision-runtime-win-x64.zip"
+if not exist "%M14_VISION_ZIP%" (
+    echo [ WARN ] %M14_VISION_ZIP% not found. Skipping separate gesture pack upload.
+    exit /b 0
+)
+set "M14_REPO_SLUG=%M14_REPO:https://github.com/=%"
+where gh >nul 2>&1
+if errorlevel 1 (
+    echo [ FAIL ] gh - GitHub CLI - not found. Cannot upload vision-runtime-win-x64.zip.
+    exit /b 1
+)
+echo [ WAIT ] Uploading %M14_VISION_ZIP% to v%M14_VERSION% ...
+gh release upload "v%M14_VERSION%" "%M14_VISION_ZIP%" -R "%M14_REPO_SLUG%" --clobber
+if errorlevel 1 exit /b 1
+echo [ OK ] Uploaded: vision-runtime-win-x64.zip
+exit /b 0

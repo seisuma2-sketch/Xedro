@@ -42,6 +42,7 @@ public partial class MainWindow
     private readonly List<string> _settingsCameraNames = new();
     // 通信経路のモード (RouteStable / RouteTurbo / RoutePowerSave / RouteBluetooth)。settings.json の値がどれにも当てはまらなければ null (手で書いた値を保つ)。
     private string? _settingsRouteMode;
+    private bool _settingsAllowLanPath;
     private bool _settingsAlternateHudKeys;
     private bool _settingsBroadcastMode;
     private bool _settingsTransferBoost;
@@ -235,6 +236,7 @@ public partial class MainWindow
         _settingsPhotoCustomDirectory = _settings.Receive.PhotoCustomDirectory ?? "";
         _settingsPhotoByPeer = _settings.Receive.AutoSortByPeer;
         _settingsRouteMode = DetectRouteMode(_settings.Network);
+        _settingsAllowLanPath = _settings.Network.AllowLanPath;
         _settingsAlternateHudKeys = _settings.Hook.AlternateHudKeysEnabled;
         _settingsBroadcastMode = _settings.Network.BroadcastModeEnabled;
         _settingsTransferBoost = _settings.Network.TransferBoostEnabled;
@@ -252,6 +254,7 @@ public partial class MainWindow
         _settingsPhotoSubFolderUpdating = false;
         UpdateSettingsPhotoSection();
         UpdateSettingsRouteButtons();
+        UpdateSettingsAllowLanButtons();
         UpdateSettingsBroadcastButtons();
         UpdateSettingsTransferBoostButtons();
         UpdateSettingsPowerOverlayBoostButtons();
@@ -661,12 +664,32 @@ public partial class MainWindow
         SetSettingsChoice(SettingsRouteBluetooth, bluetooth);
         SettingsRouteText.Text = _settingsRouteMode switch
         {
-            RouteStable => "安定モード (推奨): 接続直後に Wi-Fi Direct へ切り替えて切断まで維持し、10-15 MB/s を息継ぎなく保つ深さ (約 1 MB) で送ります。Wi-Fi Direct を確立できない時は Bluetooth では送らずに中止して知らせます。",
-            RouteTurbo => "超高速ターボ: 安定モードと同じく Wi-Fi Direct でしか送らず、約 4 MB の先読みと 4 MB のソケット バッファで 20 MB/s 以上を狙います。転送中は省電力制限を外し、優先度も上げるため消費電力は増えます (転送が終われば元に戻ります)。",
+            RouteStable => "安定モード (推奨): 接続直後に Wi-Fi Direct へ切り替えて切断まで維持し、パイプライン約 1 MB / ソケット バッファ 4 MB で安定転送します。高速経路を確立できない時は Bluetooth では送らずに中止して知らせます。",
+            RouteTurbo => "超高速ターボ: 高速経路 (Wi-Fi Direct / LAN) でしか送らず、約 4 MB の先読みと 8 MB のソケット バッファで最高速を狙います。転送中は省電力制限を外し、優先度も上げるため消費電力は増えます (転送が終われば元に戻ります)。",
             RoutePowerSave => "省電力: 1 MiB 以上のファイルの時だけ Wi-Fi Direct へ切り替え、使わない時間が 20 秒続くと Bluetooth に戻して Wi-Fi を休ませます。小さいファイルは Bluetooth で送ります。",
             RouteBluetooth => "Bluetooth のみ: Wi-Fi Direct を使いません (Wi-Fi Direct 非対応の PC 向け)。大きなファイルは時間がかかります。",
             _ => "[ INFO ] settings.json に手で書いた組み合わせです。ボタンを選んで保存するとその値に置き換えます。",
         };
+    }
+
+    private void SettingsAllowLanButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsAllowLanPath = value == "on";
+            UpdateSettingsAllowLanButtons();
+        }
+    }
+
+    private void UpdateSettingsAllowLanButtons()
+    {
+        SettingsAllowLanOff.Content = (!_settingsAllowLanPath ? "● " : "○ ") + "OFF (Wi-Fi Direct 基本)";
+        SettingsAllowLanOn.Content = (_settingsAllowLanPath ? "● " : "○ ") + "ON (LAN 優先・WFD 自動フォールバック)";
+        SetSettingsChoice(SettingsAllowLanOff, !_settingsAllowLanPath);
+        SetSettingsChoice(SettingsAllowLanOn, _settingsAllowLanPath);
+        SettingsAllowLanText.Text = _settingsAllowLanPath
+            ? "ON: 同じ Wi-Fi ルーター / 有線 LAN につながっている時は LAN を優先して高速転送 (5GHz / 有線で 30-100 MB/s 級) し、LAN が届かない環境では自動で Wi-Fi Direct へフォールバックします (両方の PC で ON にしてください)。"
+            : "OFF (既定): 通常の LAN を使わず、ルーター不要の Wi-Fi Direct (+ Bluetooth) のみで通信します。";
     }
 
     /// <summary>選んだモードを settings.json の値へ書き込む (null = 手で書いた値を変えない)。</summary>
@@ -807,12 +830,19 @@ public partial class MainWindow
         SetSettingsChoice(SettingsVisionEnabledOn, _settingsVisionEnabled);
 
         bool hasPython = PythonLocator.Find(_settings.Vision.PythonExecutable, out _) != null;
-        SettingsVisionRuntimeRow.Visibility = _settingsVisionEnabled && !hasPython ? Visibility.Visible : Visibility.Collapsed;
+        bool hasBundled = VisionRuntimeInstaller.IsBundledRuntimePresent();
+        // 軽量コア版でランタイム未導入の場合は、OFF のままでも別ダウンロード導線を表示する。
+        SettingsVisionRuntimeRow.Visibility = !hasPython ? Visibility.Visible : Visibility.Collapsed;
+        SettingsVisionRuntimeStatusText.Text = hasPython
+            ? hasBundled
+                ? "[ OK ] ジェスチャーパック導入済み (Python ランタイム利用可能)"
+                : "[ OK ] システムの Python ランタイムを検出済み"
+            : "[ INFO ] 軽量コア版: ジェスチャーパックは未導入です (使いたい場合のみ別ダウンロードできます)";
         SettingsVisionEnabledText.Text = _settingsVisionEnabled
             ? hasPython
                 ? "ON: 装填時などに Web カメラと Python エンジンが起動し、スロー送信・仮想デスクトップ切替が使えます。"
-                : "[ WARN ] Python ランタイムが見つかりません。上のボタンからジェスチャーパックをオンデマンド導入してください。"
-            : "OFF: カメラと Python エンジンを一切起動しません。マウス・ドラッグ＆ドロップでのファイル共有のみを使う場合は OFF が推奨です。";
+                : "[ WARN ] ジェスチャーパックが未導入のため、このまま保存してもカメラ認識は起動できません。上のボタンからダウンロードしてください。"
+            : "OFF (既定): カメラと Python エンジンを一切起動しません。ファイル共有のみを使う場合は OFF のままで軽量に動作します。";
     }
 
     private async void SettingsVisionRuntimeDownloadButton_Click(object sender, RoutedEventArgs e)
@@ -838,6 +868,7 @@ public partial class MainWindow
                 url, expectedSha256: null, progress, System.Threading.CancellationToken.None).ConfigureAwait(true);
             if (succeeded)
             {
+                _settingsVisionEnabled = true;
                 SettingsStatusText.Text = "[ OK ] ジェスチャーパックを UserData\\python へ導入しました。「保存」で有効化できます。";
                 AppendEvent("[ OK ] VISION runtime pack installed on demand");
                 UpdateSettingsVisionEnabledButtons();
@@ -1079,6 +1110,7 @@ public partial class MainWindow
         long oldMinFileBytes = network.WifiDirectMinFileBytes;
         double oldIdleTeardown = network.WifiDirectIdleTeardownSeconds;
         string oldSpeedMode = network.TransferSpeedMode;
+        bool oldAllowLanPath = network.AllowLanPath;
         bool oldAlternateHudKeys = _settings.Hook.AlternateHudKeysEnabled;
         bool oldBroadcastMode = network.BroadcastModeEnabled;
         bool oldTransferBoost = network.TransferBoostEnabled;
@@ -1099,6 +1131,7 @@ public partial class MainWindow
         receive.PhotoCustomDirectory = _settingsPhotoCustomDirectory.Trim();
         receive.AutoSortByPeer = _settingsPhotoByPeer;
         ApplyRouteMode(network, _settingsRouteMode);
+        network.AllowLanPath = _settingsAllowLanPath;
         _settings.Hook.AlternateHudKeysEnabled = _settingsAlternateHudKeys;
         network.BroadcastModeEnabled = _settingsBroadcastMode;
         // 転送ブーストは P2P エンジンが転送を始めるたびにこの値を読むため、保存した時点で次の転送から反映される。
@@ -1129,6 +1162,7 @@ public partial class MainWindow
             network.WifiDirectMinFileBytes = oldMinFileBytes;
             network.WifiDirectIdleTeardownSeconds = oldIdleTeardown;
             network.TransferSpeedMode = oldSpeedMode;
+            network.AllowLanPath = oldAllowLanPath;
             _settings.Hook.AlternateHudKeysEnabled = oldAlternateHudKeys;
             network.BroadcastModeEnabled = oldBroadcastMode;
             network.TransferBoostEnabled = oldTransferBoost;
@@ -1149,6 +1183,7 @@ public partial class MainWindow
         bool routeChanged = network.WifiDirectEnabled != oldWifiDirectEnabled ||
                             network.WifiDirectMinFileBytes != oldMinFileBytes ||
                             network.WifiDirectIdleTeardownSeconds != oldIdleTeardown ||
+                            network.AllowLanPath != oldAllowLanPath ||
                             !string.Equals(network.TransferSpeedMode, oldSpeedMode, StringComparison.Ordinal);
         if (routeChanged)
         {
@@ -1161,6 +1196,7 @@ public partial class MainWindow
         AppendEvent("[ OK ] SETTINGS saved (camera " + _settingsCameraIndex.ToString(CultureInfo.InvariantCulture) +
                     ", sensitivity " + _settingsSensitivity +
                     ", route " + FormatRouteMode(DetectRouteMode(network)) +
+                    ", lan " + (network.AllowLanPath ? "on" : "off") +
                     ", alternate HUD keys " + (_settingsAlternateHudKeys ? "on" : "off") +
                     ", broadcast " + (_settingsBroadcastMode ? "on" : "off") +
                     ", transfer boost " + (_settingsTransferBoost ? "on" : "off") +

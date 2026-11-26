@@ -1015,7 +1015,16 @@ class VisionEngine:
         self.active_fps = float(vision.get("active_fps", 15.0)) or self.target_fps
         self.sleep_timeout = float(vision.get("sleep_timeout_seconds", 10.0))
         model_path = str(vision.get("model_path", "hand_landmarker.task"))
-        self.model_path = model_path if os.path.isabs(model_path) else os.path.join(APP_DIR, model_path)
+        if os.path.isabs(model_path):
+            self.model_path = model_path
+        else:
+            # コア版 + 別ダウンロード (UserData\python\hand_landmarker.task) と同梱版 (APP_DIR\hand_landmarker.task) の両方に対応。
+            py_dir = os.path.dirname(os.path.abspath(sys.executable))
+            candidates = (
+                os.path.join(APP_DIR, model_path),
+                os.path.join(py_dir, model_path),
+            )
+            self.model_path = next((p for p in candidates if os.path.isfile(p)), candidates[1] if os.path.isdir(py_dir) else candidates[0])
         self.vision_addr = (LOOPBACK, int(network.get("udp_vision_port", 50060)))
         self.command_port = int(network.get("udp_command_port", 50061))
 

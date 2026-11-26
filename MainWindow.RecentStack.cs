@@ -32,8 +32,8 @@ public partial class MainWindow
     // ホイールで選んでいる件 (-1 = 選んでいない)。表示中だけ有効。
     private int _recentToastIndex = -1;
 
-    /// <summary>コピーの通知 (WM_CLIPBOARDUPDATE) を受けるか: スクショ即装填か、テキストの履歴のどちらかが ON。</summary>
-    private bool ClipboardWatchWanted => (FeatureFlags.EnableAutoLoadScreenshot && _settings.Ui.AutoLoadScreenshot) || _settings.Ui.RecentClipboard;
+    /// <summary>コピーの通知 (WM_CLIPBOARDUPDATE) を受けるか: テキスト履歴 (3連スマート・スタック) が ON の間だけ監視する。</summary>
+    private bool ClipboardWatchWanted => _settings.Ui.RecentClipboard;
 
     /// <summary>装填に成功した時 (LoadDeckItems の最後): 履歴の先頭に入れる。履歴からの再装填は入れ直さない (先頭へ移すのは再装填側)。</summary>
     private void RecordRecentDeck(string[] items, string source)
