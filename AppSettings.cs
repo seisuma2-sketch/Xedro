@@ -616,6 +616,27 @@ public sealed class UiSettings
     /// PC の解像度や好みに依存するため HotSync では同期しない。設定画面または右クリックメニューで切り替えると即座に反映して保存する。
     /// </summary>
     public string OrbSizePreset { get; set; } = OrbSizePresets.Medium;
+
+    /// <summary>
+    /// Standard Edition のフル画面上段ワークスペースの表示モード (StandardWorkspaceModes):
+    /// "Split" (2分割: 左=一時ファイル置き場 / 右=最近の履歴・既定) または "Wide" (ワイド: 上段=広い一時置き場 / 下段右=履歴・イベント切替)。
+    /// </summary>
+    public string StandardWorkspaceMode { get; set; } = StandardWorkspaceModes.Split;
+}
+
+/// <summary>ui.standard_workspace_mode の値 (Standard Edition のフル画面上段レイアウト)。</summary>
+public static class StandardWorkspaceModes
+{
+    public const string Split = "Split";
+    public const string Wide = "Wide";
+
+    /// <summary>大文字小文字を吸収して正規のモード名を返す (不明な値は Split)。</summary>
+    public static string Normalize(string? value)
+    {
+        return string.Equals(value?.Trim(), Wide, StringComparison.OrdinalIgnoreCase)
+            ? Wide
+            : Split;
+    }
 }
 
 /// <summary>ui.orb_size_preset の値と直径 (DIP)。</summary>

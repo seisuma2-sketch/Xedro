@@ -137,6 +137,211 @@
                             </Grid>
                         </Border>
 
+                        <!-- STANDARD WORKSPACE ブロック (Standard Edition のみ表示): 一時ファイル置き場 + 最近の履歴 (2分割 / ワイド切替) + 転送中ライブ速度モニタ -->
+                        <Border x:Name="StandardWorkspacePanel"
+                                Grid.Row="0"
+                                Visibility="Collapsed"
+                                Style="{StaticResource BlockPanel}"
+                                Padding="14,10,14,12">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <!-- 上段ヘッダー: タイトル + [ 2分割 | ワイド ] 切替 -->
+                                <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="WorkspaceModeSplitButton"
+                                                Content="2分割"
+                                                Style="{StaticResource PrimaryButton}"
+                                                Height="26"
+                                                Padding="12,0"
+                                                FontSize="12"
+                                                Click="WorkspaceModeSplitButton_Click"
+                                                ToolTip="左に一時ファイル置き場、右に最近の送受信履歴を並べて表示します" />
+                                        <Button x:Name="WorkspaceModeWideButton"
+                                                Content="ワイド"
+                                                Style="{StaticResource ChromeButton}"
+                                                Height="26"
+                                                Padding="12,0"
+                                                FontSize="12"
+                                                Click="WorkspaceModeWideButton_Click"
+                                                ToolTip="上段を一時ファイル置き場として広く使い、下段右を履歴 / イベント切替にします" />
+                                    </StackPanel>
+                                    <TextBlock Text="ワークスペース" Style="{StaticResource TextSection}" Margin="0" VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <!-- 通常時コンテンツ (2分割 / ワイド共通コンテナ) -->
+                                <Grid x:Name="WorkspaceContentGrid" Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition x:Name="WorkspaceShelfColDef" Width="*" />
+                                        <ColumnDefinition x:Name="WorkspaceSpacerColDef" Width="12" />
+                                        <ColumnDefinition x:Name="WorkspaceHistoryColDef" Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 左: 一時ファイル置き場 (クイック棚 / Drop Shelf 連動) -->
+                                    <Border x:Name="WorkspaceShelfCard"
+                                            Grid.Column="0"
+                                            Style="{StaticResource MiniBlock}"
+                                            Padding="12,10"
+                                            AllowDrop="True"
+                                            DragEnter="WorkspaceShelf_DragOver"
+                                            DragOver="WorkspaceShelf_DragOver"
+                                            Drop="WorkspaceShelf_Drop">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                            </Grid.RowDefinitions>
+
+                                            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="追加" Style="{StaticResource ChromeButton}" Height="24" Padding="9,0" FontSize="11.5" Click="WorkspaceShelfAddButton_Click" ToolTip="一時ファイル置き場にファイルを追加" />
+                                                    <Button x:Name="WorkspaceShelfSendAllButton" Content="一括送信" Style="{StaticResource PrimaryButton}" Height="24" Padding="10,0" FontSize="11.5" IsEnabled="False" Click="WorkspaceShelfSendAllButton_Click" ToolTip="置いている全ファイルを送信デッキへ装填 (接続中ならそのまま送信)" />
+                                                    <Button x:Name="WorkspaceShelfClearButton" Content="クリア" Style="{StaticResource ChromeButton}" Height="24" Padding="9,0" FontSize="11.5" IsEnabled="False" Click="WorkspaceShelfClearButton_Click" ToolTip="一時ファイル置き場を空にする" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="一時ファイル置き場" Style="{StaticResource TextUi}" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource BrushText}" />
+                                                    <TextBlock x:Name="WorkspaceShelfCountText" Text="0 件" Style="{StaticResource TextDim}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </DockPanel>
+
+                                            <!-- 空状態のドロップ受け皿 -->
+                                            <Grid x:Name="WorkspaceShelfEmptyHint"
+                                                  Grid.Row="1"
+                                                  Cursor="Hand"
+                                                  MouseLeftButtonUp="WorkspaceShelfEmptyHint_MouseLeftButtonUp"
+                                                  ToolTip="クリックまたはドラッグ &amp; ドロップで仮置き">
+                                                <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource BrushBackground}" Stroke="{DynamicResource BrushLine}" StrokeThickness="1.5" StrokeDashArray="4 3" />
+                                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14">
+                                                    <TextBlock Text="一時的にファイルを置いておけます" Style="{StaticResource TextUi}" FontSize="13.5" FontWeight="Bold" HorizontalAlignment="Center" />
+                                                    <TextBlock Text="複数ファイル・フォルダをドラッグ &amp; ドロップ、またはクリックして追加" Style="{StaticResource TextDim}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- ストック済み項目一覧 -->
+                                            <ScrollViewer x:Name="WorkspaceShelfScroll"
+                                                          Grid.Row="1"
+                                                          Visibility="Collapsed"
+                                                          VerticalScrollBarVisibility="Auto"
+                                                          HorizontalScrollBarVisibility="Disabled"
+                                                          Focusable="False">
+                                                <ItemsControl x:Name="WorkspaceShelfList" Focusable="False">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate DataType="{x:Type local:WorkspaceShelfRow}">
+                                                            <Border CornerRadius="6" Background="{DynamicResource BrushBackground}" BorderBrush="{DynamicResource BrushLine}" BorderThickness="1" Padding="8,6" Margin="0,0,0,6">
+                                                                <DockPanel LastChildFill="True">
+                                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <Button Content="装填" Style="{StaticResource ChromeButton}" Height="24" Padding="8,0" FontSize="11.5" Tag="{Binding FilePath, Mode=OneTime}" Click="WorkspaceShelfLoadOneButton_Click" ToolTip="この項目を下の送信デッキへ装填する" />
+                                                                        <Button Content="×" Style="{StaticResource ChromeButton}" Height="24" Padding="7,0" FontSize="11.5" Tag="{Binding Id, Mode=OneTime}" Click="WorkspaceShelfRemoveOneButton_Click" ToolTip="一時置き場から外す" />
+                                                                    </StackPanel>
+                                                                    <Border DockPanel.Dock="Left" CornerRadius="4" Background="{DynamicResource BrushSurfaceRaised}" BorderBrush="{DynamicResource BrushLine}" BorderThickness="1" Padding="6,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding KindTag, Mode=OneTime}" Style="{StaticResource TextMono}" FontSize="10.5" Foreground="{DynamicResource BrushAccentBright}" />
+                                                                    </Border>
+                                                                    <StackPanel VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding DisplayName, Mode=OneTime}" Style="{StaticResource TextUi}" FontSize="12.5" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" />
+                                                                        <TextBlock Text="{Binding DetailText, Mode=OneTime}" Style="{StaticResource TextDim}" FontSize="11" />
+                                                                    </StackPanel>
+                                                                </DockPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- 右 (2分割モードのみ表示): 最近の送受信履歴 -->
+                                    <Border x:Name="WorkspaceHistoryCard"
+                                            Grid.Column="2"
+                                            Style="{StaticResource MiniBlock}"
+                                            Padding="12,10">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="*" />
+                                            </Grid.RowDefinitions>
+
+                                            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                                                <Button DockPanel.Dock="Right" Content="全履歴" Style="{StaticResource ChromeButton}" Height="24" Padding="9,0" FontSize="11.5" Click="HistoryButton_Click" ToolTip="送受信ヒストリー台帳ウィンドウを開く" />
+                                                <TextBlock Text="最近の送受信履歴" Style="{StaticResource TextUi}" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource BrushText}" VerticalAlignment="Center" />
+                                            </DockPanel>
+
+                                            <TextBlock x:Name="WorkspaceHistoryEmptyText"
+                                                       Grid.Row="1"
+                                                       Text="まだ送受信履歴はありません。&#x0a;ファイルを送受信するとここに表示されます。"
+                                                       Style="{StaticResource TextDim}"
+                                                       FontSize="12.5"
+                                                       TextAlignment="Center"
+                                                       TextWrapping="Wrap"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center" />
+
+                                            <ScrollViewer x:Name="WorkspaceHistoryScroll"
+                                                          Grid.Row="1"
+                                                          Visibility="Collapsed"
+                                                          VerticalScrollBarVisibility="Auto"
+                                                          HorizontalScrollBarVisibility="Disabled"
+                                                          Focusable="False">
+                                                <ItemsControl x:Name="WorkspaceHistoryList" Focusable="False">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate DataType="{x:Type local:WorkspaceHistoryRow}">
+                                                            <Border CornerRadius="6" Background="{DynamicResource BrushBackground}" BorderBrush="{DynamicResource BrushLine}" BorderThickness="1" Padding="8,6" Margin="0,0,0,6">
+                                                                <DockPanel LastChildFill="True">
+                                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <Button Content="開く" Style="{StaticResource ChromeButton}" Height="24" Padding="8,0" FontSize="11.5" IsEnabled="{Binding CanOpen, Mode=OneTime}" Tag="{Binding Entry, Mode=OneTime}" Click="WorkspaceHistoryOpenButton_Click" />
+                                                                        <Button Content="再送" Style="{StaticResource ChromeButton}" Height="24" Padding="8,0" FontSize="11.5" Tag="{Binding Entry, Mode=OneTime}" Click="WorkspaceHistoryResendButton_Click" />
+                                                                    </StackPanel>
+                                                                    <Border DockPanel.Dock="Left" CornerRadius="4" Background="{DynamicResource BrushSurfaceRaised}" BorderBrush="{DynamicResource BrushLine}" BorderThickness="1" Padding="5,2" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding DirectionBadge, Mode=OneTime}" Style="{StaticResource TextMono}" FontSize="10.5" Foreground="{DynamicResource BrushAccentBright}" />
+                                                                    </Border>
+                                                                    <StackPanel VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding DisplayName, Mode=OneTime}" Style="{StaticResource TextUi}" FontSize="12.5" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" />
+                                                                        <TextBlock Text="{Binding MetaText, Mode=OneTime}" Style="{StaticResource TextDim}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                                                                    </StackPanel>
+                                                                </DockPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+
+                                <!-- 転送中ライブ速度モニタ (送受信中のみ自動表示、完了後自動で戻る) -->
+                                <Border x:Name="WorkspaceLiveTransferPanel"
+                                        Grid.Row="1"
+                                        Visibility="Collapsed"
+                                        Style="{StaticResource MiniBlock}"
+                                        Padding="20,16">
+                                    <Grid>
+                                        <Button Content="ワークスペースへ戻る"
+                                                Style="{StaticResource ChromeButton}"
+                                                Height="26"
+                                                Padding="10,0"
+                                                FontSize="11.5"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Top"
+                                                Click="LiveTransferCloseButton_Click" />
+                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Stretch" Margin="0,12,0,0">
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <Border CornerRadius="4" Background="{DynamicResource BrushSurfaceRaised}" BorderBrush="{DynamicResource BrushAccentBright}" BorderThickness="1" Padding="8,2" Margin="0,0,10,0">
+                                                    <TextBlock x:Name="LiveTransferDirectionText" Text="送信中" Style="{StaticResource TextMono}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource BrushAccentBright}" />
+                                                </Border>
+                                                <TextBlock x:Name="LiveTransferRouteText" Text="WFD (Stable)" Style="{StaticResource TextDim}" FontSize="13" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="LiveTransferSpeedText" Text="-- MB/s" Style="{StaticResource TextMono}" FontSize="34" FontWeight="Bold" Foreground="{DynamicResource BrushAccentBright}" Margin="0,2,0,6" />
+                                            <TextBlock x:Name="LiveTransferFileText" Text="" Style="{StaticResource TextUi}" FontSize="14" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" Margin="0,0,0,10" />
+                                            <ProgressBar x:Name="LiveTransferProgressBar" Height="10" Minimum="0" Maximum="100" Value="0" Foreground="{DynamicResource BrushAccentBright}" Background="{DynamicResource BrushBackground}" BorderBrush="{DynamicResource BrushLine}" />
+                                            <TextBlock x:Name="LiveTransferDetailText" Text="" Style="{StaticResource TextDim}" FontSize="12.5" Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Border>
+
                         <!-- File received card (non-image files / ZIP). Overlays the top of the left column in both Standard and Gesture editions. -->
                         <Border x:Name="FileReceivedCard"
                                 Grid.Row="0"
@@ -228,12 +433,65 @@
                                 </Grid>
                             </Border>
 
-                            <!-- EVENTS ブロック: イベントログ (等幅) -->
+                            <!-- EVENTS / 下段履歴タブ ブロック (ワイドモード時のみ履歴・イベント切替) -->
                             <Border Grid.Column="2" Style="{StaticResource BlockPanel}">
-                                <StackPanel>
-                                    <TextBlock Text="イベント" Style="{StaticResource TextSection}" Margin="0,10,0,8" />
-                                    <TextBlock x:Name="EventLogText" Style="{StaticResource TextMono}" Foreground="{DynamicResource BrushTextDim}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" LineHeight="17" />
-                                </StackPanel>
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock x:Name="EventsHeaderText" Grid.Row="0" Text="イベント" Style="{StaticResource TextSection}" Margin="0,10,0,8" />
+
+                                    <StackPanel x:Name="WorkspaceBottomTabRow"
+                                                Grid.Row="0"
+                                                Visibility="Collapsed"
+                                                Orientation="Horizontal"
+                                                Margin="0,8,0,8">
+                                        <Button x:Name="BottomTabHistoryButton" Content="最近の履歴" Style="{StaticResource PrimaryButton}" Height="24" Padding="10,0" FontSize="11.5" Click="BottomTabHistoryButton_Click" />
+                                        <Button x:Name="BottomTabEventsButton" Content="イベント" Style="{StaticResource ChromeButton}" Height="24" Padding="10,0" FontSize="11.5" Click="BottomTabEventsButton_Click" />
+                                    </StackPanel>
+
+                                    <ScrollViewer x:Name="EventLogScroll"
+                                                  Grid.Row="1"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  Focusable="False">
+                                        <TextBlock x:Name="EventLogText" Style="{StaticResource TextMono}" Foreground="{DynamicResource BrushTextDim}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" LineHeight="17" />
+                                    </ScrollViewer>
+
+                                    <ScrollViewer x:Name="BottomHistoryScroll"
+                                                  Grid.Row="1"
+                                                  Visibility="Collapsed"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  Focusable="False">
+                                        <Grid>
+                                            <TextBlock x:Name="BottomHistoryEmptyText"
+                                                       Text="まだ送受信履歴はありません。"
+                                                       Style="{StaticResource TextDim}"
+                                                       FontSize="12"
+                                                       HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center" />
+                                            <ItemsControl x:Name="BottomHistoryList" Visibility="Collapsed" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type local:WorkspaceHistoryRow}">
+                                                        <Border CornerRadius="5" Background="{DynamicResource BrushBackground}" BorderBrush="{DynamicResource BrushLine}" BorderThickness="1" Padding="7,4" Margin="0,0,0,4">
+                                                            <DockPanel LastChildFill="True">
+                                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                    <Button Content="開く" Style="{StaticResource ChromeButton}" Height="22" Padding="7,0" FontSize="11" IsEnabled="{Binding CanOpen, Mode=OneTime}" Tag="{Binding Entry, Mode=OneTime}" Click="WorkspaceHistoryOpenButton_Click" />
+                                                                    <Button Content="再送" Style="{StaticResource ChromeButton}" Height="22" Padding="7,0" FontSize="11" Tag="{Binding Entry, Mode=OneTime}" Click="WorkspaceHistoryResendButton_Click" />
+                                                                </StackPanel>
+                                                                <TextBlock DockPanel.Dock="Left" Text="{Binding DirectionBadge, Mode=OneTime}" Style="{StaticResource TextMono}" FontSize="10.5" Foreground="{DynamicResource BrushAccentBright}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                                <TextBlock Text="{Binding DisplayName, Mode=OneTime}" Style="{StaticResource TextUi}" FontSize="12" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                            </DockPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Grid>
+                                    </ScrollViewer>
+                                </Grid>
                             </Border>
                         </Grid>
                     </Grid>

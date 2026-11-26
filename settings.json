@@ -99,6 +99,7 @@
     "orb_state_color_sync": true,
     "ui_theme": "Dark",
     "orb_size_preset": "Medium",
+    "standard_workspace_mode": "Split",
     "allow_pipe_auto_send": false
   },
   "receive": {

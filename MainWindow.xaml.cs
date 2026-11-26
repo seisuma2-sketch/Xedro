@@ -1094,6 +1094,7 @@ public partial class MainWindow : Window
         }
 
         UpdateThrowProgress(progress);
+        UpdateStandardLiveTransfer(progress);
     }
 
     private async void OnP2PFileReceived(FileReceivedEventArgs received)
@@ -1422,9 +1423,11 @@ public partial class MainWindow : Window
         }
 
         RadarPanel.Visibility = Visibility.Collapsed;
-        RadarRowDef.Height = new GridLength(0);
-        RadarSpacerRowDef.Height = new GridLength(0);
-        DeckEventsRowDef.Height = new GridLength(1, GridUnitType.Star);
+        StandardWorkspacePanel.Visibility = Visibility.Visible;
+        RadarRowDef.Height = new GridLength(1, GridUnitType.Star);
+        RadarSpacerRowDef.Height = new GridLength(14);
+        DeckEventsRowDef.Height = new GridLength(230);
+        InitializeStandardWorkspace();
 
         VisionPowerSectionTag.Text = "POWER";
         VisionPowerSectionTitle.Text = "電力";
