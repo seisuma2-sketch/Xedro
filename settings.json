@@ -1,7 +1,7 @@
 {
   "application": {
     "name": "1210M14R10",
-    "version": "1.6.6",
+    "version": "1.6.7",
     "log_level": "INFO"
   },
   "update": {
@@ -100,6 +100,7 @@
     "ui_theme": "Dark",
     "orb_size_preset": "Medium",
     "standard_workspace_mode": "Split",
+    "gesture_full_view_mode": "Radar",
     "allow_pipe_auto_send": false
   },
   "receive": {

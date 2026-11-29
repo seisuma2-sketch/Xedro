@@ -1419,6 +1419,7 @@ public partial class MainWindow : Window
     {
         if (AppEdition.IsGestureEdition)
         {
+            ApplyGestureFullViewMode(_settings.Ui.GestureFullViewMode, save: false);
             return;
         }
 
@@ -1428,6 +1429,8 @@ public partial class MainWindow : Window
         RadarSpacerRowDef.Height = new GridLength(14);
         DeckEventsRowDef.Height = new GridLength(230);
         InitializeStandardWorkspace();
+
+        SettingsGestureFullViewSection.Visibility = Visibility.Collapsed;
 
         VisionPowerSectionTag.Text = "POWER";
         VisionPowerSectionTitle.Text = "電力";

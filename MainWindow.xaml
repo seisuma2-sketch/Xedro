@@ -104,7 +104,17 @@
                                 MouseLeftButtonDown="RadarPanel_MouseLeftButtonDown">
                             <Grid>
                                 <TextBlock Text="ハンドレーダー" Style="{StaticResource TextSection}" Margin="18,14,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" />
-                                <TextBlock x:Name="RadarStatusText" Style="{StaticResource TextDim}" Margin="0,16,18,0" HorizontalAlignment="Right" VerticalAlignment="Top" />
+                                <StackPanel Orientation="Horizontal" Margin="0,12,18,0" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                    <TextBlock x:Name="RadarStatusText" Style="{StaticResource TextDim}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <Button x:Name="RadarToWorkspaceButton"
+                                            Content="ワークスペース"
+                                            Style="{StaticResource ChromeButton}"
+                                            Height="26"
+                                            Padding="10,0"
+                                            FontSize="11.5"
+                                            Click="RadarToWorkspaceButton_Click"
+                                            ToolTip="標準版と同じハイブリッドワークスペース (一時ファイル置き場＋最近の履歴) へ切り替えます" />
+                                </StackPanel>
                                 <!-- 認識しにくい理由 (暗すぎる / 遠い / 逆光で不安定)。カメラ稼働中に理由がある間だけ、背景付きの角丸の警告バッジで出す (OnVisionQualityChanged) -->
                                 <Border x:Name="RadarQualityBadge"
                                         Visibility="Collapsed"
@@ -168,6 +178,16 @@
                                                 FontSize="12"
                                                 Click="WorkspaceModeWideButton_Click"
                                                 ToolTip="上段を一時ファイル置き場として広く使い、下段右を履歴 / イベント切替にします" />
+                                        <Button x:Name="WorkspaceToRadarButton"
+                                                Content="ハンドレーダー"
+                                                Visibility="Collapsed"
+                                                Style="{StaticResource ChromeButton}"
+                                                Height="26"
+                                                Padding="10,0"
+                                                FontSize="11.5"
+                                                Margin="8,0,0,0"
+                                                Click="WorkspaceToRadarButton_Click"
+                                                ToolTip="ジェスチャー用のハンドレーダー表示へ戻します" />
                                     </StackPanel>
                                     <TextBlock Text="ワークスペース" Style="{StaticResource TextSection}" Margin="0" VerticalAlignment="Center" />
                                 </DockPanel>
@@ -899,6 +919,13 @@
                                         <StackPanel Orientation="Horizontal">
                                             <Button x:Name="SettingsIdleOrb" Style="{StaticResource SettingsChoiceButton}" Tag="idle:orb" Click="SettingsAppearanceToggle_Click" ToolTip="デスクトップにフローティングオーブを残す (ui.idle_form = orb)" />
                                             <Button x:Name="SettingsIdleEdge" Style="{StaticResource SettingsChoiceButton}" Tag="idle:edge" Click="SettingsAppearanceToggle_Click" ToolTip="画面の端に完全に隠す (ui.idle_form = edge)" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="SettingsGestureFullViewSection">
+                                            <TextBlock Text="フル画面の上段 UI (Gesture 版)" Style="{StaticResource SettingsToggleLabel}" Margin="0,12,0,6" />
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="SettingsGestureFullViewRadar" Style="{StaticResource SettingsChoiceButton}" Tag="gestureview:Radar" Click="SettingsAppearanceToggle_Click" ToolTip="ハンドレーダー (ジェスチャー UI) を表示する (ui.gesture_full_view_mode = Radar)" />
+                                                <Button x:Name="SettingsGestureFullViewWorkspace" Style="{StaticResource SettingsChoiceButton}" Tag="gestureview:Workspace" Click="SettingsAppearanceToggle_Click" ToolTip="標準版と同じハイブリッドワークスペース (一時ファイル置き場＋最近の履歴) を表示する (ui.gesture_full_view_mode = Workspace)" />
+                                            </StackPanel>
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>

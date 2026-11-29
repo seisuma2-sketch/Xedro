@@ -45,7 +45,7 @@ public partial class MainWindow
 
     private void InitializeStandardWorkspace()
     {
-        if (AppEdition.IsGestureEdition || _standardWorkspaceInitialized)
+        if (_standardWorkspaceInitialized)
         {
             return;
         }
@@ -72,18 +72,56 @@ public partial class MainWindow
             _historyStore.Changed += () => Dispatcher.InvokeAsync(RefreshStandardWorkspaceHistory);
         }
 
+        WorkspaceToRadarButton.Visibility = AppEdition.IsGestureEdition ? Visibility.Visible : Visibility.Collapsed;
         ApplyStandardWorkspaceMode(_settings.Ui.StandardWorkspaceMode, save: false);
         RefreshStandardWorkspaceShelf();
         RefreshStandardWorkspaceHistory();
     }
 
-    private void ApplyStandardWorkspaceMode(string? mode, bool save)
+    /// <summary>
+    /// Gesture Edition でフル画面の上段 UI を「ハンドレーダー (ジェスチャー UI)」と「ワークスペース (標準版 UI)」の間で切り替える。
+    /// Standard Edition では常にワークスペース表示となる。
+    /// </summary>
+    private void ApplyGestureFullViewMode(string? mode, bool save)
     {
-        if (AppEdition.IsGestureEdition)
+        if (!AppEdition.IsGestureEdition)
         {
             return;
         }
 
+        string normalized = GestureFullViewModes.Normalize(mode);
+        bool useWorkspace = string.Equals(normalized, GestureFullViewModes.Workspace, StringComparison.Ordinal);
+        _settings.Ui.GestureFullViewMode = normalized;
+
+        if (useWorkspace)
+        {
+            InitializeStandardWorkspace();
+            RadarPanel.Visibility = Visibility.Collapsed;
+            StandardWorkspacePanel.Visibility = Visibility.Visible;
+            ApplyStandardWorkspaceMode(_settings.Ui.StandardWorkspaceMode, save: false);
+            RefreshStandardWorkspaceShelf();
+            RefreshStandardWorkspaceHistory();
+        }
+        else
+        {
+            HideStandardLiveTransfer();
+            StandardWorkspacePanel.Visibility = Visibility.Collapsed;
+            RadarPanel.Visibility = Visibility.Visible;
+            // ハンドレーダー表示時は下段右をイベントログ固定へ戻す。
+            WorkspaceBottomTabRow.Visibility = Visibility.Collapsed;
+            EventsHeaderText.Visibility = Visibility.Visible;
+            BottomHistoryScroll.Visibility = Visibility.Collapsed;
+            EventLogScroll.Visibility = Visibility.Visible;
+        }
+
+        if (save)
+        {
+            _settings.TrySave(AppPaths.SettingsPath, out _);
+        }
+    }
+
+    private void ApplyStandardWorkspaceMode(string? mode, bool save)
+    {
         string normalized = StandardWorkspaceModes.Normalize(mode);
         bool isWide = string.Equals(normalized, StandardWorkspaceModes.Wide, StringComparison.Ordinal);
 
@@ -92,6 +130,16 @@ public partial class MainWindow
         // 上段ヘッダーの切替ボタンの強調状態を更新する。
         WorkspaceModeSplitButton.Style = (Style)FindResource(isWide ? "ChromeButton" : "PrimaryButton");
         WorkspaceModeWideButton.Style = (Style)FindResource(isWide ? "PrimaryButton" : "ChromeButton");
+
+        if (StandardWorkspacePanel.Visibility != Visibility.Visible)
+        {
+            if (save)
+            {
+                _settings.TrySave(AppPaths.SettingsPath, out _);
+            }
+
+            return;
+        }
 
         if (isWide)
         {
@@ -132,7 +180,7 @@ public partial class MainWindow
 
     private void RefreshStandardWorkspaceShelf()
     {
-        if (AppEdition.IsGestureEdition || _dropShelfStore == null)
+        if (!_standardWorkspaceInitialized || _dropShelfStore == null)
         {
             return;
         }
@@ -165,7 +213,7 @@ public partial class MainWindow
 
     private void RefreshStandardWorkspaceHistory()
     {
-        if (AppEdition.IsGestureEdition || _historyStore == null)
+        if (!_standardWorkspaceInitialized || _historyStore == null)
         {
             return;
         }
@@ -206,7 +254,7 @@ public partial class MainWindow
     /// </summary>
     private void UpdateStandardLiveTransfer(TransferProgress progress)
     {
-        if (AppEdition.IsGestureEdition || StandardWorkspacePanel.Visibility != Visibility.Visible)
+        if (StandardWorkspacePanel.Visibility != Visibility.Visible)
         {
             return;
         }
@@ -251,11 +299,6 @@ public partial class MainWindow
 
     private void HideStandardLiveTransfer()
     {
-        if (AppEdition.IsGestureEdition)
-        {
-            return;
-        }
-
         WorkspaceLiveTransferPanel.Visibility = Visibility.Collapsed;
         WorkspaceContentGrid.Visibility = Visibility.Visible;
     }
@@ -432,5 +475,18 @@ public partial class MainWindow
     {
         _liveTransferHideTimer?.Stop();
         HideStandardLiveTransfer();
+    }
+
+    private void RadarToWorkspaceButton_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        ApplyGestureFullViewMode(GestureFullViewModes.Workspace, save: true);
+        UpdateSettingsAppearanceSection();
+    }
+
+    private void WorkspaceToRadarButton_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyGestureFullViewMode(GestureFullViewModes.Radar, save: true);
+        UpdateSettingsAppearanceSection();
     }
 }

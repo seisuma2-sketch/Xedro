@@ -147,6 +147,12 @@ public partial class MainWindow
         SetSettingsChoice(SettingsIdleOrb, orbIdle);
         SettingsIdleEdge.Content = (orbIdle ? "○ " : "● ") + "画面端に完全に隠す";
         SetSettingsChoice(SettingsIdleEdge, !orbIdle);
+        if (AppEdition.IsGestureEdition)
+        {
+            string gestureView = GestureFullViewModes.Normalize(_settings.Ui.GestureFullViewMode);
+            SetThemeChoice(SettingsGestureFullViewRadar, "ハンドレーダー (ジェスチャー UI)", gestureView == GestureFullViewModes.Radar);
+            SetThemeChoice(SettingsGestureFullViewWorkspace, "ワークスペース (標準版 UI)", gestureView == GestureFullViewModes.Workspace);
+        }
     }
 
     private static void SetThemeChoice(Button button, string name, bool selected)
@@ -300,6 +306,9 @@ public partial class MainWindow
                 break;
             case "orbsize":
                 ApplyOrbSizePreset(value, save: true);
+                break;
+            case "gestureview":
+                ApplyGestureFullViewMode(value, save: true);
                 break;
             case "uitheme":
                 string next = UiThemes.Normalize(value);

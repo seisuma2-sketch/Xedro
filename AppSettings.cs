@@ -392,7 +392,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.6.6";
+    public string Version { get; set; } = "1.6.7";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -622,6 +622,27 @@ public sealed class UiSettings
     /// "Split" (2分割: 左=一時ファイル置き場 / 右=最近の履歴・既定) または "Wide" (ワイド: 上段=広い一時置き場 / 下段右=履歴・イベント切替)。
     /// </summary>
     public string StandardWorkspaceMode { get; set; } = StandardWorkspaceModes.Split;
+
+    /// <summary>
+    /// Gesture Edition のフル画面上段の表示切り替え (GestureFullViewModes):
+    /// "Radar" (ハンドレーダー・既定) または "Workspace" (標準版と同じハイブリッドワークスペース)。
+    /// </summary>
+    public string GestureFullViewMode { get; set; } = GestureFullViewModes.Radar;
+}
+
+/// <summary>ui.gesture_full_view_mode の値 (Gesture Edition のフル画面上段 UI 切替)。</summary>
+public static class GestureFullViewModes
+{
+    public const string Radar = "Radar";
+    public const string Workspace = "Workspace";
+
+    /// <summary>大文字小文字を吸収して正規のモード名を返す (不明な値は Radar)。</summary>
+    public static string Normalize(string? value)
+    {
+        return string.Equals(value?.Trim(), Workspace, StringComparison.OrdinalIgnoreCase)
+            ? Workspace
+            : Radar;
+    }
 }
 
 /// <summary>ui.standard_workspace_mode の値 (Standard Edition のフル画面上段レイアウト)。</summary>
