@@ -392,7 +392,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.6.7";
+    public string Version { get; set; } = "1.6.8";
     public string LogLevel { get; set; } = "INFO";
 }
 

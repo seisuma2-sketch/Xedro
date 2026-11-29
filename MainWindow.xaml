@@ -212,37 +212,37 @@
                                         <Grid>
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="*" />
                                             </Grid.RowDefinitions>
 
-                                            <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Button Content="追加" Style="{StaticResource ChromeButton}" Height="24" Padding="9,0" FontSize="11.5" Click="WorkspaceShelfAddButton_Click" ToolTip="一時ファイル置き場にファイルを追加" />
-                                                    <Button x:Name="WorkspaceShelfSendAllButton" Content="一括送信" Style="{StaticResource PrimaryButton}" Height="24" Padding="10,0" FontSize="11.5" IsEnabled="False" Click="WorkspaceShelfSendAllButton_Click" ToolTip="置いている全ファイルを送信デッキへ装填 (接続中ならそのまま送信)" />
-                                                    <Button x:Name="WorkspaceShelfClearButton" Content="クリア" Style="{StaticResource ChromeButton}" Height="24" Padding="9,0" FontSize="11.5" IsEnabled="False" Click="WorkspaceShelfClearButton_Click" ToolTip="一時ファイル置き場を空にする" />
-                                                </StackPanel>
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="一時ファイル置き場" Style="{StaticResource TextUi}" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource BrushText}" />
-                                                    <TextBlock x:Name="WorkspaceShelfCountText" Text="0 件" Style="{StaticResource TextDim}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" />
-                                                </StackPanel>
+                                            <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                                                <TextBlock x:Name="WorkspaceShelfCountText" DockPanel.Dock="Right" Text="0 件" Style="{StaticResource TextDim}" FontSize="12" VerticalAlignment="Center" />
+                                                <TextBlock Text="一時ファイル置き場" Style="{StaticResource TextUi}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource BrushText}" VerticalAlignment="Center" />
                                             </DockPanel>
+
+                                            <WrapPanel Grid.Row="1" HorizontalAlignment="Right" Margin="0,0,0,8">
+                                                <Button Content="追加" Style="{StaticResource ChromeButton}" Height="24" Padding="9,0" FontSize="11.5" Click="WorkspaceShelfAddButton_Click" ToolTip="一時ファイル置き場にファイルを追加" />
+                                                <Button x:Name="WorkspaceShelfSendAllButton" Content="一括送信" Style="{StaticResource PrimaryButton}" Height="24" Padding="10,0" FontSize="11.5" IsEnabled="False" Click="WorkspaceShelfSendAllButton_Click" ToolTip="置いている全ファイルを送信デッキへ装填 (接続中ならそのまま送信)" />
+                                                <Button x:Name="WorkspaceShelfClearButton" Content="クリア" Style="{StaticResource ChromeButton}" Height="24" Padding="9,0" FontSize="11.5" Margin="0" IsEnabled="False" Click="WorkspaceShelfClearButton_Click" ToolTip="一時ファイル置き場を空にする" />
+                                            </WrapPanel>
 
                                             <!-- 空状態のドロップ受け皿 -->
                                             <Grid x:Name="WorkspaceShelfEmptyHint"
-                                                  Grid.Row="1"
+                                                  Grid.Row="2"
                                                   Cursor="Hand"
                                                   MouseLeftButtonUp="WorkspaceShelfEmptyHint_MouseLeftButtonUp"
                                                   ToolTip="クリックまたはドラッグ &amp; ドロップで仮置き">
                                                 <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource BrushBackground}" Stroke="{DynamicResource BrushLine}" StrokeThickness="1.5" StrokeDashArray="4 3" />
-                                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14">
-                                                    <TextBlock Text="一時的にファイルを置いておけます" Style="{StaticResource TextUi}" FontSize="13.5" FontWeight="Bold" HorizontalAlignment="Center" />
-                                                    <TextBlock Text="複数ファイル・フォルダをドラッグ &amp; ドロップ、またはクリックして追加" Style="{StaticResource TextDim}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12">
+                                                    <TextBlock Text="ファイルを仮置きできます" Style="{StaticResource TextUi}" FontSize="13" FontWeight="Bold" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" />
+                                                    <TextBlock Text="複数ファイル・フォルダをドロップ、またはクリックで追加" Style="{StaticResource TextDim}" FontSize="11.5" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,0" />
                                                 </StackPanel>
                                             </Grid>
 
                                             <!-- ストック済み項目一覧 -->
                                             <ScrollViewer x:Name="WorkspaceShelfScroll"
-                                                          Grid.Row="1"
+                                                          Grid.Row="2"
                                                           Visibility="Collapsed"
                                                           VerticalScrollBarVisibility="Auto"
                                                           HorizontalScrollBarVisibility="Disabled"
@@ -414,22 +414,22 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="124" />
+                                        <ColumnDefinition Width="10" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="送信デッキ (ドラッグ &amp; ドロップで装填)" Style="{StaticResource TextSection}" Margin="0,10,0,8" />
+                                    <TextBlock Grid.Row="0" Grid.ColumnSpan="3" Text="送信デッキ (D&amp;D で装填)" Style="{StaticResource TextSection}" Margin="0,10,0,8" />
 
                                     <!-- プレビュー枠: クリックでもファイルを選べる (ドラッグ & ドロップと同じく装填だけ。送信は「今すぐ送信」/ THROW) -->
                                     <Grid Grid.Row="1" Grid.Column="0" Cursor="Hand" MouseLeftButtonUp="DeckPreview_MouseLeftButtonUp" ToolTip="クリックしてファイルを選ぶ (ドラッグ &amp; ドロップでも装填できます)">
                                         <Rectangle RadiusX="8" RadiusY="8" Fill="{DynamicResource BrushBackground}" Stroke="{DynamicResource BrushLine}" StrokeThickness="1.5" StrokeDashArray="4 3" />
-                                        <TextBlock x:Name="DeckPlaceholderText" Text="ファイルをここにドロップ&#x0a;またはクリックして選択" Style="{StaticResource TextDim}" FontSize="13" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="None" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="DeckPlaceholderText" Text="ドロップ&#x0a;または選択" Style="{StaticResource TextDim}" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" TextTrimming="None" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="6" />
                                         <!-- Extension badge for non-image items: PDF / ZIP / FOLDER / 3 ITEMS -->
                                         <TextBlock x:Name="DeckBadgeText"
                                                    Visibility="Collapsed"
                                                    Style="{StaticResource TextBase}"
-                                                   FontSize="22"
+                                                   FontSize="20"
                                                    FontWeight="Bold"
                                                    Foreground="{DynamicResource BrushAccentBright}"
                                                    HorizontalAlignment="Center"
@@ -439,16 +439,18 @@
                                         <Image x:Name="DeckPreviewImage" Margin="5" Stretch="Uniform" RenderOptions.BitmapScalingMode="LowQuality" />
                                     </Grid>
 
-                                    <StackPanel Grid.Row="1" Grid.Column="2" VerticalAlignment="Top">
-                                        <TextBlock x:Name="DeckNameText" Style="{StaticResource TextValue}" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource BrushAccentBright}" />
-                                        <TextBlock x:Name="DeckInfoText" Style="{StaticResource TextDim}" />
-                                        <TextBlock x:Name="DeckStatusText" Style="{StaticResource TextValue}" Margin="0,8,0,0" TextWrapping="Wrap" />
-                                    </StackPanel>
+                                    <ScrollViewer Grid.Row="1" Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                        <StackPanel VerticalAlignment="Top">
+                                            <TextBlock x:Name="DeckNameText" Style="{StaticResource TextValue}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource BrushAccentBright}" />
+                                            <TextBlock x:Name="DeckInfoText" Style="{StaticResource TextDim}" FontSize="11.5" />
+                                            <TextBlock x:Name="DeckStatusText" Style="{StaticResource TextValue}" FontSize="12" LineHeight="17" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </ScrollViewer>
 
-                                    <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,-3,0">
-                                        <Button x:Name="DeckBrowseButton" Content="ファイル選択" Style="{StaticResource ChromeButton}" Click="DeckBrowseButton_Click" ToolTip="ファイルを選んで THROW DECK に装填 (複数選択可。送信時に ZIP へまとめる)" />
-                                        <Button x:Name="DeckSendButton" Content="今すぐ送信" Style="{StaticResource PrimaryButton}" IsEnabled="False" Click="DeckSendButton_Click" ToolTip="装填中の項目を今すぐ送信 (THROW と同じ)" />
-                                        <Button x:Name="DeckClearButton" Content="クリア" Style="{StaticResource ChromeButton}" IsEnabled="False" Click="DeckClearButton_Click" ToolTip="装填を解除" />
+                                    <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                        <Button x:Name="DeckBrowseButton" Content="選択" Style="{StaticResource ChromeButton}" Height="28" Padding="10,0" FontSize="12" Click="DeckBrowseButton_Click" ToolTip="ファイルを選んで THROW DECK に装填 (複数選択可。送信時に ZIP へまとめる)" />
+                                        <Button x:Name="DeckSendButton" Content="今すぐ送信" Style="{StaticResource PrimaryButton}" Height="28" Padding="11,0" FontSize="12" IsEnabled="False" Click="DeckSendButton_Click" ToolTip="装填中の項目を今すぐ送信 (THROW と同じ)" />
+                                        <Button x:Name="DeckClearButton" Content="クリア" Style="{StaticResource ChromeButton}" Height="28" Padding="10,0" FontSize="12" Margin="0" IsEnabled="False" Click="DeckClearButton_Click" ToolTip="装填を解除" />
                                     </StackPanel>
                                 </Grid>
                             </Border>
