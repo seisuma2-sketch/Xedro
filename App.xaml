@@ -57,6 +57,16 @@
         <!-- MiniCapsule / ThreeRingHud: chip surfaces, hover highlight (#14FFFFFF) and the neon lime drop zone -->
         <SolidColorBrush x:Key="BrushChipSurface" Color="#0FFFFFFF" po:Freeze="True" />
         <SolidColorBrush x:Key="BrushChipLine" Color="#1FFFFFFF" po:Freeze="True" />
+        <!-- MiniCapsule 専用: マット・サーフェス用の不透明チップ階層 / アイコンホバー / テキスト色 -->
+        <SolidColorBrush x:Key="BrushCapsuleChipSurface" Color="#FF262B33" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleChipSurfaceHover" Color="#FF303640" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleChipSurfacePress" Color="#FF1B1F25" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleChipLine" Color="#0DFFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleChipLineHover" Color="#24FFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleIconHover" Color="#1AFFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleIconPress" Color="#2EFFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleTextPrimary" Color="#FFECEFF4" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleTextDim" Color="#FF949DA8" po:Freeze="True" />
         <SolidColorBrush x:Key="BrushHoverHighlight" Color="#14FFFFFF" po:Freeze="True" />
         <SolidColorBrush x:Key="BrushPressHighlight" Color="#26FFFFFF" po:Freeze="True" />
         <SolidColorBrush x:Key="BrushDropSurface" Color="#FF1E2A10" po:Freeze="True" />
@@ -75,15 +85,17 @@
         <SolidColorBrush x:Key="BrushLiquidTextSoft" Color="#D9E6F2EA" po:Freeze="True" />
         <SolidColorBrush x:Key="BrushLiquidTextStats" Color="#FFC8F7DC" po:Freeze="True" />
 
-        <!-- MiniCapsule liquid glass: dark emerald pill, edge by link state (idle emerald / Bluetooth emerald / LAN + Wi-Fi Direct cyan),
-             divider before the fixed right buttons, loaded deck chip highlight, pinned button glow -->
-        <SolidColorBrush x:Key="BrushCapsuleGlass" Color="#FF0A1A15" po:Freeze="True" />
-        <SolidColorBrush x:Key="BrushCapsuleEdgeIdle" Color="#FF1E5A45" po:Freeze="True" />
-        <SolidColorBrush x:Key="BrushCapsuleEdgeLinked" Color="#FF34D399" po:Freeze="True" />
-        <SolidColorBrush x:Key="BrushCapsuleEdgeFast" Color="#FF22D3EE" po:Freeze="True" />
-        <SolidColorBrush x:Key="BrushCapsuleDivider" Color="#3367E8B5" po:Freeze="True" />
-        <SolidColorBrush x:Key="BrushCapsuleDeckLoaded" Color="#2E10B981" po:Freeze="True" />
-        <SolidColorBrush x:Key="BrushCapsulePinOn" Color="#5539FF14" po:Freeze="True" />
+        <!-- MiniCapsule matte surface: outer anti-jaggy base (#0B0D10), matte charcoal fill, neutral/semantic inner edge,
+             subtle neutral divider, soft-tint loaded deck chip and pinned button -->
+        <SolidColorBrush x:Key="BrushCapsuleOuterBase" Color="#FF0B0D10" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleGlass" Color="#FF15181D" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleEdgeIdle" Color="#FF323842" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleEdgeLinked" Color="#8C34D399" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleEdgeFast" Color="#9938BDF8" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleDivider" Color="#1AFFFFFF" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsuleDeckLoaded" Color="#2434D399" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsulePinOn" Color="#29A3E635" po:Freeze="True" />
+        <SolidColorBrush x:Key="BrushCapsulePinBorder" Color="#66A3E635" po:Freeze="True" />
 
         <!-- 文字はやわらかく読みやすい日本語ゴシック (BIZ UDPGothic を最優先)。Consolas はログ / IP / ポート等のコード表示だけ。 -->
         <!-- 英数字は Segoe UI Variable Text、日本語は BIZ UDPGothic (無ければ Yu Gothic UI / Meiryo UI) で描く (2026-11-09) -->
@@ -382,11 +394,11 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushHoverHighlight}" />
+                                <Setter TargetName="Highlight" Property="Background" Value="{StaticResource BrushCapsuleIconHover}" />
                                 <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushPressHighlight}" />
+                                <Setter TargetName="Highlight" Property="Background" Value="{StaticResource BrushCapsuleIconPress}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -423,28 +435,45 @@
             </Setter>
         </Style>
 
-        <!-- MiniCapsule の状態チップ (半透明の角丸ミニバッジ)。表示専用。 -->
-        <Style x:Key="CapsuleChip" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource BrushChipSurface}" />
-            <Setter Property="BorderBrush" Value="{StaticResource BrushChipLine}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="11" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="Padding" Value="7,0,8,0" />
+        <!-- MiniCapsule の読み取り専用チップ (カメラ待機 / 消費電力): 背景なし・枠線なしで地続き表示 -->
+        <Style x:Key="CapsuleReadOnlyChip" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource BrushTransparent}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrushTransparent}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="6,0" />
             <Setter Property="Margin" Value="0,0,4,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
-        <!-- MiniCapsule の接続チップ (押すとクイックピア接続リストを開閉する)。見た目は CapsuleChip と同じ。 -->
+        <!-- MiniCapsule の操作可能チップ (装填チップ等): 親より一段明るい不透明マットピル (高さ 28 / 角丸 14) -->
+        <Style x:Key="CapsuleInteractiveChip" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource BrushCapsuleChipSurface}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrushCapsuleChipLine}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="9,0,10,0" />
+            <Setter Property="Margin" Value="0,0,5,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource BrushCapsuleChipSurfaceHover}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource BrushCapsuleChipLineHover}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- MiniCapsule の接続チップ (押すとクイックピア接続リストを開閉する)。高さ 28 / 角丸 14 の操作可能ピル。 -->
         <Style x:Key="CapsuleChipButton" TargetType="Button">
-            <Setter Property="Height" Value="24" />
-            <Setter Property="Padding" Value="7,0,8,0" />
-            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="9,0,10,0" />
+            <Setter Property="Margin" Value="0,0,5,0" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="HorizontalAlignment" Value="Left" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Background" Value="{StaticResource BrushChipSurface}" />
-            <Setter Property="BorderBrush" Value="{StaticResource BrushChipLine}" />
+            <Setter Property="Background" Value="{StaticResource BrushCapsuleChipSurface}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrushCapsuleChipLine}" />
             <Setter Property="Foreground" Value="{StaticResource BrushIconStroke}" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Cursor" Value="Hand" />
@@ -452,18 +481,18 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid>
-                            <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                            <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="14" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                             </Border>
-                            <Border x:Name="Highlight" CornerRadius="11" Background="{StaticResource BrushTransparent}" IsHitTestVisible="False" />
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushHoverHighlight}" />
+                                <Setter TargetName="Root" Property="Background" Value="{StaticResource BrushCapsuleChipSurfaceHover}" />
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{StaticResource BrushCapsuleChipLineHover}" />
                                 <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushPressHighlight}" />
+                                <Setter TargetName="Root" Property="Background" Value="{StaticResource BrushCapsuleChipSurfacePress}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

@@ -226,6 +226,10 @@ public partial class MainWindow
             return;
         }
 
+        // モード切替直後やサイズ変更直後でも、レイアウト確定後の OrbBody の位置とサイズを実測して
+        // ウィンドウ背景色 (BrushBackground) の露出やリージョンのズレを防ぐ。
+        UpdateLayout();
+        UpdateLayout();
         DpiScale dpi = VisualTreeHelper.GetDpi(this);
         int left;
         int top;
@@ -552,34 +556,32 @@ public partial class MainWindow
 
     /// <summary>
     /// オーブの見た目を状態に合わせる (状態が変わった時だけ呼ぶ): 本体はテーマの色 (バッテリー低下の待機中は赤色巨星)、
-    /// 状態シグナル (装填中のシアン / 接続中のライム) は外周リング・底面の液面・衛星ドット、光の等級 (待機中 / 1 等星) と
-    /// 不透明度のフェード (深夜は控えめ)、ウィンドウの形 (光条の長さ)。
+    /// 外周リングは選んだテーマの色を維持しつつ、接続中はテーマの接続色 (EdgeLinked)、装填中 (状態連動 ON 時) はシアン、
+    /// 接続要求中はアンバーで状態を表す。接続完了時に固定の緑 (LinkedSignal) でテーマ色を上書きしない。
     /// </summary>
     private void UpdateOrbVisuals()
     {
         P2PConnectionState state = _p2p.State;
         bool connected = state == P2PConnectionState.Connected;
         bool loaded = _orbDragOver || DeckItemCount > 0;
-        // 本体 (ガラス・コア・光条・コロナ) は常に選んだテーマ。状態シグナルでテーマを丸ごと差し替えない。
-        CapsuleThemePalette themePalette = IsOrbRedGiant && !connected && !loaded
-            ? CapsuleThemePalette.RedGiantSignal
-            : CapsuleThemePalette.Get(_capsuleTheme);
-        // 状態連動カラー (ui.orb_state_color_sync) が OFF なら、装填中のシアン / 接続中のライムを重ねず、常にテーマの色にする。
         bool stateColors = _settings.Ui.OrbStateColorSync;
-        CapsuleThemePalette? signal = !stateColors
-            ? null
-            : loaded
-                ? CapsuleThemePalette.LoadedSignal
-                : connected ? CapsuleThemePalette.LinkedSignal : null;
+
+        (CapsuleThemePalette themePalette, CapsuleThemePalette? signal, bool usePendingRing) = ResolveOrbPalettes(
+            _capsuleTheme,
+            state,
+            loaded,
+            stateColors,
+            IsOrbRedGiant);
+
         OrbLiquid.SetPalette(themePalette);
         OrbLiquid.SetSignalPalette(signal);
         OrbStar.SetPalette(themePalette);
         OrbBody.Background = themePalette.GlassFill;
         Brush ring = signal != null
             ? signal.Accent
-            : stateColors && (state is P2PConnectionState.Requesting or P2PConnectionState.WaitingApproval or P2PConnectionState.Connecting)
+            : usePendingRing
                 ? (Brush)FindResource("BrushLinkPending")
-                : themePalette.Accent;
+                : connected ? themePalette.EdgeLinked : themePalette.Accent;
         if (!ReferenceEquals(OrbRing.BorderBrush, ring))
         {
             OrbRing.BorderBrush = ring;
@@ -607,6 +609,30 @@ public partial class MainWindow
         OrbStar.SetNightDim(!first && IsOrbNightDim);
 
         ApplyUiAccent();
+    }
+
+    /// <summary>
+    /// オーブのテーマパレットと状態シグナルパレットを決定する。
+    /// 接続中 (Connected) であっても固定の緑 (LinkedSignal) でテーマ色を上書きせず、選んだテーマ色を維持する。
+    /// </summary>
+    internal static (CapsuleThemePalette ThemePalette, CapsuleThemePalette? Signal, bool UsePendingRing) ResolveOrbPalettes(
+        CapsuleTheme theme,
+        P2PConnectionState state,
+        bool loaded,
+        bool stateColorSync,
+        bool isRedGiant)
+    {
+        bool connected = state == P2PConnectionState.Connected;
+        CapsuleThemePalette themePalette = isRedGiant && !connected && !loaded
+            ? CapsuleThemePalette.RedGiantSignal
+            : CapsuleThemePalette.Get(theme);
+        CapsuleThemePalette? signal = stateColorSync && loaded
+            ? CapsuleThemePalette.LoadedSignal
+            : null;
+        bool usePendingRing = stateColorSync &&
+                              signal == null &&
+                              state is P2PConnectionState.Requesting or P2PConnectionState.WaitingApproval or P2PConnectionState.Connecting;
+        return (themePalette, signal, usePendingRing);
     }
 
     /// <summary>

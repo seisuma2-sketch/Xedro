@@ -26,6 +26,7 @@ public partial class MainWindow
     private const uint MenuPin = 401;
     private const uint MenuMagnet = 402;
     private const uint MenuVitals = 403;
+    private const uint MenuOrbStateSync = 404;
     private const uint MenuOrbSizeSmall = 440;
     private const uint MenuOrbSizeMedium = 441;
     private const uint MenuOrbSizeLarge = 442;
@@ -191,6 +192,7 @@ public partial class MainWindow
 
             // 動作設定 (オン / オフ) と、その下に自動格納の形。
             AppendItem(settingsMenu, MenuTopmost, "常に最前面に表示 (上にする)", IsTopmostZOrder);
+            AppendItem(settingsMenu, MenuOrbStateSync, "装填・接続待ちで色を変える (状態連動)", _settings.Ui.OrbStateColorSync);
             AppendItem(settingsMenu, MenuVitals, "PC バイタル連動 (星の呼吸)", IsOrbVitalsEnabled);
             AppendItem(settingsMenu, MenuCpuAura, "PC 負荷オーラ (CPUアンビエント)", IsCpuAuraEnabled);
             AppendItem(settingsMenu, MenuPin, "ピン留め (常時展開)", _pinned);
@@ -378,6 +380,13 @@ public partial class MainWindow
                 return;
             case MenuVitals:
                 ToggleOrbVitals();
+                return;
+            case MenuOrbStateSync:
+                bool sync = !_settings.Ui.OrbStateColorSync;
+                _settings.Ui.OrbStateColorSync = sync;
+                SaveUiPreference("orb state color sync " + (sync ? "on" : "off"), () => _settings.Ui.OrbStateColorSync = !sync);
+                UpdateOrbVisuals();
+                UpdateSettingsAppearanceSection();
                 return;
             case MenuOrbSizeSmall:
                 ApplyOrbSizePreset(OrbSizePresets.Small, save: true);

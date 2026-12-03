@@ -62,7 +62,7 @@ public partial class MainWindow
     // 右端のボタン列にオーブ表示ボタン (28 + 余白) を足したため、チップが欠けないよう 30 DIP 広げる (2026-11-09。旧 400 - 440)。
     private const double CapsuleMinWidth = 430;
     private const double CapsuleMaxWidth = 470;
-    private const double CapsuleHeight = 50;
+    private const double CapsuleHeight = 44;
     /// <summary>カプセルの拡張パネル (クイックピア接続リスト / 受信カード / ドロップゾーン) の角丸半径 (XAML の CornerRadius と同じ値)。</summary>
     private const double CapsulePeerPanelCornerRadius = 10;
     /// <summary>スナップ先との距離 (DIP) がこれ以下ならスナップする。</summary>
@@ -183,6 +183,7 @@ public partial class MainWindow
             }
 
             _orbClickTimer?.Stop();
+            StopOrbTwinkle();
             _orbHover = false;
             _orbDragOver = false;
         }
@@ -313,6 +314,11 @@ public partial class MainWindow
         UpdatePowerPolling();
         UpdateAppPowerState();
         RefreshCompactViews();
+        if (mode == UiMode.FloatingOrb)
+        {
+            UpdateOrbVisuals();
+        }
+
         EvaluateAutoRetract();
     }
 
@@ -680,6 +686,10 @@ public partial class MainWindow
         {
             // 表示倍率の違うモニターへ移ると実ピクセルサイズが変わるため、サイズ反映後に領域を作り直す。
             ScheduleWindowSizeReapply();
+            if (_uiMode == UiMode.FloatingOrb)
+            {
+                UpdateOrbVisuals();
+            }
         }
     }
 
@@ -1139,9 +1149,9 @@ public partial class MainWindow
     private void SetPinned(bool pinned)
     {
         _pinned = pinned;
-        // ピン: ON の間はアイコンを不透明にし、背景と縁をライムで発光させる (カプセルとリングで同じ表現)。
+        // ピン: ON の間はアイコンを不透明にし、ソフトティント塗り + 1px アクセント枠で点灯させる (カプセルとリングで同じ表現)。
         Brush background = _pinned ? (Brush)FindResource("BrushCapsulePinOn") : (Brush)FindResource("BrushTransparent");
-        Brush border = _pinned ? (Brush)FindResource("BrushLinked") : (Brush)FindResource("BrushTransparent");
+        Brush border = _pinned ? (Brush)FindResource("BrushCapsulePinBorder") : (Brush)FindResource("BrushTransparent");
         double opacity = _pinned ? 1.0 : 0.45;
         string tip = _pinned
             ? "最前面ピン留め: ON (自動で上端へ格納しない。押すと OFF)"
@@ -1399,8 +1409,8 @@ public partial class MainWindow
         bool connected = state == P2PConnectionState.Connected;
         bool pending = state is P2PConnectionState.Requesting or P2PConnectionState.WaitingApproval or P2PConnectionState.Connecting;
         bool awake = _vision.State == VisionEngineState.Awake;
-        // 黒潰れしないよう、減光の文字もくすんだ灰色ではなく明るめの灰色にする。
-        Brush dimBrush = (Brush)FindResource("BrushTextNote");
+        // マット・サーフェス上で視認性が落ちないよう、待機時の減光文字は #949DA8 を使用する。
+        Brush dimBrush = (Brush)FindResource("BrushCapsuleTextDim");
 
         // 接続チップ: 未接続 = 減光、要求中 / 承認待ち / 接続中 = アンバー、接続完了 = ネオンライム + 相手の PC 名。
         Brush linkBrush = connected
@@ -1416,7 +1426,7 @@ public partial class MainWindow
             _ => _peers.Count > 0 ? "未接続 (" + _peers.Count.ToString(CultureInfo.InvariantCulture) + "台)" : "未接続",
         };
         CapsuleLinkText.Foreground = connected || pending ? linkBrush : dimBrush;
-        CapsuleLinkIcon.Opacity = connected ? 1.0 : pending ? 0.85 : 0.6;
+        CapsuleLinkIcon.Opacity = connected ? 1.0 : pending ? 0.85 : 0.72;
         // 長い PC 名は末尾が省略されるため、ツールチップでは常にフルネームを出す。
         CapsuleLinkChip.ToolTip = state switch
         {
@@ -1460,7 +1470,7 @@ public partial class MainWindow
         CapsuleCamText.Foreground = awake
             ? _shownHand ? (Brush)FindResource("BrushLinked") : (Brush)FindResource("BrushAccentBright")
             : vision == VisionEngineState.Error ? (Brush)FindResource("BrushLinkPending") : dimBrush;
-        CapsuleCamIcon.Opacity = awake ? 1.0 : 0.6;
+        CapsuleCamIcon.Opacity = awake ? 1.0 : 0.72;
         CapsuleHandChip.ToolTip = vision switch
         {
             VisionEngineState.Awake when _shownHand => "手認識: 手を認識しています (握って前へ押し出すと送信)",
@@ -1506,18 +1516,17 @@ public partial class MainWindow
         CapsuleApprovalRow.Visibility = approving ? Visibility.Visible : Visibility.Collapsed;
         CapsuleTransferRow.Visibility = transferring ? Visibility.Visible : Visibility.Collapsed;
         CapsuleStatusRow.Visibility = !dropping && !approving && !transferring ? Visibility.Visible : Visibility.Collapsed;
-        // ドロップゾーンの間だけリキッドグラスを隠してドロップ用の背景を見せる。それ以外は常にリキッドグラス
-        // (送受信していない間の静止画は 待機 = ガラスのみ / 装填中 = 底面の液面ライン。どちらも 0 FPS)。
-        CapsuleBorder.Background = dropping ? (Brush)FindResource("BrushDropSurface") : ThemePalette.GlassFill;
+        // ドロップゾーンの間だけリキッド背景を隠してドロップ用の背景を内側枠へ敷く。最外周 CapsuleBorder の #0B0D10 は維持する。
+        CapsuleInnerBorder.Background = dropping ? (Brush)FindResource("BrushDropSurface") : (Brush)FindResource("BrushTransparent");
         CapsuleLiquid.Visibility = dropping ? Visibility.Hidden : Visibility.Visible;
         CapsuleLiquid.SetRestState(DeckItemCount > 0 ? LiquidRestState.Loaded : LiquidRestState.Idle);
         UpdateCapsuleFrame();
     }
 
     /// <summary>
-    /// カプセルの縁: ファイルをドラッグ中 = ネオンライム (2 px)、承認待ち = アンバー (2 px)、
-    /// それ以外は接続状態の色 (未接続 = 暗いエメラルド、要求中 / 承認待ち / 接続中 = アンバー、
-    /// 接続完了 = Bluetooth はエメラルド / LAN・Wi-Fi Direct の高速経路はシアン) の 1 px。
+    /// カプセルの内側縁 (最外周 1px の #0B0D10 の内側): ファイルをドラッグ中 = ネオンライム (1.5 px)、承認待ち = アンバー (1.5 px)、
+    /// それ以外は接続状態の色 (未接続 = ニュートラル枠 #323842、要求中 / 承認待ち / 接続中 = アンバー、
+    /// 接続完了 = Bluetooth はテーマ接続色 / LAN・Wi-Fi Direct の高速経路はシアン) の 1 px。
     /// </summary>
     private void UpdateCapsuleFrame()
     {
@@ -1525,27 +1534,27 @@ public partial class MainWindow
         ApplyUiAccent();
         if (_capsuleDragOver)
         {
-            CapsuleBorder.BorderBrush = (Brush)FindResource("BrushLinked");
-            CapsuleBorder.BorderThickness = new Thickness(2);
+            CapsuleInnerBorder.BorderBrush = (Brush)FindResource("BrushLinked");
+            CapsuleInnerBorder.BorderThickness = new Thickness(1.5);
             return;
         }
 
         if (_shownApproval != null)
         {
-            CapsuleBorder.BorderBrush = (Brush)FindResource("BrushLinkPending");
-            CapsuleBorder.BorderThickness = new Thickness(2);
+            CapsuleInnerBorder.BorderBrush = (Brush)FindResource("BrushLinkPending");
+            CapsuleInnerBorder.BorderThickness = new Thickness(1.5);
             return;
         }
 
-        CapsuleBorder.BorderBrush = _p2p.State switch
+        CapsuleInnerBorder.BorderBrush = _p2p.State switch
         {
             P2PConnectionState.Connected => _p2p.Link is P2PLinkKind.WiFiDirect or P2PLinkKind.Lan
                 ? ThemePalette.EdgeFast
                 : ThemePalette.EdgeLinked,
             P2PConnectionState.Requesting or P2PConnectionState.WaitingApproval or P2PConnectionState.Connecting => (Brush)FindResource("BrushLinkPending"),
-            _ => ThemePalette.EdgeIdle,
+            _ => (Brush)FindResource("BrushCapsuleEdgeIdle"),
         };
-        CapsuleBorder.BorderThickness = new Thickness(1);
+        CapsuleInnerBorder.BorderThickness = new Thickness(1);
         if (_uiMode == UiMode.FloatingOrb)
         {
             UpdateOrbVisuals();
@@ -1592,8 +1601,8 @@ public partial class MainWindow
 
             // 装填チップ: THROW DECK に装填中の項目数 (未装填は「0件」を減光)。
             CapsuleDeckText.Text = deckCount.ToString(CultureInfo.InvariantCulture) + "件";
-            CapsuleDeckText.Foreground = deckCount > 0 ? (Brush)FindResource("BrushText") : (Brush)FindResource("BrushTextDim");
-            CapsuleDeckIcon.Opacity = deckCount > 0 ? 1.0 : 0.6;
+            CapsuleDeckText.Foreground = deckCount > 0 ? (Brush)FindResource("BrushCapsuleTextPrimary") : (Brush)FindResource("BrushCapsuleTextDim");
+            CapsuleDeckIcon.Opacity = deckCount > 0 ? 1.0 : 0.72;
             CapsuleDeckChip.ToolTip = deckCount > 0
                 ? AppEdition.IsGestureEdition
                     ? "ファイル: " + deckCount.ToString(CultureInfo.InvariantCulture) + " 件を装填中 (接続中なら手を握って前へ押し出すと送信。クリックで選び直し)"

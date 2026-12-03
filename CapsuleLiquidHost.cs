@@ -65,6 +65,10 @@ public sealed class CapsuleLiquidHost : FrameworkElement
     // 衛星ドットの方向 (真上から時計回りに 60 度ずつ)。起動時に 1 回だけ計算する。
     private static readonly double[] s_satelliteCos = CreateSatelliteAxis(cos: true);
     private static readonly double[] s_satelliteSin = CreateSatelliteAxis(cos: false);
+    // ミニカプセル (OrbStyle = false) 専用の不透明マット・サーフェス下地 (#1F2329 -> #15181D) と、
+    // 上端からフェードする 1px インセットハイライト (起動時に 1 回だけ生成して Freeze)。
+    private static readonly LinearGradientBrush s_capsuleMatteSurface = CreateCapsuleMatteSurface();
+    private static readonly Pen s_capsuleTopInsetHighlight = CreateCapsuleTopInsetHighlight();
 
     private readonly VisualCollection _children;
     private readonly DrawingVisual _visual = new();
@@ -117,7 +121,14 @@ public sealed class CapsuleLiquidHost : FrameworkElement
     {
         if (e.NewValue is true)
         {
-            RedrawNow();
+            if (ActualWidth > 1.0 && ActualHeight > 1.0)
+            {
+                RedrawNow();
+            }
+            else
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(RedrawNow));
+            }
         }
     }
 
@@ -319,11 +330,19 @@ public sealed class CapsuleLiquidHost : FrameworkElement
     {
         double width = ActualWidth;
         double height = ActualHeight;
-        using DrawingContext dc = _visual.RenderOpen();
         if (width <= 1.0 || height <= 1.0)
         {
             return;
         }
+
+        if (_clip.Rect.Width <= 1.0 || _clip.Rect.Height <= 1.0)
+        {
+            _clip.Rect = new Rect(0, 0, width, height);
+            _clip.RadiusX = height / 2.0;
+            _clip.RadiusY = height / 2.0;
+        }
+
+        using DrawingContext dc = _visual.RenderOpen();
 
         CapsuleThemePalette palette = _palette;
         CapsuleThemePalette signal = _signal ?? palette;
@@ -347,7 +366,7 @@ public sealed class CapsuleLiquidHost : FrameworkElement
         }
         else
         {
-            dc.DrawRectangle(palette.GlassVertical, null, bounds);
+            dc.DrawRectangle(s_capsuleMatteSurface, null, bounds);
             if (fill > 0.0005)
             {
                 if (direction == LiquidDirection.Up)
@@ -361,9 +380,16 @@ public sealed class CapsuleLiquidHost : FrameworkElement
             }
         }
 
-        // 光沢 (カプセル上半分の艶 / オーブの三日月光沢) は描かない (2026-11-08 UI 刷新: マットな質感で文字とコアを読みやすくする)。
-        // 縁は控えめなハイライト (アルファ 0x14) だけ。
-        dc.DrawRoundedRectangle(null, palette.InnerHighlight, new Rect(1.0, 1.0, Math.Max(0.0, width - 2.0), Math.Max(0.0, height - 2.0)), radius - 1.0, radius - 1.0);
+        // カプセルは上端のみ環境光を受ける 1px インセットハイライト、オーブは従来の控えめな全周縁を描く。
+        if (OrbStyle)
+        {
+            dc.DrawRoundedRectangle(null, palette.InnerHighlight, new Rect(1.0, 1.0, Math.Max(0.0, width - 2.0), Math.Max(0.0, height - 2.0)), radius - 1.0, radius - 1.0);
+        }
+        else
+        {
+            double insetRadius = Math.Max(0.0, radius - 0.5);
+            dc.DrawRoundedRectangle(null, s_capsuleTopInsetHighlight, new Rect(0.5, 0.5, Math.Max(0.0, width - 1.0), Math.Max(0.0, height - 1.0)), insetRadius, insetRadius);
+        }
         if (OrbStyle)
         {
             if (_timer.IsEnabled)
@@ -550,6 +576,34 @@ public sealed class CapsuleLiquidHost : FrameworkElement
         }
 
         return values;
+    }
+
+    private static LinearGradientBrush CreateCapsuleMatteSurface()
+    {
+        var brush = new LinearGradientBrush(
+            Color.FromRgb(0x1F, 0x23, 0x29),
+            Color.FromRgb(0x15, 0x18, 0x1D),
+            new Point(0.5, 0.0),
+            new Point(0.5, 1.0));
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Pen CreateCapsuleTopInsetHighlight()
+    {
+        var brush = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), 0.0),
+                new GradientStop(Color.FromArgb(0x08, 0xFF, 0xFF, 0xFF), 0.35),
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0),
+            },
+            new Point(0.5, 0.0),
+            new Point(0.5, 1.0));
+        brush.Freeze();
+        var pen = new Pen(brush, 1.0);
+        pen.Freeze();
+        return pen;
     }
 
     // ==================================================================

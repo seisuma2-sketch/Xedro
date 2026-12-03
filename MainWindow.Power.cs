@@ -175,6 +175,11 @@ public partial class MainWindow
             AppendEvent("[ OK ] " + trigger + ": normal operation resumed");
             EvaluateAutoRetract();
             ApplyWindowZOrder();
+            if (_uiMode == UiMode.FloatingOrb)
+            {
+                ScheduleWindowSizeReapply();
+                UpdateOrbVisuals();
+            }
         }
     }
 }

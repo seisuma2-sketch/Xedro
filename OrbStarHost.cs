@@ -117,7 +117,15 @@ public sealed class OrbStarHost : FrameworkElement
     {
         if (e.NewValue is true)
         {
-            RenderIdle();
+            if (ActualWidth > 1.0 && ActualHeight > 1.0)
+            {
+                RenderIdle();
+            }
+            else
+            {
+                // 表示直後にまだレイアウトが確定していない場合は、確定後に描き直す (サイズ未確定で既存描画を消さない)。
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RenderIdle));
+            }
         }
     }
 
@@ -222,14 +230,25 @@ public sealed class OrbStarHost : FrameworkElement
     {
         double width = ActualWidth;
         double height = ActualHeight;
-        using DrawingContext dc = _visual.RenderOpen();
-        bool first = _magnitude == StarMagnitude.First;
-        StarGeometry? star = first ? _first : _second;
-        CelestialGeometry? celestial = _celestial;
-        if (width <= 1.0 || height <= 1.0 || star == null || celestial == null)
+        if (width <= 1.0 || height <= 1.0)
         {
             return;
         }
+
+        if (_first == null || _second == null || _celestial == null)
+        {
+            BuildGeometry(width, height);
+        }
+
+        bool first = _magnitude == StarMagnitude.First;
+        StarGeometry? star = first ? _first : _second;
+        CelestialGeometry? celestial = _celestial;
+        if (star == null || celestial == null)
+        {
+            return;
+        }
+
+        using DrawingContext dc = _visual.RenderOpen();
 
         CapsuleThemePalette palette = _palette;
         var center = new Point(width / 2.0, height / 2.0);

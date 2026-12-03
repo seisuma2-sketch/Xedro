@@ -885,7 +885,7 @@
                                         </StackPanel>
                                         <DockPanel Margin="0,10,0,0">
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                                <Button x:Name="SettingsOrbStateOn" Style="{StaticResource SettingsChoiceButton}" Tag="state:on" Click="SettingsAppearanceToggle_Click" ToolTip="接続中はライム、装填中はシアンに変える (ui.orb_state_color_sync = true)" />
+                                                <Button x:Name="SettingsOrbStateOn" Style="{StaticResource SettingsChoiceButton}" Tag="state:on" Click="SettingsAppearanceToggle_Click" ToolTip="装填中はシアン、接続準備中はアンバーに変える (接続完了時は選んだテーマ色を維持。ui.orb_state_color_sync = true)" />
                                                 <Button x:Name="SettingsOrbStateOff" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="state:off" Click="SettingsAppearanceToggle_Click" ToolTip="状態で色を変えず、常に選んだテーマの色にする (ui.orb_state_color_sync = false)" />
                                             </StackPanel>
                                             <TextBlock Text="接続・装填の状態でオーブの色を変える" Style="{StaticResource SettingsToggleLabel}" />
@@ -1486,20 +1486,25 @@
                   Drop="Capsule_Drop">
                 <!-- 上端 / 自由配置ではピルが上・リストが下、下端スナップ (タスクバー上部) ではリストが上・ピルが下 (ArrangeCapsuleRows) -->
                 <Grid.RowDefinitions>
-                    <RowDefinition x:Name="CapsuleRowFirst" Height="50" />
+                    <RowDefinition x:Name="CapsuleRowFirst" Height="44" />
                     <RowDefinition x:Name="CapsuleRowSecond" Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- リキッドグラスのピル (高さ 50 / 角丸 25)。背景は CapsuleLiquidHost が全状態で描く:
-                     待機 = 深いエメラルドのガラスの静止画 (0 FPS)、装填中 = 底面の静かなエメラルドの液面ライン (0 FPS)、
-                     送受信中 = 投げた向きへ満ちる 2 重の波 (最大 15 FPS)。右端のリング / ピンのボタン列はどの状態でも出したまま押せる。 -->
+                <!-- マット・サーフェスのピル (高さ 44 / 角丸 22)。
+                     最外周 1px は SetWindowRgn の角丸ジャギーを吸収する暗いベース (#0B0D10) で固定し、
+                     1px 内側の CapsuleInnerBorder に状態枠 (#323842 等)、さらに内側へ CapsuleLiquidHost が縦グラデ＋上端ハイライトを描く。 -->
                 <Border x:Name="CapsuleBorder"
                         Grid.Row="0"
-                        Height="50"
-                        CornerRadius="25"
-                        Background="{StaticResource BrushCapsuleGlass}"
-                        BorderBrush="{StaticResource BrushCapsuleEdgeIdle}"
+                        Height="44"
+                        CornerRadius="22"
+                        Background="{StaticResource BrushCapsuleOuterBase}"
+                        BorderBrush="{StaticResource BrushCapsuleOuterBase}"
                         BorderThickness="1">
+                    <Border x:Name="CapsuleInnerBorder"
+                            CornerRadius="21"
+                            Background="{StaticResource BrushTransparent}"
+                            BorderBrush="{StaticResource BrushCapsuleEdgeIdle}"
+                            BorderThickness="1">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -1509,8 +1514,8 @@
                         <local:CapsuleLiquidHost x:Name="CapsuleLiquid" Grid.Column="0" Grid.ColumnSpan="2" />
 
                         <Grid Grid.Column="0">
-                            <!-- 通常表示: [ Link 未接続 v ] [ Camera 待機中 ] [ BOX 0件 ] [ Bolt 0.02W ] (右端のボタン列は別の列) -->
-                            <Grid x:Name="CapsuleStatusRow" Margin="10,0,2,0">
+                            <!-- 通常表示: [ Link 未接続 v ]  Camera 待機中  [ BOX 0件 ]  Bolt 0.02W  (操作可能ピルは高さ 28 / R=14、外周から 8px の同心円) -->
+                            <Grid x:Name="CapsuleStatusRow" Margin="6,0,2,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -1543,7 +1548,7 @@
                                     </DockPanel>
                                 </Button>
 
-                                <Border x:Name="CapsuleHandChip" Grid.Column="1" Style="{StaticResource CapsuleChip}" ToolTip="手認識: カメラは休止中 (手をかざす操作の前に、ファイルの装填や画面クリックで起動します)">
+                                <Border x:Name="CapsuleHandChip" Grid.Column="1" Style="{StaticResource CapsuleReadOnlyChip}" ToolTip="手認識: カメラは休止中 (手をかざす操作の前に、ファイルの装填や画面クリックで起動します)">
                                     <StackPanel Orientation="Horizontal">
                                         <Image x:Name="CapsuleCamIcon" Width="14" Height="14" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality">
                                             <Image.Source>
@@ -1554,7 +1559,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border x:Name="CapsuleDeckChip" Grid.Column="2" Style="{StaticResource CapsuleChip}" Cursor="Hand" MouseLeftButtonDown="CapsuleDeckChip_MouseLeftButtonDown" ToolTip="ファイル: THROW DECK に装填中の件数 (クリックでファイルを選択。カプセルへのドラッグ&amp;ドロップでも装填できます)">
+                                <Border x:Name="CapsuleDeckChip" Grid.Column="2" Style="{StaticResource CapsuleInteractiveChip}" Cursor="Hand" MouseLeftButtonDown="CapsuleDeckChip_MouseLeftButtonDown" ToolTip="ファイル: THROW DECK に装填中の件数 (クリックでファイルを選択。カプセルへのドラッグ&amp;ドロップでも装填できます)">
                                     <StackPanel Orientation="Horizontal">
                                         <Image x:Name="CapsuleDeckIcon" Width="14" Height="14" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality">
                                             <Image.Source>
@@ -1565,7 +1570,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border x:Name="CapsulePowerChip" Grid.Column="3" Style="{StaticResource CapsuleChip}" ToolTip="消費電力: このアプリの推定消費電力 (状態ごとの実測値から求めた推定値。待機時の目標は 0.02W)">
+                                <Border x:Name="CapsulePowerChip" Grid.Column="3" Style="{StaticResource CapsuleReadOnlyChip}" ToolTip="消費電力: このアプリの推定消費電力 (状態ごとの実測値から求めた推定値。待機時の目標は 0.02W)">
                                     <StackPanel Orientation="Horizontal">
                                         <Image Width="14" Height="14" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality">
                                             <Image.Source>
@@ -1638,8 +1643,8 @@
 
                         <!-- 右端固定のボタン列: 待機 / 装填 / 承認待ち / 送受信中のどの状態でも表示し、いつでも押せる。
                              Full への展開ボタンは置かない (押し間違いで 1240 x 780 に広がるため。Full へはカプセルのダブルクリックで切り替える) -->
-                        <StackPanel x:Name="CapsuleButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,9,0">
-                            <Border x:Name="CapsuleSeparator" Width="1" Height="22" Margin="2,0,4,0" Background="{StaticResource BrushCapsuleDivider}" VerticalAlignment="Center" />
+                        <StackPanel x:Name="CapsuleButtons" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,7,0">
+                            <Border x:Name="CapsuleSeparator" Width="1" Height="16" Margin="4,0,6,0" Background="{StaticResource BrushCapsuleDivider}" VerticalAlignment="Center" />
                             <Button x:Name="CapsuleToHudButton" Style="{StaticResource CapsuleIconButton}" Click="ToHudButton_Click" ToolTip="リング表示 (通信 / ファイル / 手認識の 3 連リング)">
                                 <Image Width="16" Height="16" RenderOptions.BitmapScalingMode="HighQuality">
                                     <Image.Source>
@@ -1663,6 +1668,7 @@
                             </Button>
                         </StackPanel>
                     </Grid>
+                    </Border>
                 </Border>
 
                 <!-- カプセルの拡張パネル (ピルの下、下側配置では上): クイックピア接続リスト / 受信カード / ドロップゾーンのどれか 1 つだけを出す。
@@ -1799,7 +1805,7 @@
                 <!-- 本体: 直径 56 の正円。オーロラ / 星雲ガス (中心から満ちる)、衛星ドット、外周のネオンリング。 -->
                 <Grid x:Name="OrbBody" Width="56" Height="56" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{StaticResource BrushCapsuleGlass}" IsHitTestVisible="False">
                     <local:CapsuleLiquidHost x:Name="OrbLiquid" OrbStyle="True" />
-                    <Border x:Name="OrbRing" Margin="0" CornerRadius="28" BorderThickness="2.5" BorderBrush="{StaticResource BrushCapsuleEdgeLinked}" />
+                    <Border x:Name="OrbRing" Margin="0" CornerRadius="28" BorderThickness="2.5" BorderBrush="{DynamicResource BrushAccent}" />
                 </Grid>
                 <!-- 1 等星: 外周の内側のコロナ、十字の光条、中心の純白のコア。 -->
                 <local:OrbStarHost x:Name="OrbStar" />
