@@ -108,7 +108,12 @@ public sealed class SharedBoxEngineTests : IDisposable
     public void AppSettings_NewDefaults_AreSimpleAndOptIn()
     {
         var settings = new AppSettings();
-        Assert.False(settings.Ui.ShowTitleBarExtraButtons);
+        Assert.False(settings.Ui.ShowTitleBarShelf);
+        Assert.False(settings.Ui.ShowTitleBarHistory);
+        Assert.False(settings.Ui.ShowTitleBarHelp);
+        Assert.False(settings.Ui.ShowTitleBarHud);
+        Assert.False(settings.Ui.ShowTitleBarOrb);
+        Assert.False(settings.Ui.ShowTitleBarMaximize);
         Assert.False(settings.SharedBox.Enabled);
         Assert.True(settings.SharedBox.DeleteAfterReceive);
     }

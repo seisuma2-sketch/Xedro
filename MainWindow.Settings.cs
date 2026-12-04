@@ -53,6 +53,7 @@ public partial class MainWindow
     private bool _settingsSharedBoxAutoDelete = true;
     // [ 信頼済み PC をリセット ] を 1 回押した (もう一度押すと消す)。誤操作で消さないための 2 段階の確認。
     private bool _trustResetArmed;
+    private string _settingsCategory = "appearance";
 
     private const string SensitivityLow = "low";
     private const string SensitivityNormal = "normal";
@@ -273,6 +274,7 @@ public partial class MainWindow
         UpdateSettingsIntegrationButtons();
         UpdateSettingsUpdateSection();
         UpdateSettingsAppearanceSection();
+        SelectSettingsCategory(_settingsCategory);
         SettingsOverlay.Visibility = Visibility.Visible;
         int generation = ++_settingsGeneration;
         _ = LoadSettingsFirewallAsync(generation);
@@ -285,6 +287,50 @@ public partial class MainWindow
     private void SettingsCloseButton_Click(object sender, RoutedEventArgs e)
     {
         CloseSettings();
+    }
+
+    private void SettingsCategoryButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string cat })
+        {
+            SelectSettingsCategory(cat);
+        }
+    }
+
+    /// <summary>設定画面の左ペイン選択に応じて、右ペインに表示するカテゴリを切り替える。</summary>
+    private void SelectSettingsCategory(string category)
+    {
+        if (!AppEdition.IsGestureEdition && category == "gesture")
+        {
+            category = "appearance";
+        }
+
+        _settingsCategory = category;
+        bool all = category == "all";
+        SettingsCatAppearance.Visibility = all || category == "appearance" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsCatNetwork.Visibility = all || category == "network" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsCatStorage.Visibility = all || category == "storage" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsCatGesture.Visibility = AppEdition.IsGestureEdition && (all || category == "gesture")
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        SettingsCatIntegration.Visibility = all || category == "integration" ? Visibility.Visible : Visibility.Collapsed;
+        SettingsCatSystem.Visibility = all || category == "system" ? Visibility.Visible : Visibility.Collapsed;
+
+        SetCategoryChoice(SettingsCatBtnAppearance, "外観と表示", category == "appearance");
+        SetCategoryChoice(SettingsCatBtnNetwork, "通信と共有", category == "network");
+        SetCategoryChoice(SettingsCatBtnStorage, "保存先・ワークフロー", category == "storage");
+        SetCategoryChoice(SettingsCatBtnGesture, "ジェスチャーとカメラ", category == "gesture");
+        SetCategoryChoice(SettingsCatBtnIntegration, "キーと Windows 連携", category == "integration");
+        SetCategoryChoice(SettingsCatBtnSystem, "セキュリティと更新", category == "system");
+        SetCategoryChoice(SettingsCatBtnAll, "すべて表示", all);
+
+        SettingsScrollViewer.ScrollToTop();
+    }
+
+    private static void SetCategoryChoice(Button button, string label, bool selected)
+    {
+        button.Content = (selected ? "● " : "○ ") + label;
+        SetSettingsChoice(button, selected);
     }
 
     /// <summary>保存せずに設定画面を閉じる (ESC / [ 閉じる ])。開いていなければ false。</summary>

@@ -1435,6 +1435,7 @@ public partial class MainWindow : Window
         InitializeStandardWorkspace();
 
         SettingsGestureFullViewSection.Visibility = Visibility.Collapsed;
+        SettingsCatBtnGesture.Visibility = Visibility.Collapsed;
 
         VisionPowerSectionTag.Text = "POWER";
         VisionPowerSectionTitle.Text = "電力";

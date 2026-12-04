@@ -154,17 +154,63 @@ public partial class MainWindow
             SetThemeChoice(SettingsGestureFullViewWorkspace, "ワークスペース (標準版 UI)", gestureView == GestureFullViewModes.Workspace);
         }
 
-        bool showExtra = _settings.Ui.ShowTitleBarExtraButtons;
-        SettingsTitleBarExtraOff.Content = (showExtra ? "○ " : "● ") + "3つのみ (既定)";
-        SetSettingsChoice(SettingsTitleBarExtraOff, !showExtra);
-        SettingsTitleBarExtraOn.Content = (showExtra ? "● " : "○ ") + "すべて表示";
-        SetSettingsChoice(SettingsTitleBarExtraOn, showExtra);
+        UiSettings ui = _settings.Ui;
+        SetThemeChoice(SettingsTbShelf, "棚 (Shelf)", ui.ShowTitleBarShelf);
+        SetThemeChoice(SettingsTbHistory, "履歴", ui.ShowTitleBarHistory);
+        SetThemeChoice(SettingsTbHelp, "使い方", ui.ShowTitleBarHelp);
+        SetThemeChoice(SettingsTbHud, AppEdition.IsGestureEdition ? "3連リング" : "リングHUD", ui.ShowTitleBarHud);
+        SetThemeChoice(SettingsTbOrb, "オーブ", ui.ShowTitleBarOrb);
+        SetThemeChoice(SettingsTbMaximize, "最大化", ui.ShowTitleBarMaximize);
     }
 
-    /// <summary>タイトルバー右上の補助ボタン群 (棚・履歴・使い方・設定・3連リング・オーブ) の表示状態を反映する。</summary>
+    /// <summary>タイトルバー右上の各ボタン (棚・履歴・使い方・リングHUD・オーブ・最大化) の個別表示状態を反映する。</summary>
     private void ApplyTitleBarButtonsVisibility()
     {
-        TitleBarExtraButtons.Visibility = _settings.Ui.ShowTitleBarExtraButtons ? Visibility.Visible : Visibility.Collapsed;
+        UiSettings ui = _settings.Ui;
+        TitleBarShelfButton.Visibility = ui.ShowTitleBarShelf ? Visibility.Visible : Visibility.Collapsed;
+        TitleBarHistoryButton.Visibility = ui.ShowTitleBarHistory ? Visibility.Visible : Visibility.Collapsed;
+        TitleBarHelpButton.Visibility = ui.ShowTitleBarHelp ? Visibility.Visible : Visibility.Collapsed;
+        ToHudTitleButton.Visibility = ui.ShowTitleBarHud ? Visibility.Visible : Visibility.Collapsed;
+        TitleBarOrbButton.Visibility = ui.ShowTitleBarOrb ? Visibility.Visible : Visibility.Collapsed;
+        MaximizeButton.Visibility = ui.ShowTitleBarMaximize ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ToggleTitleBarButton(string key)
+    {
+        UiSettings ui = _settings.Ui;
+        switch (key)
+        {
+            case "shelf":
+                ui.ShowTitleBarShelf = !ui.ShowTitleBarShelf;
+                ApplyTitleBarButtonsVisibility();
+                SaveUiPreference("titlebar shelf " + ui.ShowTitleBarShelf, () => { ui.ShowTitleBarShelf = !ui.ShowTitleBarShelf; ApplyTitleBarButtonsVisibility(); });
+                break;
+            case "history":
+                ui.ShowTitleBarHistory = !ui.ShowTitleBarHistory;
+                ApplyTitleBarButtonsVisibility();
+                SaveUiPreference("titlebar history " + ui.ShowTitleBarHistory, () => { ui.ShowTitleBarHistory = !ui.ShowTitleBarHistory; ApplyTitleBarButtonsVisibility(); });
+                break;
+            case "help":
+                ui.ShowTitleBarHelp = !ui.ShowTitleBarHelp;
+                ApplyTitleBarButtonsVisibility();
+                SaveUiPreference("titlebar help " + ui.ShowTitleBarHelp, () => { ui.ShowTitleBarHelp = !ui.ShowTitleBarHelp; ApplyTitleBarButtonsVisibility(); });
+                break;
+            case "hud":
+                ui.ShowTitleBarHud = !ui.ShowTitleBarHud;
+                ApplyTitleBarButtonsVisibility();
+                SaveUiPreference("titlebar hud " + ui.ShowTitleBarHud, () => { ui.ShowTitleBarHud = !ui.ShowTitleBarHud; ApplyTitleBarButtonsVisibility(); });
+                break;
+            case "orb":
+                ui.ShowTitleBarOrb = !ui.ShowTitleBarOrb;
+                ApplyTitleBarButtonsVisibility();
+                SaveUiPreference("titlebar orb " + ui.ShowTitleBarOrb, () => { ui.ShowTitleBarOrb = !ui.ShowTitleBarOrb; ApplyTitleBarButtonsVisibility(); });
+                break;
+            case "maximize":
+                ui.ShowTitleBarMaximize = !ui.ShowTitleBarMaximize;
+                ApplyTitleBarButtonsVisibility();
+                SaveUiPreference("titlebar maximize " + ui.ShowTitleBarMaximize, () => { ui.ShowTitleBarMaximize = !ui.ShowTitleBarMaximize; ApplyTitleBarButtonsVisibility(); });
+                break;
+        }
     }
 
     private static void SetThemeChoice(Button button, string name, bool selected)
@@ -322,18 +368,8 @@ public partial class MainWindow
             case "gestureview":
                 ApplyGestureFullViewMode(value, save: true);
                 break;
-            case "titlebar":
-                if (ui.ShowTitleBarExtraButtons != on)
-                {
-                    ui.ShowTitleBarExtraButtons = on;
-                    ApplyTitleBarButtonsVisibility();
-                    SaveUiPreference("show title bar extra buttons " + value, () =>
-                    {
-                        ui.ShowTitleBarExtraButtons = !on;
-                        ApplyTitleBarButtonsVisibility();
-                    });
-                }
-
+            case "tb":
+                ToggleTitleBarButton(value);
                 break;
             case "uitheme":
                 string next = UiThemes.Normalize(value);

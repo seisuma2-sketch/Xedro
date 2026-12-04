@@ -393,7 +393,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.7.1";
+    public string Version { get; set; } = "1.7.2";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -631,11 +631,16 @@ public sealed class UiSettings
     public string GestureFullViewMode { get; set; } = GestureFullViewModes.Radar;
 
     /// <summary>
-    /// Full 画面タイトルバー右上に補助ボタン (棚・履歴・使い方・設定・3連リング・オーブ) を表示するか (既定 false)。
-    /// false の間は「カプセル」「最大化」「閉じる」の 3 つのみを表示し、設定は画面下部のステータスバーから開く。
+    /// Full 画面タイトルバー右上の各ボタンを個別に表示するか (すべて既定 false)。
+    /// 既定では「≡ (設定)」「カプセル」「閉じる」の 3 つのみを表示し、必要なボタンだけを設定画面から追加できる。
     /// HotSync では同期しない (PC ごとの好みに依存するため)。
     /// </summary>
-    public bool ShowTitleBarExtraButtons { get; set; }
+    public bool ShowTitleBarShelf { get; set; }
+    public bool ShowTitleBarHistory { get; set; }
+    public bool ShowTitleBarHelp { get; set; }
+    public bool ShowTitleBarHud { get; set; }
+    public bool ShowTitleBarOrb { get; set; }
+    public bool ShowTitleBarMaximize { get; set; }
 }
 
 /// <summary>ui.gesture_full_view_mode の値 (Gesture Edition のフル画面上段 UI 切替)。</summary>
