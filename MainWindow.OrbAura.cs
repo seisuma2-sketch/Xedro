@@ -1,12 +1,11 @@
 using System;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Threading;
 
 namespace _1210M14R10;
 
 /// <summary>
-/// PC 負荷アンビエント・オーラ (ui.cpu_ambient_aura、既定 ON、右クリックの動作設定で切り替え)。
+/// PC 負荷アンビエント・オーラ (ui.cpu_ambient_aura、既定 OFF、右クリックの動作設定で切り替え)。
 /// - PC 全体の CPU 使用率 (GetSystemTimes の前回との差) で、オーブのコロナに暖色を混ぜる:
 ///   0 - 49% = テーマのまま / 50 - 79% = ソーラーアンバー (#F59E0B) を少し / 80% 以上 = フレアオレンジ (#EA580C)。
 ///   上がる時は 50 / 80%、下がる時は 45 / 75% を境にして (ヒステリシス)、境目でちらつかせない。
@@ -99,7 +98,7 @@ public partial class MainWindow
         };
         if (next != _orbAura)
         {
-            AppendEvent("[ INFO ] ORB AURA " + next + " (CPU " + busy.ToString("0", CultureInfo.InvariantCulture) + "%)");
+            // events.log を 5 秒周期の負荷変動ノイズで埋めないよう、視覚状態の更新のみを行う。
             SetOrbAura(next);
         }
     }

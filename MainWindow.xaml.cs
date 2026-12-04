@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         VersionText.Text = $"{_settings.Application.Name}  v{AppVersion.Current}  [{AppEdition.DisplayName}]";
         ApplyEditionUiLayout();
         ApplyTitleBarButtonsVisibility();
+        InitializeTitleBarButtonReordering();
         // カプセル / オーブ / リキッド波形のカラーテーマ (ui.capsule_theme) を適用する。
         InitializeCapsuleTheme();
         // 送受信中のオーブの 1 等星の呼吸と、ゴースト表示の光量 (アクティブ化の変化) をつなぐ。
@@ -183,6 +184,7 @@ public partial class MainWindow : Window
         _hookWatcher.VirtualDesktopSwitched += OnVirtualDesktopSwitched;
         _hookWatcher.ForegroundChanged += OnForegroundWindowChanged;
         _hookWatcher.AlternateHudKeysEnabled = _settings.Hook.AlternateHudKeysEnabled;
+        _hookWatcher.PhotoAutoLoadEnabled = _settings.Hook.PhotoAutoLoadEnabled;
         _hookWatcher.PhotoDwell = double.IsFinite(_settings.Hook.PhotoDwellSeconds) && _settings.Hook.PhotoDwellSeconds > 0
             ? TimeSpan.FromSeconds(_settings.Hook.PhotoDwellSeconds)
             : TimeSpan.Zero;
@@ -207,6 +209,7 @@ public partial class MainWindow : Window
         _p2p.DiagnosticMessage += message => Dispatcher.InvokeAsync(() => AppendEvent(message));
         _p2p.ConnectionStateChanged += (state, peer) => Dispatcher.InvokeAsync(() => OnLinkStateChanged(state, peer));
         _p2p.ApprovalRequested += request => Dispatcher.InvokeAsync(() => EnqueueApproval(request));
+        _p2p.PairingVerificationCode += (peer, code) => Dispatcher.InvokeAsync(() => ShowPairingVerificationCode(peer, code));
         _p2p.FileReceived += args => Dispatcher.InvokeAsync(() => OnP2PFileReceived(args));
         _p2p.TransferProgressChanged += progress => Dispatcher.InvokeAsync(() => ShowTransfer(progress));
         _p2p.ClipboardReceived += data => Dispatcher.InvokeAsync(() => ApplyRemoteClipboard(data));
@@ -791,6 +794,12 @@ public partial class MainWindow : Window
         await _p2p.DisconnectAsync();
     }
 
+    private void ShowPairingVerificationCode(string peerName, string sasCode)
+    {
+        StatusBarText.Text = "[ WAIT ] 接続確認コード: [ " + sasCode + " ]  (" + peerName + " の画面と同じ番号であることを確認してください)";
+        LinkText.Text = "LINK    [ WAIT ] " + peerName + " 確認コード: " + sasCode;
+    }
+
     private void EnqueueApproval(P2PApprovalRequest request)
     {
         if (request.IsCompleted)
@@ -833,8 +842,16 @@ public partial class MainWindow : Window
             {
                 case P2PApprovalKind.Connection:
                     ApprovalTitleText.Text = request.PeerName + " から接続要求が来ています";
-                    ApprovalDetailText.Text = "承認すると、この PC と相手の PC をBluetooth で接続します (データは LAN / Wi-Fi Direct が使えれば自動で切り替え)。";
-                    CapsuleApprovalText.Text = request.PeerName + " から接続要求";
+                    if (!string.IsNullOrEmpty(request.VerificationCode))
+                    {
+                        ApprovalDetailText.Text = "確認コード: [ " + request.VerificationCode + " ]  両方の PC に同じ 6 桁の番号が表示されていることを確認してから承認してください。";
+                        CapsuleApprovalText.Text = request.PeerName + " から接続要求  [" + request.VerificationCode + "]";
+                    }
+                    else
+                    {
+                        ApprovalDetailText.Text = "承認すると、この PC と相手の PC を Bluetooth で接続します (データは LAN / Wi-Fi Direct が使えれば自動で切り替え)。";
+                        CapsuleApprovalText.Text = request.PeerName + " から接続要求";
+                    }
                     break;
                 case P2PApprovalKind.File:
                     ApprovalTitleText.Text = request.PeerName + " からファイルが届いています";
@@ -1779,6 +1796,11 @@ public partial class MainWindow : Window
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (_dragCandidateButton != null || _isDraggingTitleBarButton)
+        {
+            return;
+        }
+
         if (e.ClickCount == 2)
         {
             ToggleFullMaximized();

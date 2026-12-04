@@ -114,7 +114,33 @@ public sealed class SharedBoxEngineTests : IDisposable
         Assert.False(settings.Ui.ShowTitleBarHud);
         Assert.False(settings.Ui.ShowTitleBarOrb);
         Assert.False(settings.Ui.ShowTitleBarMaximize);
+        Assert.Empty(settings.Ui.TitleBarButtonOrder);
         Assert.False(settings.SharedBox.Enabled);
         Assert.True(settings.SharedBox.DeleteAfterReceive);
+    }
+
+    [Fact]
+    public void NormalizeTitleBarOrder_PreservesValidCustomOrderAndCompletesMissing()
+    {
+        var custom = new[] { "close", "settings", "unknown", "close", "capsule" };
+        var normalized = MainWindow.NormalizeTitleBarOrder(custom);
+
+        Assert.Equal("close", normalized[0]);
+        Assert.Equal("settings", normalized[1]);
+        Assert.Equal("capsule", normalized[2]);
+        Assert.Equal(MainWindow.DefaultTitleBarButtonOrder.Length, normalized.Count);
+        Assert.DoesNotContain("unknown", normalized);
+    }
+
+    [Fact]
+    public void ReleaseNotes_ContainJapaneseEntries()
+    {
+        Assert.NotEmpty(ReleaseNotes.All);
+        Assert.Contains(ReleaseNotes.All, e => e.Version.Contains("1.7.2"));
+        Assert.All(ReleaseNotes.All, e =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(e.Title));
+            Assert.NotEmpty(e.Items);
+        });
     }
 }

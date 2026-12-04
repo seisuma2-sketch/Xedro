@@ -66,15 +66,17 @@
                             <TextBlock x:Name="UpdateCheckingText" Text="[ WAIT ] 更新を確認中" Style="{StaticResource TextUi}" FontSize="12" Foreground="{DynamicResource BrushAccentBright}" />
                         </Border>
                         <Button x:Name="UpdateButton" Content="更新" Style="{StaticResource PrimaryButton}" Height="30" Visibility="Collapsed" Click="UpdateButton_Click" ToolTip="ダウンロード済みの新しい版に更新して再起動する (押さなければ次にアプリを終了した時に更新)" />
-                        <Button x:Name="TitleBarShelfButton" Content="棚 (Shelf)" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="ShelfButton_Click" ToolTip="一時ストック棚 (Drop Shelf) を開きます。未接続時でもファイルや画像をストックして別アプリへドラッグ取り出しできます" />
-                        <Button x:Name="TitleBarHistoryButton" Content="履歴" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="HistoryButton_Click" ToolTip="送受信ヒストリー (永続履歴台帳) とピン留め一覧を開きます" />
-                        <Button x:Name="TitleBarHelpButton" Content="使い方" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します" />
-                        <Button x:Name="ToHudTitleButton" Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)" />
-                        <Button x:Name="TitleBarOrbButton" Content="オーブ" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="ToOrbButton_Click" ToolTip="デスクトップ常駐のフローティングオーブにたたむ (Ctrl + O)" />
-                        <Button x:Name="MaximizeButton" Content="最大化" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="MaximizeButton_Click" ToolTip="最大化 / 元のサイズ (タイトルバーのダブルクリックでも切り替え)" />
-                        <Button x:Name="SettingsTitleButton" Content="≡" Style="{StaticResource ChromeButton}" Height="30" Padding="11,0" FontSize="15" Click="SettingsButton_Click" ToolTip="基本設定・使い方を開く" />
-                        <Button Content="カプセル" Style="{StaticResource ChromeButton}" Height="30" Click="ToCapsuleButton_Click" ToolTip="画面上部の 1 行のミニカプセルにたたむ" />
-                        <Button Content="閉じる" Style="{StaticResource ChromeButton}" Height="30" Click="CloseButton_Click" ToolTip="アプリを終了する" />
+                        <StackPanel x:Name="TitleBarButtonsPanel" Orientation="Horizontal">
+                            <Button x:Name="TitleBarShelfButton" Content="棚 (Shelf)" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="ShelfButton_Click" ToolTip="一時ストック棚 (Drop Shelf) を開きます (左ドラッグで位置を移動できます)" />
+                            <Button x:Name="TitleBarHistoryButton" Content="履歴" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="HistoryButton_Click" ToolTip="送受信ヒストリー (永続履歴台帳) とピン留め一覧を開きます (左ドラッグで位置を移動できます)" />
+                            <Button x:Name="TitleBarHelpButton" Content="使い方" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します (左ドラッグで位置を移動できます)" />
+                            <Button x:Name="ToHudTitleButton" Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (左ドラッグで位置を移動できます)" />
+                            <Button x:Name="TitleBarOrbButton" Content="オーブ" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="ToOrbButton_Click" ToolTip="デスクトップ常駐のフローティングオーブにたたむ (左ドラッグで位置を移動できます)" />
+                            <Button x:Name="MaximizeButton" Content="最大化" Style="{StaticResource ChromeButton}" Height="30" Visibility="Collapsed" Click="MaximizeButton_Click" ToolTip="最大化 / 元のサイズ (左ドラッグで位置を移動できます)" />
+                            <Button x:Name="SettingsTitleButton" Content="⚙" Style="{StaticResource ChromeButton}" Height="30" Padding="10,0" FontSize="15" Click="SettingsButton_Click" ToolTip="基本設定・使い方・リリースノートを開く (左ドラッグで位置を移動できます)" />
+                            <Button x:Name="TitleBarCapsuleButton" Content="カプセル" Style="{StaticResource ChromeButton}" Height="30" Click="ToCapsuleButton_Click" ToolTip="画面上部の 1 行のミニカプセルにたたむ (左ドラッグで位置を移動できます)" />
+                            <Button x:Name="TitleBarCloseButton" Content="閉じる" Style="{StaticResource ChromeButton}" Height="30" Click="CloseButton_Click" ToolTip="アプリを終了する (左ドラッグで位置を移動できます)" />
+                        </StackPanel>
                     </StackPanel>
                     <Border VerticalAlignment="Bottom" Height="1" Background="{DynamicResource BrushLine}" />
                 </Grid>
@@ -841,6 +843,7 @@
 
                         <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,6">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="リリースノート" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Margin="0,0,8,0" Click="ReleaseNotesButton_Click" ToolTip="各バージョンの更新内容 (日本語) を表示します" />
                                 <Button Content="使い方" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Margin="0,0,8,0" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します" />
                                 <Button Content="閉じる (ESC)" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="SettingsCloseButton_Click" ToolTip="保存せずに閉じる" />
                             </StackPanel>
@@ -966,7 +969,7 @@
                                             <TextBlock Text="● タイトルバー右上のボタン追加" Style="{StaticResource SettingsCardTitle}" />
                                             <TextBlock Text="押した時点で反映・保存" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
-                                        <TextBlock Text="既定では「≡ (設定)」「カプセル」「閉じる」の 3 つのみを表示しています。使いたいボタンだけを個別に追加できます。" Style="{StaticResource SettingsCardNote}" Margin="0,6,0,8" />
+                                        <TextBlock Text="既定では「⚙ (設定)」「カプセル」「閉じる」の 3 つのみを表示しています。使いたいボタンだけを個別に追加できます。タイトルバー上のボタンは左クリックで押したまま左右へドラッグして並び替えられます。" Style="{StaticResource SettingsCardNote}" Margin="0,6,0,8" />
                                         <WrapPanel>
                                             <Button x:Name="SettingsTbShelf" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" Tag="tb:shelf" Click="SettingsAppearanceToggle_Click" ToolTip="タイトルバー右上に「棚 (Shelf)」ボタンを表示します" />
                                             <Button x:Name="SettingsTbHistory" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" Tag="tb:history" Click="SettingsAppearanceToggle_Click" ToolTip="タイトルバー右上に「履歴」ボタンを表示します" />
@@ -975,6 +978,9 @@
                                             <Button x:Name="SettingsTbOrb" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" Tag="tb:orb" Click="SettingsAppearanceToggle_Click" ToolTip="タイトルバー右上に「オーブ」ボタンを表示します" />
                                             <Button x:Name="SettingsTbMaximize" Style="{StaticResource SettingsChoiceButton}" Margin="0,0,8,8" Tag="tb:maximize" Click="SettingsAppearanceToggle_Click" ToolTip="タイトルバー右上に「最大化」ボタンを表示します (タイトルバーのダブルクリックでも最大化できます)" />
                                         </WrapPanel>
+                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                            <Button Content="並び順を既定に戻す" Style="{StaticResource SettingsChoiceButton}" Click="SettingsTbResetOrderButton_Click" ToolTip="タイトルバー右上のボタンの並び順を初期状態に戻します" />
+                                        </StackPanel>
                                     </StackPanel>
                                 </Border>
                                     </StackPanel>
@@ -1223,19 +1229,19 @@
                                             <TextBlock x:Name="SettingsSharedBoxFolderText" Style="{StaticResource TextMono}" FontSize="12" Foreground="{DynamicResource BrushText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                         </DockPanel>
                                         <TextBlock Text="共通の合言葉 (送信側と受信側で同じ文字列を設定)" Style="{StaticResource SettingsToggleLabel}" Margin="0,2,0,4" />
-                                        <TextBox x:Name="SettingsSharedBoxPassphraseBox"
-                                                 Height="30"
-                                                 Margin="0,0,0,8"
-                                                 Padding="8,0"
-                                                 VerticalContentAlignment="Center"
-                                                 BorderThickness="1"
-                                                 BorderBrush="{DynamicResource BrushLine}"
-                                                 Background="{DynamicResource BrushSurface}"
-                                                 Foreground="{DynamicResource BrushText}"
-                                                 CaretBrush="{DynamicResource BrushAccentBright}"
-                                                 FontFamily="{StaticResource FontMono}"
-                                                 FontSize="12"
-                                                 ToolTip="この合言葉から AES-256-GCM の暗号鍵を作ります。相手と同じ合言葉を入力してください" />
+                                        <PasswordBox x:Name="SettingsSharedBoxPassphraseBox"
+                                                     Height="30"
+                                                     Margin="0,0,0,8"
+                                                     Padding="8,0"
+                                                     VerticalContentAlignment="Center"
+                                                     BorderThickness="1"
+                                                     BorderBrush="{DynamicResource BrushLine}"
+                                                     Background="{DynamicResource BrushSurface}"
+                                                     Foreground="{DynamicResource BrushText}"
+                                                     CaretBrush="{DynamicResource BrushAccentBright}"
+                                                     FontFamily="{StaticResource FontMono}"
+                                                     FontSize="12"
+                                                     ToolTip="この合言葉から AES-256-GCM の暗号鍵を作ります。設定ファイルには Windows DPAPI で暗号化して保存されます" />
                                         <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,0,0,6">
                                             <Button x:Name="SettingsSharedBoxAutoDeleteOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsSharedBoxAutoDeleteButton_Click" ToolTip="受信・復号が終わったら共有フォルダ上の暗号化ファイルを自動で削除します (既定)" />
                                             <Button x:Name="SettingsSharedBoxAutoDeleteOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsSharedBoxAutoDeleteButton_Click" ToolTip="暗号化ファイルを共有フォルダに残します" />
@@ -1340,6 +1346,7 @@
                                         <StackPanel Orientation="Horizontal" Margin="0,6,0,6">
                                             <Button x:Name="SettingsUpdateCheckButton" Content="更新を確認" Style="{StaticResource SettingsChoiceButton}" Click="SettingsUpdateCheckButton_Click" ToolTip="GitHub Releases に新しい版があるか今すぐ 1 回だけ確認する (あれば裏でダウンロードし、タイトルバーの 「更新」 で適用)" />
                                             <Button x:Name="SettingsSendUpdateButton" Content="この版を相手へ送る" Style="{StaticResource SettingsChoiceButton}" Click="SettingsSendUpdateButton_Click" ToolTip="この PC の版 (更新パッケージ) を接続中の相手へ送る。インターネットに出られない相手でも、相手の 「更新 vX (受信)」 で更新できる" />
+                                            <Button Content="リリースノートを見る" Style="{StaticResource SettingsChoiceButton}" Click="ReleaseNotesButton_Click" ToolTip="これまでの更新履歴 (日本語) を表示します" />
                                         </StackPanel>
                                         <TextBlock x:Name="SettingsUpdateText" Style="{StaticResource SettingsCardNote}" />
                                         <TextBlock Text="「この版を相手へ送る」: 相手のアプリを開いたままでも送れます。相手は受け取った版を 「更新 vX (受信)」 を押した時だけ適用します (相手が v1.2.6 以降の場合)。" Style="{StaticResource SettingsCardNote}" />
@@ -1419,6 +1426,35 @@
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+
+                <!-- リリースノート オーバーレイ (Esc または [ 閉じる (ESC) ] で閉じる) -->
+                <Border x:Name="ReleaseNotesOverlay"
+                        Grid.Row="1"
+                        Visibility="Collapsed"
+                        Margin="16"
+                        CornerRadius="12"
+                        Background="{DynamicResource BrushBackground}"
+                        BorderBrush="{DynamicResource BrushAccent}"
+                        BorderThickness="2">
+                    <Grid Margin="22,10,22,14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="閉じる (ESC)" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="ReleaseNotesCloseButton_Click" />
+                            <StackPanel>
+                                <TextBlock Text="リリースノート" Style="{StaticResource TextUi}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushText}" Margin="0,4,0,0" />
+                                <TextBlock Text="RELEASE NOTES" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ScrollViewer x:Name="ReleaseNotesScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                            <StackPanel x:Name="ReleaseNotesPanel" Margin="0,4,8,0" />
                         </ScrollViewer>
                     </Grid>
                 </Border>

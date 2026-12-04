@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -49,8 +50,15 @@ internal static class E2ee
     private static readonly byte[] s_sessionInfo = Encoding.ASCII.GetBytes("1210M14R10 E2EE v1 session");
     private static readonly byte[] s_dataInfo = Encoding.ASCII.GetBytes("1210M14R10 E2EE v1 data");
     private static readonly byte[] s_rfcommInfo = Encoding.ASCII.GetBytes("1210M14R10 RFCOMM v1 session");
+    private static readonly byte[] s_sasInfo = Encoding.ASCII.GetBytes("1210M14R10 SAS v1");
+    private static readonly byte[] s_rfcommFilePrefix = Encoding.ASCII.GetBytes("1210M14R10 RFCOMM FILE v1:");
     /// <summary>RFCOMM の封じたメッセージの暗号文以外の大きさ (連番 8 + タグ 16)。</summary>
     public const int RfcommSealOverhead = sizeof(ulong) + TagSize;
+    /// <summary>RFCOMM ファイル本体の 1 試行ごとの鍵導出ソルト長 (16 バイト)。</summary>
+    public const int RfcommFileSaltSize = 16;
+    /// <summary>RFCOMM ファイル本体の 1 チャンクあたりのフレームオーバーヘッド (平文長 4 + タグ 16)。</summary>
+    public const int RfcommFileChunkOverhead = LengthPrefixSize + TagSize;
+    private const int RfcommFileAadSize = sizeof(ulong) + sizeof(int);
     private const int RfcommTokenBytes = 16;
 
     /// <summary>自分側の鍵交換の材料 (ECDH の鍵 / 公開鍵 / 乱数 / 送る行)。導出したら Dispose する。</summary>
@@ -138,13 +146,15 @@ internal static class E2ee
             transcript.AppendData(responderNonce);
             byte[] salt = transcript.GetHashAndReset();
             HKDF.DeriveKey(HashAlgorithmName.SHA256, shared, material, salt, s_sessionInfo);
+            string sasCode = DeriveSasCode(shared, salt);
             ReadOnlySpan<byte> toResponder = material.AsSpan(0, KeySize);
             ReadOnlySpan<byte> toInitiator = material.AsSpan(KeySize, KeySize);
             return new ControlCipher(
                 initiator ? toResponder : toInitiator,
                 initiator ? toInitiator : toResponder,
                 material.AsSpan(KeySize * 2, KeySize),
-                salt);
+                salt,
+                sasCode);
         }
         finally
         {
@@ -178,17 +188,52 @@ internal static class E2ee
             transcript.AppendData(initiator ? remoteNonce : local.Nonce);
             byte[] salt = transcript.GetHashAndReset();
             HKDF.DeriveKey(HashAlgorithmName.SHA256, shared, material, salt, s_rfcommInfo);
+            string sasCode = DeriveSasCode(shared, salt);
             ReadOnlySpan<byte> toResponder = material.AsSpan(0, KeySize);
             ReadOnlySpan<byte> toInitiator = material.AsSpan(KeySize, KeySize);
             return new RfcommCipher(
                 initiator ? toResponder : toInitiator,
                 initiator ? toInitiator : toResponder,
-                Convert.ToHexString(material, KeySize * 2, RfcommTokenBytes));
+                Convert.ToHexString(material, KeySize * 2, RfcommTokenBytes),
+                salt,
+                sasCode);
         }
         finally
         {
             CryptographicOperations.ZeroMemory(shared);
             CryptographicOperations.ZeroMemory(material);
+        }
+    }
+
+    /// <summary>
+    /// 鍵交換トランスクリプトハッシュから人間が目視照合しやすい 6 桁の SAS 確認コード ("000-000") を導出する。
+    /// 中間者攻撃で公開鍵が差し替えられると両端のトランスクリプトハッシュが食い違うため、別の番号になる。
+    /// </summary>
+    public static string DeriveSasCode(ReadOnlySpan<byte> transcriptHash)
+    {
+        return DeriveSasCode(transcriptHash, ReadOnlySpan<byte>.Empty);
+    }
+
+    /// <summary>共有シークレットとトランスクリプトハッシュの双方を束縛して 6 桁の SAS 確認コード ("000-000") を導出する。</summary>
+    public static string DeriveSasCode(ReadOnlySpan<byte> ikm, ReadOnlySpan<byte> salt)
+    {
+        if (ikm.IsEmpty)
+        {
+            throw new ArgumentException("SAS input key material must not be empty.", nameof(ikm));
+        }
+
+        Span<byte> derived = stackalloc byte[sizeof(ulong)];
+        try
+        {
+            HKDF.DeriveKey(HashAlgorithmName.SHA256, ikm, derived, salt, s_sasInfo);
+            ulong raw = BinaryPrimitives.ReadUInt64BigEndian(derived);
+            uint code = (uint)(raw % 1_000_000UL);
+            return (code / 1000U).ToString("D3", CultureInfo.InvariantCulture) + "-" +
+                   (code % 1000U).ToString("D3", CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(derived);
         }
     }
 
@@ -259,12 +304,13 @@ internal static class E2ee
         private ulong _sendCounter;
         private ulong _receiveCounter;
 
-        public ControlCipher(ReadOnlySpan<byte> sendKey, ReadOnlySpan<byte> receiveKey, ReadOnlySpan<byte> dataMasterKey, byte[] transcriptHash)
+        public ControlCipher(ReadOnlySpan<byte> sendKey, ReadOnlySpan<byte> receiveKey, ReadOnlySpan<byte> dataMasterKey, byte[] transcriptHash, string? sasCode = null)
         {
             _send = new AesGcm(sendKey, TagSize);
             _receive = new AesGcm(receiveKey, TagSize);
             _dataMasterKey = dataMasterKey.ToArray();
             TranscriptHash = transcriptHash;
+            SasCode = sasCode ?? DeriveSasCode(transcriptHash);
         }
 
         /// <summary>
@@ -272,6 +318,9 @@ internal static class E2ee
         /// Bluetooth で共有した昇格トークンでこの値に HMAC を付けて交わし、中間者がいないことを確かめる (V-01 / V-03)。秘密ではない。
         /// </summary>
         public byte[] TranscriptHash { get; }
+
+        /// <summary>初回ペアリング時の目視照合に使う 6 桁の確認コード ("000-000")。</summary>
+        public string SasCode { get; }
 
         /// <summary>データ転送の親鍵 (転送ごとの鍵はここからソルトで導出する)。</summary>
         public ReadOnlySpan<byte> DataMasterKey => _dataMasterKey;
@@ -332,15 +381,37 @@ internal static class E2ee
         private ulong _highest;
         private int _disposed;
 
-        public RfcommCipher(ReadOnlySpan<byte> sendKey, ReadOnlySpan<byte> receiveKey, string sessionToken)
+        public RfcommCipher(ReadOnlySpan<byte> sendKey, ReadOnlySpan<byte> receiveKey, string sessionToken, byte[]? transcriptHash = null, string? sasCode = null)
         {
             _sendKey = sendKey.ToArray();
             _receiveKey = receiveKey.ToArray();
             SessionToken = sessionToken;
+            TranscriptHash = transcriptHash ?? Array.Empty<byte>();
+            SasCode = sasCode ?? (TranscriptHash.Length > 0 ? DeriveSasCode(TranscriptHash) : "000-000");
         }
 
         /// <summary>鍵交換から導出した RFCOMM セッション トークン (32 桁の 16 進数。平文の CONNECT_REQ のトークンの代わりに使う)。</summary>
         public string SessionToken { get; }
+
+        /// <summary>RFCOMM 鍵交換のトランスクリプトハッシュ。</summary>
+        public byte[] TranscriptHash { get; }
+
+        /// <summary>初回接続承認時に両端の画面へ表示する 6 桁の SAS 確認コード ("000-000")。</summary>
+        public string SasCode { get; }
+
+        /// <summary>RFCOMM ファイル送信用のチャンク暗号器を導出する (試行ごとの 16B ソルトと TransferId を束縛)。</summary>
+        public RfcommFileCipher CreateFileSender(string? transferId, ReadOnlySpan<byte> attemptSalt)
+        {
+            ThrowIfClosed();
+            return RfcommFileCipher.Create(_sendKey, transferId, attemptSalt);
+        }
+
+        /// <summary>RFCOMM ファイル受信用のチャンク復号器を導出する (試行ごとの 16B ソルトと TransferId を束縛)。</summary>
+        public RfcommFileCipher CreateFileReceiver(string? transferId, ReadOnlySpan<byte> attemptSalt)
+        {
+            ThrowIfClosed();
+            return RfcommFileCipher.Create(_receiveKey, transferId, attemptSalt);
+        }
 
         /// <summary>plaintext を封じる ([連番 8][暗号文][タグ 16])。</summary>
         public byte[] Seal(string purpose, ReadOnlySpan<byte> plaintext)
@@ -448,6 +519,103 @@ internal static class E2ee
             }
         }
     }
+
+    /// <summary>
+    /// Bluetooth RFCOMM ファイル転送本体のチャンク E2EE 暗号器。
+    /// READY:&lt;offset&gt; による途中バイトからの再開に対応するため、ファイル先頭からのバイトオフセット (plainOffset) を Nonce と AAD に束縛し、
+    /// 試行ごとに 16 バイトのランダムソルトで新しい鍵を導出する (再送時にも同一鍵・同一 Nonce を再利用しない)。
+    /// </summary>
+    internal sealed class RfcommFileCipher : IDisposable
+    {
+        private readonly AesGcm _aes;
+
+        private RfcommFileCipher(ReadOnlySpan<byte> key)
+        {
+            _aes = new AesGcm(key, TagSize);
+        }
+
+        public static RfcommFileCipher Create(ReadOnlySpan<byte> directionalKey, string? transferId, ReadOnlySpan<byte> attemptSalt)
+        {
+            if (attemptSalt.Length != RfcommFileSaltSize)
+            {
+                throw new ArgumentException("RFCOMM file salt must be 16 bytes.", nameof(attemptSalt));
+            }
+
+            string id = string.IsNullOrEmpty(transferId) ? "NONE" : transferId;
+            byte[] info = new byte[s_rfcommFilePrefix.Length + Encoding.ASCII.GetByteCount(id)];
+            s_rfcommFilePrefix.CopyTo(info, 0);
+            Encoding.ASCII.GetBytes(id, 0, id.Length, info, s_rfcommFilePrefix.Length);
+
+            Span<byte> derived = stackalloc byte[KeySize];
+            try
+            {
+                HKDF.DeriveKey(HashAlgorithmName.SHA256, directionalKey, derived, attemptSalt, info);
+                return new RfcommFileCipher(derived);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(derived);
+            }
+        }
+
+        /// <summary>
+        /// plainOffset からのチャンクを暗号化し、[平文長 4B BE][暗号文][タグ 16B] を frame に書き込む。書いた総バイト数を返す。
+        /// </summary>
+        public int SealChunk(ulong plainOffset, ReadOnlySpan<byte> plaintext, Span<byte> frame)
+        {
+            int length = plaintext.Length;
+            BinaryPrimitives.WriteInt32BigEndian(frame, length);
+            Span<byte> nonce = stackalloc byte[NonceSize];
+            WriteNonce(nonce, plainOffset);
+            Span<byte> aad = stackalloc byte[RfcommFileAadSize];
+            BinaryPrimitives.WriteUInt64BigEndian(aad, plainOffset);
+            BinaryPrimitives.WriteInt32BigEndian(aad.Slice(sizeof(ulong)), length);
+            _aes.Encrypt(
+                nonce,
+                plaintext,
+                frame.Slice(LengthPrefixSize, length),
+                frame.Slice(LengthPrefixSize + length, TagSize),
+                aad);
+            return length + RfcommFileChunkOverhead;
+        }
+
+        /// <summary>
+        /// plainOffset に対応する暗号化チャンクを復号する。オフセットずれ・改ざん・長さ不一致は InvalidDataException。
+        /// </summary>
+        public void OpenChunk(ulong plainOffset, ReadOnlySpan<byte> lengthPrefix, ReadOnlySpan<byte> sealedBodyAndTag, Span<byte> plaintext)
+        {
+            int length = sealedBodyAndTag.Length - TagSize;
+            int prefixLen = BinaryPrimitives.ReadInt32BigEndian(lengthPrefix);
+            if (length < 0 || prefixLen != length)
+            {
+                throw new InvalidDataException("E2EE RFCOMM file chunk length mismatch.");
+            }
+
+            Span<byte> nonce = stackalloc byte[NonceSize];
+            WriteNonce(nonce, plainOffset);
+            Span<byte> aad = stackalloc byte[RfcommFileAadSize];
+            BinaryPrimitives.WriteUInt64BigEndian(aad, plainOffset);
+            BinaryPrimitives.WriteInt32BigEndian(aad.Slice(sizeof(ulong)), length);
+            try
+            {
+                _aes.Decrypt(
+                    nonce,
+                    sealedBodyAndTag.Slice(0, length),
+                    sealedBodyAndTag.Slice(length, TagSize),
+                    plaintext.Slice(0, length),
+                    aad);
+            }
+            catch (CryptographicException ex)
+            {
+                throw new InvalidDataException("E2EE RFCOMM file chunk authentication failed.", ex);
+            }
+        }
+
+        public void Dispose()
+        {
+            _aes.Dispose();
+        }
+    }
 }
 
 /// <summary>
@@ -459,8 +627,8 @@ internal static class E2ee
 /// </summary>
 internal sealed class BufferedFrameReader : IDisposable
 {
-    /// <summary>既定の先読みバッファサイズ (512 KiB = 約 8 チャンク分)。</summary>
-    public const int DefaultBufferSize = 512 * 1024;
+    /// <summary>既定の先読みバッファサイズ (1 MiB = 256 KiB チャンク約 4 個分 + トレーラー)。</summary>
+    public const int DefaultBufferSize = 1024 * 1024;
 
     private readonly Stream _stream;
     private readonly TimeSpan _stallTimeout;

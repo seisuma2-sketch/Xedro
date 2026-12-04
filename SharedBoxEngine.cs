@@ -21,16 +21,21 @@ namespace _1210M14R10;
 internal sealed class SharedBoxEngine : IDisposable
 {
     public const string BoxExtension = ".1210box";
-    private const string MagicHeader = "1210BOX1"; // 8 bytes
+    private const string MagicHeaderV1 = "1210BOX1"; // 旧形式互換 (8 bytes)
+    private const string MagicHeaderV2 = "1210BOX2"; // AAD 強化形式 (8 bytes)
     private const int SaltSize = 16;
     private const int NonceSize = 12;
     private const int KeySize = 32;
     private const int TagSize = 16;
     private const int ChunkSize = 65536;
+    private const int ChunkAadSize = sizeof(ulong) + sizeof(int) + 1; // chunkIndex(8) + plainLen(4) + isFinal(1)
     private const int Pbkdf2Iterations = 100_000;
     private const int MaxMetaBytes = 64 * 1024;
+    private static readonly TimeSpan ApprovalTimeout = TimeSpan.FromSeconds(60);
 
-    private static readonly byte[] s_magicBytes = Encoding.ASCII.GetBytes(MagicHeader);
+    private static readonly byte[] s_magicBytesV1 = Encoding.ASCII.GetBytes(MagicHeaderV1);
+    private static readonly byte[] s_magicBytesV2 = Encoding.ASCII.GetBytes(MagicHeaderV2);
+    private static readonly byte[] s_metaAadV2 = Encoding.ASCII.GetBytes("1210BOX2-META");
     private static readonly byte[] s_hkdfInfo = Encoding.ASCII.GetBytes("1210M14R10 SharedBox v1");
 
     private readonly string _localSenderTag;
@@ -44,6 +49,12 @@ internal sealed class SharedBoxEngine : IDisposable
 
     public event Action<FileReceivedEventArgs>? FileReceived;
     public event Action<string>? Diagnostic;
+
+    /// <summary>
+    /// 危険な拡張子 (.exe, .zip 等) または 100MB 超のファイルを復号・保存する前にユーザー承認を求めるコールバック。
+    /// 未設定のまま危険なファイルが届いた場合は安全のため保存を拒否する。
+    /// </summary>
+    public Func<P2PApprovalRequest, CancellationToken, Task<bool>>? ApprovalRequested { get; set; }
 
     public SharedBoxEngine(string? customSenderTag = null)
     {
@@ -217,10 +228,18 @@ internal sealed class SharedBoxEngine : IDisposable
                 _receiveDirectory,
                 passphrase,
                 _localSenderTag,
-                ct).ConfigureAwait(false);
+                ct,
+                ApprovalRequested,
+                enforceRiskyFileApproval: true).ConfigureAwait(false);
 
             if (result.SkippedOwnFile)
             {
+                return;
+            }
+
+            if (result.DeclinedByApproval)
+            {
+                Diagnostic?.Invoke($"[ WARN ] SHARED BOX blocked or declined: {result.OriginalName} ({result.Size:N0} B from {result.SenderName})");
                 return;
             }
 
@@ -349,11 +368,11 @@ internal sealed class SharedBoxEngine : IDisposable
             byte[] metaTag = new byte[TagSize];
             byte[] chunkNonce = new byte[NonceSize];
             BuildChunkNonce(baseNonce, 0, chunkNonce);
-            aes.Encrypt(chunkNonce, metaPlain, metaCipher, metaTag);
+            aes.Encrypt(chunkNonce, metaPlain, metaCipher, metaTag, s_metaAadV2);
 
             await using (FileStream output = new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, ChunkSize, useAsync: true))
             {
-                await output.WriteAsync(s_magicBytes, ct).ConfigureAwait(false);
+                await output.WriteAsync(s_magicBytesV2, ct).ConfigureAwait(false);
                 await output.WriteAsync(salt, ct).ConfigureAwait(false);
                 await output.WriteAsync(baseNonce, ct).ConfigureAwait(false);
 
@@ -366,10 +385,13 @@ internal sealed class SharedBoxEngine : IDisposable
                 byte[] plainBuf = ArrayPool<byte>.Shared.Rent(ChunkSize);
                 byte[] cipherBuf = ArrayPool<byte>.Shared.Rent(ChunkSize);
                 byte[] tagBuf = new byte[TagSize];
+                byte[] chunkHeader = new byte[5]; // [4B LE plainLen][1B isFinal]
+                byte[] aadBuf = new byte[ChunkAadSize];
                 try
                 {
                     await using FileStream input = new(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkSize, useAsync: true);
                     ulong chunkIndex = 1;
+                    long totalRead = 0;
                     while (true)
                     {
                         int read = await input.ReadAsync(plainBuf.AsMemory(0, ChunkSize), ct).ConfigureAwait(false);
@@ -378,15 +400,21 @@ internal sealed class SharedBoxEngine : IDisposable
                             break;
                         }
 
-                        BuildChunkNonce(baseNonce, chunkIndex++, chunkNonce);
+                        totalRead += read;
+                        bool isFinal = totalRead >= fileSize;
+                        ulong currentIndex = chunkIndex++;
+                        BuildChunkNonce(baseNonce, currentIndex, chunkNonce);
+                        BuildChunkAad(currentIndex, read, isFinal, aadBuf);
                         aes.Encrypt(
                             chunkNonce,
                             plainBuf.AsSpan(0, read),
                             cipherBuf.AsSpan(0, read),
-                            tagBuf);
+                            tagBuf,
+                            aadBuf);
 
-                        BinaryPrimitives.WriteInt32LittleEndian(lenBuf, read);
-                        await output.WriteAsync(lenBuf, ct).ConfigureAwait(false);
+                        BinaryPrimitives.WriteInt32LittleEndian(chunkHeader.AsSpan(0, 4), read);
+                        chunkHeader[4] = isFinal ? (byte)1 : (byte)0;
+                        await output.WriteAsync(chunkHeader, ct).ConfigureAwait(false);
                         await output.WriteAsync(cipherBuf.AsMemory(0, read), ct).ConfigureAwait(false);
                         await output.WriteAsync(tagBuf, ct).ConfigureAwait(false);
                     }
@@ -416,13 +444,17 @@ internal sealed class SharedBoxEngine : IDisposable
 
     /// <summary>
     /// ".1210box" ファイルを復号・SHA-256 検証し、一時ファイルから安全な最終パスへ確定保存する。
+    /// enforceRiskyFileApproval が true の場合、P2PFileReceiver.RequiresReceiveApproval に該当する危険ファイル (.exe / .zip / 100MB 超等) は
+    /// approvalGate の承認が得られない限り保存しない。
     /// </summary>
     internal static async Task<BoxReceiveResult> DecryptFileAsync(
         string boxFilePath,
         string receiveDirectory,
         string passphrase,
         string localSenderTag,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<P2PApprovalRequest, CancellationToken, Task<bool>>? approvalGate = null,
+        bool enforceRiskyFileApproval = false)
     {
         if (string.IsNullOrEmpty(passphrase))
         {
@@ -433,17 +465,20 @@ internal sealed class SharedBoxEngine : IDisposable
 
         await using FileStream input = new(boxFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkSize, useAsync: true);
 
-        byte[] header = new byte[s_magicBytes.Length + SaltSize + NonceSize + 4];
+        byte[] header = new byte[s_magicBytesV2.Length + SaltSize + NonceSize + 4];
         await ReadExactlyAsync(input, header, ct).ConfigureAwait(false);
 
-        if (!header.AsSpan(0, s_magicBytes.Length).SequenceEqual(s_magicBytes))
+        ReadOnlySpan<byte> magicSpan = header.AsSpan(0, s_magicBytesV2.Length);
+        bool isV2 = magicSpan.SequenceEqual(s_magicBytesV2);
+        bool isV1 = !isV2 && magicSpan.SequenceEqual(s_magicBytesV1);
+        if (!isV2 && !isV1)
         {
             throw new CryptographicException("不正なファイル形式です。");
         }
 
-        byte[] salt = header.AsSpan(s_magicBytes.Length, SaltSize).ToArray();
-        byte[] baseNonce = header.AsSpan(s_magicBytes.Length + SaltSize, NonceSize).ToArray();
-        int metaLen = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(s_magicBytes.Length + SaltSize + NonceSize, 4));
+        byte[] salt = header.AsSpan(s_magicBytesV2.Length, SaltSize).ToArray();
+        byte[] baseNonce = header.AsSpan(s_magicBytesV2.Length + SaltSize, NonceSize).ToArray();
+        int metaLen = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(s_magicBytesV2.Length + SaltSize + NonceSize, 4));
         if (metaLen <= 0 || metaLen > MaxMetaBytes)
         {
             throw new CryptographicException("メタデータ長が不正です。");
@@ -462,7 +497,14 @@ internal sealed class SharedBoxEngine : IDisposable
             byte[] metaPlain = new byte[metaLen];
             byte[] chunkNonce = new byte[NonceSize];
             BuildChunkNonce(baseNonce, 0, chunkNonce);
-            aes.Decrypt(chunkNonce, metaCipher, metaTag, metaPlain);
+            if (isV2)
+            {
+                aes.Decrypt(chunkNonce, metaCipher, metaTag, metaPlain, s_metaAadV2);
+            }
+            else
+            {
+                aes.Decrypt(chunkNonce, metaCipher, metaTag, metaPlain);
+            }
 
             SharedBoxMetadata? meta = JsonSerializer.Deserialize(metaPlain, SharedBoxJsonContext.Default.SharedBoxMetadata);
             if (meta == null || meta.Size < 0)
@@ -476,11 +518,35 @@ internal sealed class SharedBoxEngine : IDisposable
                 return new BoxReceiveResult(true, "", meta.Name, meta.Sender, meta.Size);
             }
 
+            string senderName = meta.Sender ?? "SharedBox";
             string safeName = P2PFileReceiver.SanitizeFileName(meta.Name);
+            if ((enforceRiskyFileApproval || approvalGate != null) &&
+                P2PFileReceiver.RequiresReceiveApproval(safeName, meta.Size))
+            {
+                if (approvalGate == null)
+                {
+                    return new BoxReceiveResult(false, "", safeName, senderName, meta.Size, DeclinedByApproval: true);
+                }
+
+                string senderLabel = P2PWireProtocol.SanitizePeerName(senderName.AsSpan());
+                if (senderLabel.Length == 0)
+                {
+                    senderLabel = "SharedBox";
+                }
+
+                var request = new P2PApprovalRequest(P2PApprovalKind.File, senderLabel + " (共有BOX)", safeName, meta.Size, ApprovalTimeout);
+                bool approved = await approvalGate(request, ct).ConfigureAwait(false);
+                if (!approved)
+                {
+                    return new BoxReceiveResult(false, "", safeName, senderName, meta.Size, DeclinedByApproval: true);
+                }
+            }
+
             long totalWritten = 0;
 
             using IncrementalHash sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            byte[] lenBuf = new byte[4];
+            byte[] chunkHeader = new byte[isV2 ? 5 : 4];
+            byte[] aadBuf = new byte[ChunkAadSize];
             byte[] cipherBuf = ArrayPool<byte>.Shared.Rent(ChunkSize);
             byte[] plainBuf = ArrayPool<byte>.Shared.Rent(ChunkSize);
             byte[] tagBuf = new byte[TagSize];
@@ -490,26 +556,58 @@ internal sealed class SharedBoxEngine : IDisposable
                 ulong chunkIndex = 1;
                 while (totalWritten < meta.Size)
                 {
-                    await ReadExactlyAsync(input, lenBuf, ct).ConfigureAwait(false);
-                    int plainLen = BinaryPrimitives.ReadInt32LittleEndian(lenBuf);
+                    await ReadExactlyAsync(input, chunkHeader, ct).ConfigureAwait(false);
+                    int plainLen = BinaryPrimitives.ReadInt32LittleEndian(chunkHeader.AsSpan(0, 4));
                     if (plainLen <= 0 || plainLen > ChunkSize || totalWritten + plainLen > meta.Size)
                     {
                         throw new CryptographicException("チャンクサイズが不正です。");
                     }
 
+                    bool isFinalFlag = isV2 && chunkHeader[4] != 0;
+                    if (isV2 && chunkHeader[4] > 1)
+                    {
+                        throw new CryptographicException("チャンク終端フラグが不正です。");
+                    }
+
                     await ReadExactlyAsync(input, cipherBuf.AsMemory(0, plainLen), ct).ConfigureAwait(false);
                     await ReadExactlyAsync(input, tagBuf, ct).ConfigureAwait(false);
 
-                    BuildChunkNonce(baseNonce, chunkIndex++, chunkNonce);
-                    aes.Decrypt(
-                        chunkNonce,
-                        cipherBuf.AsSpan(0, plainLen),
-                        tagBuf,
-                        plainBuf.AsSpan(0, plainLen));
+                    ulong currentIndex = chunkIndex++;
+                    BuildChunkNonce(baseNonce, currentIndex, chunkNonce);
+                    if (isV2)
+                    {
+                        BuildChunkAad(currentIndex, plainLen, isFinalFlag, aadBuf);
+                        aes.Decrypt(
+                            chunkNonce,
+                            cipherBuf.AsSpan(0, plainLen),
+                            tagBuf,
+                            plainBuf.AsSpan(0, plainLen),
+                            aadBuf);
+
+                        bool expectedFinal = totalWritten + plainLen == meta.Size;
+                        if (isFinalFlag != expectedFinal)
+                        {
+                            throw new CryptographicException("チャンク終端フラグがファイルサイズと一致しません (切断・改ざんの検知)。");
+                        }
+                    }
+                    else
+                    {
+                        aes.Decrypt(
+                            chunkNonce,
+                            cipherBuf.AsSpan(0, plainLen),
+                            tagBuf,
+                            plainBuf.AsSpan(0, plainLen));
+                    }
 
                     await output.WriteAsync(plainBuf.AsMemory(0, plainLen), ct).ConfigureAwait(false);
                     sha256.AppendData(plainBuf, 0, plainLen);
                     totalWritten += plainLen;
+                }
+
+                // 末尾に余分なデータが継ぎ足されていないことも確かめる。
+                if (isV2 && await input.ReadAsync(chunkHeader.AsMemory(0, 1), ct).ConfigureAwait(false) != 0)
+                {
+                    throw new CryptographicException("暗号化ファイルの末尾に不正な余剰データがあります。");
                 }
 
                 await output.FlushAsync(ct).ConfigureAwait(false);
@@ -528,7 +626,7 @@ internal sealed class SharedBoxEngine : IDisposable
             }
 
             string savedPath = P2PFileReceiver.MoveToUniquePath(tempPath, receiveDirectory, safeName);
-            return new BoxReceiveResult(false, savedPath, safeName, meta.Sender, meta.Size);
+            return new BoxReceiveResult(false, savedPath, safeName, senderName, meta.Size);
         }
         catch
         {
@@ -564,6 +662,13 @@ internal sealed class SharedBoxEngine : IDisposable
         baseNonce.CopyTo(destination);
         ulong tail = BinaryPrimitives.ReadUInt64LittleEndian(destination[4..]);
         BinaryPrimitives.WriteUInt64LittleEndian(destination[4..], tail ^ chunkIndex);
+    }
+
+    private static void BuildChunkAad(ulong chunkIndex, int plainLen, bool isFinal, Span<byte> destination)
+    {
+        BinaryPrimitives.WriteUInt64LittleEndian(destination.Slice(0, sizeof(ulong)), chunkIndex);
+        BinaryPrimitives.WriteInt32LittleEndian(destination.Slice(sizeof(ulong), sizeof(int)), plainLen);
+        destination[sizeof(ulong) + sizeof(int)] = isFinal ? (byte)1 : (byte)0;
     }
 
     private static async Task ReadExactlyAsync(Stream stream, Memory<byte> buffer, CancellationToken ct)
@@ -606,7 +711,7 @@ internal sealed class SharedBoxEngine : IDisposable
                 }
 
                 await using FileStream fs = new(path, FileMode.Open, FileAccess.Read, FileShare.None);
-                return fs.Length > s_magicBytes.Length + SaltSize + NonceSize + 4;
+                return fs.Length > s_magicBytesV2.Length + SaltSize + NonceSize + 4;
             }
             catch (IOException)
             {
@@ -626,7 +731,8 @@ internal sealed class SharedBoxEngine : IDisposable
         string SavedPath,
         string OriginalName,
         string SenderName,
-        long Size);
+        long Size,
+        bool DeclinedByApproval = false);
 }
 
 internal sealed class SharedBoxMetadata

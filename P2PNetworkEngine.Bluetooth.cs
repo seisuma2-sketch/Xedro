@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -64,6 +65,8 @@ public sealed partial class P2PNetworkEngine
     /// WFD_READY の応答、TEXT / IMAGE の本体を、導出した鍵で封じる。
     /// </summary>
     private const string RfcommReplyApprovedSecurePrefix = "APPROVED:SECURE:";
+    /// <summary>初回接続の承認待ちに入る前に承認側が送る鍵交換の行 ("SAS_HELLO:&lt;鍵交換の行&gt;")。両端の画面に同じ 6 桁 SAS コードを出すために使う。</summary>
+    private const string RfcommReplySasHelloPrefix = "SAS_HELLO:";
     private const string RfcommReplyRejected = "REJECTED";
     private const string RfcommReplyBusy = "BUSY";
     private const string RfcommReplyFail = "FAIL";
@@ -669,7 +672,7 @@ public sealed partial class P2PNetworkEngine
     /// 承認済みのセッションを Bluetooth 経路の Connected にする (要求中 / 承認待ち / 接続処理中から)。
     /// 既に別経路 (LAN TCP) で確立済み、またはセッションが終わっている場合は false。
     /// </summary>
-    private bool EstablishBluetoothSession(Session session, ulong remoteAddress, string? rfcommToken, E2ee.RfcommCipher? rfcommCipher)
+    private bool EstablishBluetoothSession(Session session, ulong remoteAddress, string? rfcommToken, E2ee.RfcommCipher? rfcommCipher, string? peerAuthHash = null)
     {
         string peerName;
         lock (_sessionGate)
@@ -692,13 +695,13 @@ public sealed partial class P2PNetworkEngine
             peerName = session.PeerName;
         }
 
-        string candidates = _allowLanPath ? "LAN TCP / Wi-Fi Direct" : "Wi-Fi Direct";
+        string candidates = (_allowLanPath || _smartLanProbeEnabled) ? "LAN TCP / Wi-Fi Direct" : "Wi-Fi Direct";
         SetDataPath(session.Role == P2PRole.Client
             ? "BLUETOOTH RFCOMM (checking " + candidates + ")"
             : "BLUETOOTH RFCOMM (waiting for peer's " + candidates + " request)");
         OnStateChanged(P2PConnectionState.Connected, peerName);
         ReportDiagnostic($"[ OK ] LINK connected {peerName} {FormatBluetoothAddress(remoteAddress)} (BLUETOOTH RFCOMM, {(session.Role == P2PRole.Client ? "CLIENT" : "GROUP OWNER")})");
-        RecordTrustedPeer(peerName, remoteAddress);
+        RecordTrustedPeer(peerName, remoteAddress, peerAuthHash);
         if (session.Role == P2PRole.Client)
         {
             // データ経路を LAN TCP、届かなければ Wi-Fi Direct へ切り替える (合図は RFCOMM で送る)。どちらも使えなければ RFCOMM のまま。
@@ -1291,37 +1294,86 @@ public sealed partial class P2PNetworkEngine
         RfcommConnection? connection = await ConnectRfcommAsync(address, token).ConfigureAwait(false);
         if (connection == null)
         {
-            return new RfcommLinkReply(RfcommRequestResult.Unreachable, null);
+            return new RfcommLinkReply(RfcommRequestResult.Unreachable, null, null);
         }
 
         using (connection)
         using (E2ee.Hello hello = E2ee.Hello.Create())
         {
+            E2ee.RfcommCipher? preDerivedCipher = null;
             try
             {
-                await WriteRfcommHeaderAsync(connection, RfcommTypeConnectReq, null, 0, token, sessionToken: sessionToken, keyExchange: hello.Line).ConfigureAwait(false);
+                (string idPub, string idSig) = CreateConnectIdentityProof(hello.Line);
+                await WriteRfcommHeaderAsync(
+                    connection,
+                    RfcommTypeConnectReq,
+                    null,
+                    0,
+                    token,
+                    sessionToken: sessionToken,
+                    keyExchange: hello.Line,
+                    sasSupported: true,
+                    identityPublicKey: idPub.Length > 0 ? idPub : null,
+                    identitySignature: idSig.Length > 0 ? idSig : null).ConfigureAwait(false);
                 ReportDiagnostic($"[ INFO ] LINK CONNECT_REQ sent to {peerName} via RFCOMM, waiting for approval");
                 string? reply = await ReadRfcommLineWithTimeoutAsync(connection, ApprovalTimeout + ReplyMargin, token).ConfigureAwait(false);
-                if (reply != null && reply.StartsWith(RfcommReplyApprovedSecurePrefix, StringComparison.Ordinal))
+                if (reply != null && reply.StartsWith(RfcommReplySasHelloPrefix, StringComparison.Ordinal))
                 {
-                    if (!E2ee.TryParseHello(reply.Substring(RfcommReplyApprovedSecurePrefix.Length), out byte[] publicKey, out byte[] nonce))
+                    string sasHelloLine = reply.Substring(RfcommReplySasHelloPrefix.Length);
+                    if (!E2ee.TryParseHello(sasHelloLine, out byte[] sasPub, out byte[] sasNonce))
                     {
-                        ReportDiagnostic($"[ WARN ] LINK {peerName}: RFCOMM key exchange reply is malformed");
-                        return new RfcommLinkReply(RfcommRequestResult.NoReply, null);
+                        ReportDiagnostic($"[ WARN ] LINK {peerName}: RFCOMM SAS_HELLO is malformed");
+                        return new RfcommLinkReply(RfcommRequestResult.NoReply, null, null);
                     }
 
                     try
                     {
-                        E2ee.RfcommCipher cipher = E2ee.DeriveRfcomm(hello, publicKey, nonce, initiator: true);
-                        return new RfcommLinkReply(RfcommRequestResult.ApprovedSecure, cipher);
+                        preDerivedCipher = E2ee.DeriveRfcomm(hello, sasPub, sasNonce, initiator: true);
+                        ReportDiagnostic($"[ INFO ] LINK verification code with {peerName}: {preDerivedCipher.SasCode}");
+                        PairingVerificationCode?.Invoke(peerName, preDerivedCipher.SasCode);
                     }
                     catch (CryptographicException ex)
                     {
+                        ReportDiagnostic($"[ WARN ] LINK {peerName}: RFCOMM SAS derivation failed ({ex.Message})");
+                        return new RfcommLinkReply(RfcommRequestResult.NoReply, null, null);
+                    }
+
+                    reply = await ReadRfcommLineWithTimeoutAsync(connection, ApprovalTimeout + ReplyMargin, token).ConfigureAwait(false);
+                }
+
+                if (reply != null && reply.StartsWith(RfcommReplyApprovedSecurePrefix, StringComparison.Ordinal))
+                {
+                    string[] segments = reply.Substring(RfcommReplyApprovedSecurePrefix.Length).Split('|');
+                    string responderHelloLine = segments[0];
+                    if (!E2ee.TryParseHello(responderHelloLine, out byte[] publicKey, out byte[] nonce))
+                    {
+                        preDerivedCipher?.Dispose();
+                        ReportDiagnostic($"[ WARN ] LINK {peerName}: RFCOMM key exchange reply is malformed");
+                        return new RfcommLinkReply(RfcommRequestResult.NoReply, null, null);
+                    }
+
+                    string? peerAuthHash = null;
+                    if (segments.Length >= 3 &&
+                        VerifyApproveIdentityProof(segments[1], segments[2], hello.Line, responderHelloLine, out string verifiedHash))
+                    {
+                        peerAuthHash = verifiedHash;
+                    }
+
+                    try
+                    {
+                        E2ee.RfcommCipher cipher = preDerivedCipher ?? E2ee.DeriveRfcomm(hello, publicKey, nonce, initiator: true);
+                        preDerivedCipher = null;
+                        return new RfcommLinkReply(RfcommRequestResult.ApprovedSecure, cipher, peerAuthHash);
+                    }
+                    catch (CryptographicException ex)
+                    {
+                        preDerivedCipher?.Dispose();
                         ReportDiagnostic($"[ WARN ] LINK {peerName}: RFCOMM key exchange failed ({ex.Message})");
-                        return new RfcommLinkReply(RfcommRequestResult.NoReply, null);
+                        return new RfcommLinkReply(RfcommRequestResult.NoReply, null, null);
                     }
                 }
 
+                preDerivedCipher?.Dispose();
                 RfcommRequestResult result = reply switch
                 {
                     RfcommReplyApprovedToken => RfcommRequestResult.ApprovedWithToken,
@@ -1330,18 +1382,19 @@ public sealed partial class P2PNetworkEngine
                     RfcommReplyBusy => RfcommRequestResult.Busy,
                     _ => RfcommRequestResult.NoReply,
                 };
-                return new RfcommLinkReply(result, null);
+                return new RfcommLinkReply(result, null, null);
             }
             catch (Exception ex) when (IsRfcommFailure(ex, token))
             {
+                preDerivedCipher?.Dispose();
                 ReportDiagnostic($"[ WARN ] LINK RFCOMM request to {peerName} failed ({DescribeException(ex)})");
-                return new RfcommLinkReply(RfcommRequestResult.NoReply, null);
+                return new RfcommLinkReply(RfcommRequestResult.NoReply, null, null);
             }
         }
     }
 
-    /// <summary>CONNECT_REQ の結果と、RFCOMM の鍵交換に成功した時の暗号 (旧版の相手とは null)。</summary>
-    private readonly record struct RfcommLinkReply(RfcommRequestResult Result, E2ee.RfcommCipher? Cipher);
+    /// <summary>CONNECT_REQ の結果と、RFCOMM の鍵交換に成功した時の暗号・相手長期認証ハッシュ。</summary>
+    private readonly record struct RfcommLinkReply(RfcommRequestResult Result, E2ee.RfcommCipher? Cipher, string? PeerAuthHash);
 
     /// <summary>切断を RFCOMM の DISCONNECT で相手へ通知する (セッションは閉じた後)。</summary>
     private async Task NotifyRfcommDisconnectAsync(string peerName, ulong address, string? rfcommToken, E2ee.RfcommCipher? rfcommCipher)
@@ -1384,12 +1437,28 @@ public sealed partial class P2PNetworkEngine
     private async Task<bool> SendRfcommFileAsync(Session session, string path, string wireName, long size, CancellationToken token)
     {
         string transferId = Guid.NewGuid().ToString("N");
+        string fileSha256;
+        try
+        {
+            fileSha256 = await ComputeFileSha256HexAsync(path, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            ReportDiagnostic($"[ INFO ] SEND {wireName} cancelled");
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ReportDiagnostic($"[ FAIL ] SEND {wireName}: could not hash file ({ex.Message})");
+            return false;
+        }
+
         session.BeginRfcommTransfer();
         try
         {
             for (int attempt = 1; ; attempt++)
             {
-                RfcommSendResult result = await SendRfcommFileOnceAsync(session, path, wireName, size, transferId, attempt, token).ConfigureAwait(false);
+                RfcommSendResult result = await SendRfcommFileOnceAsync(session, path, wireName, size, transferId, fileSha256, attempt, token).ConfigureAwait(false);
                 if (result != RfcommSendResult.Retry)
                 {
                     return result == RfcommSendResult.Sent;
@@ -1426,7 +1495,7 @@ public sealed partial class P2PNetworkEngine
     /// 受信側が拒否して切断した場合は書き込みが失敗するため、その後に届いている "REJECTED" を短時間だけ確認する。
     /// 失敗時は失敗した段階 (CONNECT / HEADER / APPROVAL / BODY / REPLY) と実際の例外をログへ出す。
     /// </summary>
-    private async Task<RfcommSendResult> SendRfcommFileOnceAsync(Session session, string path, string wireName, long size, string transferId, int attempt, CancellationToken token)
+    private async Task<RfcommSendResult> SendRfcommFileOnceAsync(Session session, string path, string wireName, long size, string transferId, string fileSha256, int attempt, CancellationToken token)
     {
         ulong address = GetSessionBluetoothAddress(session);
         if (address == 0)
@@ -1459,11 +1528,21 @@ public sealed partial class P2PNetworkEngine
 
         using (connection)
         {
+            E2ee.RfcommCipher? cipher = GetRfcommCipher(session);
             string type = IsImageFileName(wireName) ? RfcommTypeImage : RfcommTypeFile;
             string step = "HEADER";
             try
             {
-                await WriteRfcommHeaderAsync(connection, type, wireName, size, token, transferId).ConfigureAwait(false);
+                await WriteRfcommHeaderAsync(
+                    connection,
+                    type,
+                    wireName,
+                    size,
+                    token,
+                    transferId,
+                    cipher: cipher,
+                    sha256: fileSha256,
+                    encryptedBody: cipher != null).ConfigureAwait(false);
                 if (attempt == 1)
                 {
                     ReportDiagnostic(P2PFileReceiver.RequiresReceiveApproval(wireName, size)
@@ -1494,7 +1573,7 @@ public sealed partial class P2PNetworkEngine
 
                 step = "BODY";
                 long bodyStarted = Stopwatch.GetTimestamp();
-                await StreamRfcommFileAsync(connection, session, path, wireName, size, offset, token).ConfigureAwait(false);
+                await StreamRfcommFileAsync(connection, session, path, wireName, size, offset, transferId, cipher, token).ConfigureAwait(false);
 
                 step = "REPLY";
                 string? reply = await ReadRfcommLineWithTimeoutAsync(connection, DataStallTimeout, token).ConfigureAwait(false);
@@ -1576,10 +1655,15 @@ public sealed partial class P2PNetworkEngine
         return text;
     }
 
-    /// <summary>本体の offset 以降を 64KB チャンクで書き込み、最後に Flush する。チャンクごとに RFCOMM の通信時刻を更新する。</summary>
-    private async Task StreamRfcommFileAsync(RfcommConnection connection, Session session, string path, string wireName, long size, long offset, CancellationToken token)
+    /// <summary>
+    /// 本体の offset 以降をチャンクで書き込み、最後に Flush する。
+    /// cipher がある場合は 16 バイトの試行ソルトを先に送り、RfcommFileCipher でチャンクごとに AES-256-GCM 暗号化して送る。
+    /// </summary>
+    private async Task StreamRfcommFileAsync(RfcommConnection connection, Session session, string path, string wireName, long size, long offset,
+        string transferId, E2ee.RfcommCipher? cipher, CancellationToken token)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(ChunkSize);
+        byte[]? frameBuffer = cipher != null ? ArrayPool<byte>.Shared.Rent(ChunkSize + E2ee.RfcommFileChunkOverhead) : null;
         try
         {
             using var stall = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -1594,30 +1678,54 @@ public sealed partial class P2PNetworkEngine
             long remaining = size - offset;
             long sent = offset;
             int lastPercent = -1;
-            while (remaining > 0)
+            E2ee.RfcommFileCipher? fileCipher = null;
+            try
             {
-                int toRead = (int)Math.Min(ChunkSize, remaining);
-                int read = await source.ReadAsync(buffer.AsMemory(0, toRead), token).ConfigureAwait(false);
-                if (read == 0)
+                if (cipher != null && remaining > 0)
                 {
-                    throw new IOException("File was truncated while sending.");
+                    byte[] attemptSalt = RandomNumberGenerator.GetBytes(E2ee.RfcommFileSaltSize);
+                    fileCipher = cipher.CreateFileSender(transferId, attemptSalt);
+                    stall.CancelAfter(RfcommWriteStallTimeout);
+                    await connection.Output.WriteAsync(attemptSalt, stall.Token).ConfigureAwait(false);
                 }
 
-                stall.CancelAfter(RfcommWriteStallTimeout);
-                try
+                while (remaining > 0)
                 {
-                    await connection.Output.WriteAsync(buffer.AsMemory(0, read), stall.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (stall.IsCancellationRequested && !token.IsCancellationRequested)
-                {
-                    // 受信側の承認待ちを含めても書き込みが進まない (相手が停止 / 応答しない)。
-                    throw new IOException($"RFCOMM write stalled for {RfcommWriteStallTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s at {sent} / {size} bytes.");
-                }
+                    int toRead = (int)Math.Min(ChunkSize, remaining);
+                    int read = await source.ReadAsync(buffer.AsMemory(0, toRead), token).ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        throw new IOException("File was truncated while sending.");
+                    }
 
-                session.MarkRfcommActivity();
-                remaining -= read;
-                sent += read;
-                lastPercent = ReportProgress(wireName, sent, size, outgoing: true, P2PLinkKind.Bluetooth, lastPercent);
+                    stall.CancelAfter(RfcommWriteStallTimeout);
+                    try
+                    {
+                        if (fileCipher != null && frameBuffer != null)
+                        {
+                            int frameLen = fileCipher.SealChunk((ulong)sent, buffer.AsSpan(0, read), frameBuffer);
+                            await connection.Output.WriteAsync(frameBuffer.AsMemory(0, frameLen), stall.Token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await connection.Output.WriteAsync(buffer.AsMemory(0, read), stall.Token).ConfigureAwait(false);
+                        }
+                    }
+                    catch (OperationCanceledException) when (stall.IsCancellationRequested && !token.IsCancellationRequested)
+                    {
+                        // 受信側の承認待ちを含めても書き込みが進まない (相手が停止 / 応答しない)。
+                        throw new IOException($"RFCOMM write stalled for {RfcommWriteStallTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s at {sent} / {size} bytes.");
+                    }
+
+                    session.MarkRfcommActivity();
+                    remaining -= read;
+                    sent += read;
+                    lastPercent = ReportProgress(wireName, sent, size, outgoing: true, P2PLinkKind.Bluetooth, lastPercent);
+                }
+            }
+            finally
+            {
+                fileCipher?.Dispose();
             }
 
             if (size == 0 || offset == size)
@@ -1631,7 +1739,18 @@ public sealed partial class P2PNetworkEngine
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
+            if (frameBuffer != null)
+            {
+                ArrayPool<byte>.Shared.Return(frameBuffer);
+            }
         }
+    }
+
+    private static async Task<string> ComputeFileSha256HexAsync(string path, CancellationToken token)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        byte[] hash = await SHA256.HashDataAsync(stream, token).ConfigureAwait(false);
+        return Convert.ToHexString(hash);
     }
 
     /// <summary>クリップボード (TEXT / IMAGE) を RFCOMM で送る: [JSON ヘッダー][本体] -> 応答 "OK"。</summary>
@@ -1915,53 +2034,116 @@ public sealed partial class P2PNetworkEngine
             return;
         }
 
-        var request = new P2PApprovalRequest(P2PApprovalKind.Connection, name, null, 0, ApprovalTimeout);
-        session.Approval = request;
-        if (!TryAutoApprove(request, name, remote))
+        string? peerAuthHash = null;
+        if (VerifyConnectIdentityProof(header.IdentityPublicKey, header.IdentitySignature, header.KeyExchange, out string verifiedHash))
         {
-            ReportDiagnostic($"[ INFO ] LINK request from {name} ({FormatBluetoothAddress(remote)}, BLUETOOTH RFCOMM), waiting for approval");
-            ApprovalRequested?.Invoke(request);
+            peerAuthHash = verifiedHash;
         }
 
-        bool accepted;
+        E2ee.Hello? preResponderHello = null;
+        E2ee.RfcommCipher? preCipher = null;
+        string? sasCode = null;
+        if (E2ee.TryParseHello(header.KeyExchange, out byte[] peerPub, out byte[] peerNonce))
+        {
+            preResponderHello = E2ee.Hello.Create();
+            try
+            {
+                preCipher = E2ee.DeriveRfcomm(preResponderHello, peerPub, peerNonce, initiator: false);
+                sasCode = preCipher.SasCode;
+            }
+            catch (CryptographicException ex)
+            {
+                preResponderHello.Dispose();
+                preResponderHello = null;
+                ReportDiagnostic($"[ WARN ] LINK {name}: RFCOMM key exchange failed ({ex.Message})");
+            }
+        }
+
         try
         {
-            accepted = await WaitApprovalAsync(connection, request, rejectOnDisconnect: true, session.Cts.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            CloseSession(session, null);
-            throw;
-        }
+            var request = new P2PApprovalRequest(P2PApprovalKind.Connection, name, null, 0, ApprovalTimeout, sasCode);
+            session.Approval = request;
+            if (!TryAutoApprove(request, name, remote, peerAuthHash))
+            {
+                if (header.SasSupported == true && preResponderHello != null)
+                {
+                    await TryWriteRfcommLineAsync(connection, RfcommReplySasHelloPrefix + preResponderHello.Line, token).ConfigureAwait(false);
+                }
 
-        if (!accepted)
-        {
-            await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
-            // 同じ相手からの要求をしばらく無視し、承認バーを続けて出さない。
-            StartRejectCooldown(name);
-            CloseSession(session, $"[ INFO ] LINK request from {name} declined");
-            return;
-        }
+                ReportDiagnostic($"[ INFO ] LINK request from {name} ({FormatBluetoothAddress(remote)}, BLUETOOTH RFCOMM{(sasCode != null ? ", SAS " + sasCode : "")}), waiting for approval");
+                ApprovalRequested?.Invoke(request);
+            }
 
-        await ReplyApprovedAsync(connection, session, remote, NormalizeAuthToken(header.SessionToken), header.KeyExchange, token).ConfigureAwait(false);
+            bool accepted;
+            try
+            {
+                accepted = await WaitApprovalAsync(connection, request, rejectOnDisconnect: true, session.Cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                preCipher?.Dispose();
+                preCipher = null;
+                CloseSession(session, null);
+                throw;
+            }
+
+            if (!accepted)
+            {
+                preCipher?.Dispose();
+                preCipher = null;
+                await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+                // 同じ相手からの要求をしばらく無視し、承認バーを続けて出さない。
+                StartRejectCooldown(name);
+                CloseSession(session, $"[ INFO ] LINK request from {name} declined");
+                return;
+            }
+
+            E2ee.RfcommCipher? handoffCipher = preCipher;
+            preCipher = null;
+            await ReplyApprovedAsync(
+                connection,
+                session,
+                remote,
+                NormalizeAuthToken(header.SessionToken),
+                header.KeyExchange,
+                preResponderHello?.Line,
+                handoffCipher,
+                peerAuthHash,
+                token).ConfigureAwait(false);
+        }
+        finally
+        {
+            preResponderHello?.Dispose();
+            preCipher?.Dispose();
+        }
     }
 
     /// <summary>
     /// 承認済みのセッションを Bluetooth 経路で確立して APPROVED を返す。返せなかった場合はセッションを閉じる。
-    /// V-07: 要求側が鍵交換の行を送ってきた (新しい版) なら、自分の鍵交換の行で "APPROVED:SECURE:..." と答え、導出した暗号と
-    /// セッション トークン (平文で届いたトークンではなく導出した値) をセッションに保存する。
+    /// V-07: 要求側が鍵交換の行を送ってきた (新しい版) なら、自分の鍵交換の行と長期識別署名で "APPROVED:SECURE:..." と答え、
+    /// 導出した暗号とセッション トークンをセッションに保存する。
     /// </summary>
-    private async Task ReplyApprovedAsync(RfcommConnection connection, Session session, ulong remote, string? sessionToken, string? keyExchange, CancellationToken token)
+    private async Task ReplyApprovedAsync(
+        RfcommConnection connection,
+        Session session,
+        ulong remote,
+        string? sessionToken,
+        string? keyExchange,
+        string? preparedHelloLine,
+        E2ee.RfcommCipher? preparedCipher,
+        string? peerAuthHash,
+        CancellationToken token)
     {
-        E2ee.RfcommCipher? cipher = null;
+        E2ee.RfcommCipher? cipher = preparedCipher;
+        string? responderHelloLine = preparedHelloLine;
         string? secureReply = null;
-        if (E2ee.TryParseHello(keyExchange, out byte[] publicKey, out byte[] nonce))
+        if (cipher == null && E2ee.TryParseHello(keyExchange, out byte[] publicKey, out byte[] nonce))
         {
             using E2ee.Hello hello = E2ee.Hello.Create();
             try
             {
                 cipher = E2ee.DeriveRfcomm(hello, publicKey, nonce, initiator: false);
-                secureReply = RfcommReplyApprovedSecurePrefix + hello.Line;
+                responderHelloLine = hello.Line;
             }
             catch (CryptographicException ex)
             {
@@ -1969,7 +2151,22 @@ public sealed partial class P2PNetworkEngine
             }
         }
 
-        bool established = EstablishBluetoothSession(session, remote, cipher?.SessionToken ?? sessionToken, cipher);
+        if (cipher != null && responderHelloLine != null)
+        {
+            if (!string.IsNullOrEmpty(keyExchange))
+            {
+                (string idPub, string idSig) = CreateApproveIdentityProof(keyExchange, responderHelloLine);
+                secureReply = idPub.Length > 0 && idSig.Length > 0
+                    ? RfcommReplyApprovedSecurePrefix + responderHelloLine + "|" + idPub + "|" + idSig
+                    : RfcommReplyApprovedSecurePrefix + responderHelloLine;
+            }
+            else
+            {
+                secureReply = RfcommReplyApprovedSecurePrefix + responderHelloLine;
+            }
+        }
+
+        bool established = EstablishBluetoothSession(session, remote, cipher?.SessionToken ?? sessionToken, cipher, peerAuthHash);
         if (!established)
         {
             // D-01: セッションに渡せなかった RFCOMM の鍵は消す。
@@ -2064,6 +2261,24 @@ public sealed partial class P2PNetworkEngine
             return;
         }
 
+        E2ee.RfcommCipher? cipher = GetRfcommCipher(session);
+        bool encryptedBody = header.EncryptedBody == true;
+        string? expectedSha256 = !string.IsNullOrEmpty(header.Sha256) && header.Sha256.Length == 64 && P2PWireProtocol.IsHex(header.Sha256)
+            ? header.Sha256
+            : null;
+        if (cipher != null && (!encryptedBody || expectedSha256 == null))
+        {
+            ReportDiagnostic($"[ WARN ] RECV from {sender} via RFCOMM rejected: encrypted session requires encrypted body and SHA-256");
+            await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+            return;
+        }
+        if (cipher == null && encryptedBody)
+        {
+            ReportDiagnostic($"[ WARN ] RECV from {sender} via RFCOMM rejected: encrypted body without cipher");
+            await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+            return;
+        }
+
         string name = P2PFileReceiver.SanitizeFileName(header.FileName ?? "");
         long size = header.TotalBytes;
         string? transferId = P2PWireProtocol.IsValidTransferId(header.TransferId) ? header.TransferId : null;
@@ -2118,14 +2333,34 @@ public sealed partial class P2PNetworkEngine
         }
 
         string? finalPath = null;
+        bool hashFailed = false;
         session.BeginRfcommTransfer();
         try
         {
             // 受信を決めたことを伝えてから本体を読む (送信側は READY を受けるまで本体を書かない)。
             await connection.WriteLineAsync(offset > 0 ? RfcommReadyOffsetPrefix + offset.ToString(CultureInfo.InvariantCulture) : RfcommReplyReady, linked.Token).ConfigureAwait(false);
-            if (await ReceiveRfcommFileAsync(connection, session, name, size, tempPath, offset, linked.Token).ConfigureAwait(false))
+            if (await ReceiveRfcommFileAsync(connection, session, name, size, tempPath, offset, transferId, encryptedBody ? cipher : null, linked.Token).ConfigureAwait(false))
             {
-                finalPath = P2PFileReceiver.MoveToUniquePath(tempPath, _receivedDirectory, name);
+                if (expectedSha256 != null)
+                {
+                    byte[] expectedBytes = Convert.FromHexString(expectedSha256);
+                    byte[] actualBytes;
+                    await using (var verifyStream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
+                    {
+                        actualBytes = await SHA256.HashDataAsync(verifyStream, linked.Token).ConfigureAwait(false);
+                    }
+
+                    if (!P2PFileReceiver.DigestMatches(actualBytes, expectedBytes))
+                    {
+                        hashFailed = true;
+                        ReportDiagnostic($"[ FAIL ] RECV {name}: RFCOMM SHA-256 mismatch (corrupted or tampered), discarding file");
+                    }
+                }
+
+                if (!hashFailed)
+                {
+                    finalPath = P2PFileReceiver.MoveToUniquePath(tempPath, _receivedDirectory, name);
+                }
             }
         }
         catch (IOException ex) when (!linked.Token.IsCancellationRequested && File.Exists(tempPath) && P2PFileReceiver.GetResumeOffset(tempPath, size) == size)
@@ -2143,9 +2378,9 @@ public sealed partial class P2PNetworkEngine
                     StoreRfcommPartial(transferId, new RfcommPartial(sender, name, size, null, DateTime.UtcNow + RfcommPartialLifetime));
                 }
             }
-            else if (transferId != null && File.Exists(tempPath))
+            else if (!hashFailed && transferId != null && File.Exists(tempPath))
             {
-                // 再試行で続きから受けられるよう、途中までのファイルを残す (期限切れ / 終了時に削除)。
+                // 再試行で続きから受けられるよう、途中までのファイルを残す (ハッシュ不一致時は壊れた一時ファイルを残さない)。
                 StoreRfcommPartial(transferId, new RfcommPartial(sender, name, size, tempPath, DateTime.UtcNow + RfcommPartialLifetime));
             }
             else
@@ -2162,13 +2397,18 @@ public sealed partial class P2PNetworkEngine
         }
     }
 
-    /// <summary>本体の offset 以降を一時ファイルへ受信する (offset より後ろの残りは切り捨ててから追記)。受信できたら true。</summary>
-    private async Task<bool> ReceiveRfcommFileAsync(RfcommConnection connection, Session session, string name, long size, string tempPath, long offset, CancellationToken token)
+    /// <summary>
+    /// 本体の offset 以降を一時ファイルへ受信する (offset より後ろの残りは切り捨ててから追記)。
+    /// cipher がある場合は先頭 16 バイトの試行ソルトを読み、RfcommFileCipher でチャンクごとに認証・復号して書き込む。
+    /// </summary>
+    private async Task<bool> ReceiveRfcommFileAsync(RfcommConnection connection, Session session, string name, long size, string tempPath, long offset,
+        string? transferId, E2ee.RfcommCipher? cipher, CancellationToken token)
     {
         long received = offset;
         using var stall = CancellationTokenSource.CreateLinkedTokenSource(token);
         // D-01: 返却する finally の直前で借りる (間で例外が出ても漏らさない)。
         byte[] buffer = ArrayPool<byte>.Shared.Rent(ChunkSize);
+        byte[]? frameBuffer = cipher != null ? ArrayPool<byte>.Shared.Rent(ChunkSize + E2ee.RfcommFileChunkOverhead) : null;
         try
         {
             // 一時ファイルは受信を決めた時点の保存先に作る (途中で保存先を変えても、完了時に新しい保存先へ移す)。
@@ -2182,21 +2422,57 @@ public sealed partial class P2PNetworkEngine
                 long remaining = size - offset;
                 int lastPercent = -1;
                 long bodyStarted = Stopwatch.GetTimestamp();
-                while (remaining > 0)
+                E2ee.RfcommFileCipher? fileCipher = null;
+                try
                 {
-                    // 一定時間データが届かなければ中断する (停止したピアでの永久待機を防ぐ)。
-                    stall.CancelAfter(DataStallTimeout);
-                    int read = await connection.Input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(ChunkSize, remaining)), stall.Token).ConfigureAwait(false);
-                    if (read == 0)
+                    if (cipher != null && remaining > 0)
                     {
-                        throw new EndOfStreamException("Sender closed the RFCOMM connection early.");
+                        byte[] attemptSalt = new byte[E2ee.RfcommFileSaltSize];
+                        stall.CancelAfter(DataStallTimeout);
+                        await connection.Input.ReadExactlyAsync(attemptSalt, stall.Token).ConfigureAwait(false);
+                        fileCipher = cipher.CreateFileReceiver(transferId, attemptSalt);
                     }
 
-                    await target.WriteAsync(buffer.AsMemory(0, read), stall.Token).ConfigureAwait(false);
-                    session.MarkRfcommActivity();
-                    remaining -= read;
-                    received += read;
-                    lastPercent = ReportProgress(name, received, size, outgoing: false, P2PLinkKind.Bluetooth, lastPercent);
+                    while (remaining > 0)
+                    {
+                        stall.CancelAfter(DataStallTimeout);
+                        int read;
+                        if (fileCipher != null && frameBuffer != null)
+                        {
+                            await connection.Input.ReadExactlyAsync(frameBuffer.AsMemory(0, E2ee.LengthPrefixSize), stall.Token).ConfigureAwait(false);
+                            int plainLen = BinaryPrimitives.ReadInt32BigEndian(frameBuffer.AsSpan(0, E2ee.LengthPrefixSize));
+                            if (plainLen <= 0 || plainLen > ChunkSize || plainLen > remaining)
+                            {
+                                throw new InvalidDataException("E2EE RFCOMM file chunk has an invalid length.");
+                            }
+
+                            await connection.Input.ReadExactlyAsync(frameBuffer.AsMemory(E2ee.LengthPrefixSize, plainLen + E2ee.TagSize), stall.Token).ConfigureAwait(false);
+                            fileCipher.OpenChunk(
+                                (ulong)received,
+                                frameBuffer.AsSpan(0, E2ee.LengthPrefixSize),
+                                frameBuffer.AsSpan(E2ee.LengthPrefixSize, plainLen + E2ee.TagSize),
+                                buffer.AsSpan(0, plainLen));
+                            read = plainLen;
+                        }
+                        else
+                        {
+                            read = await connection.Input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(ChunkSize, remaining)), stall.Token).ConfigureAwait(false);
+                            if (read == 0)
+                            {
+                                throw new EndOfStreamException("Sender closed the RFCOMM connection early.");
+                            }
+                        }
+
+                        await target.WriteAsync(buffer.AsMemory(0, read), stall.Token).ConfigureAwait(false);
+                        session.MarkRfcommActivity();
+                        remaining -= read;
+                        received += read;
+                        lastPercent = ReportProgress(name, received, size, outgoing: false, P2PLinkKind.Bluetooth, lastPercent);
+                    }
+                }
+                finally
+                {
+                    fileCipher?.Dispose();
                 }
 
                 if (size == 0 || offset == size)
@@ -2231,6 +2507,10 @@ public sealed partial class P2PNetworkEngine
         finally
         {
             ArrayPool<byte>.Shared.Return(buffer);
+            if (frameBuffer != null)
+            {
+                ArrayPool<byte>.Shared.Return(frameBuffer);
+            }
         }
     }
 
@@ -2356,13 +2636,14 @@ public sealed partial class P2PNetworkEngine
     /// </summary>
     private async Task WriteRfcommHeaderAsync(RfcommConnection connection, string type, string? fileName, long totalBytes, CancellationToken token,
         string? transferId = null, string? sessionToken = null, string? upgradeToken = null, string? upgradeAddress = null,
-        string? keyExchange = null, E2ee.RfcommCipher? cipher = null)
+        string? keyExchange = null, E2ee.RfcommCipher? cipher = null, string? sha256 = null, bool encryptedBody = false,
+        bool sasSupported = false, string? identityPublicKey = null, string? identitySignature = null)
     {
         bool connectRequest = type == RfcommTypeConnectReq;
         string? headerToken = sessionToken ?? (connectRequest ? null : CurrentRfcommToken());
         E2ee.RfcommCipher? sealer = connectRequest ? null : cipher ?? CurrentRfcommCipher();
         string line = P2PWireProtocol.BuildRfcommHeaderLine(_machineName, type, fileName, totalBytes, transferId,
-            headerToken, upgradeToken, upgradeAddress, keyExchange, sealer);
+            headerToken, upgradeToken, upgradeAddress, keyExchange, sealer, sha256, encryptedBody, sasSupported, identityPublicKey, identitySignature);
         await connection.WriteLineAsync(line, token).ConfigureAwait(false);
     }
 

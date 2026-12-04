@@ -227,6 +227,7 @@ public partial class MainWindow
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         CloseHelp();
+        CloseReleaseNotes();
         CloseReceivedPhoto();
         _settingsVisionEnabled = _settings.Vision.Enabled;
         _settingsHandoffAutoOpen = _settings.Handoff.AutoOpenTrustedUrls;
@@ -249,7 +250,7 @@ public partial class MainWindow
         _settingsSharedBoxEnabled = _settings.SharedBox.Enabled;
         _settingsSharedBoxFolder = _settings.SharedBox.FolderPath ?? "";
         _settingsSharedBoxAutoDelete = _settings.SharedBox.DeleteAfterReceive;
-        SettingsSharedBoxPassphraseBox.Text = _settings.SharedBox.Passphrase ?? "";
+        SettingsSharedBoxPassphraseBox.Password = _settings.SharedBox.Passphrase ?? "";
         _settingsToggleHotkey = (_settings.Ui.ToggleHotkey ?? "").Trim();
         _trustResetArmed = false;
         SettingsStatusText.Text = "";
@@ -356,6 +357,7 @@ public partial class MainWindow
         }
 
         CloseSettings();
+        CloseReleaseNotes();
         CloseReceivedPhoto();
         HelpOverlay.Visibility = Visibility.Visible;
     }
@@ -375,6 +377,86 @@ public partial class MainWindow
 
         HelpOverlay.Visibility = Visibility.Collapsed;
         return true;
+    }
+
+    private void ReleaseNotesButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (ReleaseNotesOverlay.Visibility == Visibility.Visible)
+        {
+            CloseReleaseNotes();
+            return;
+        }
+
+        CloseSettings();
+        CloseHelp();
+        CloseReceivedPhoto();
+        BuildReleaseNotesCards();
+        ReleaseNotesScrollViewer.ScrollToTop();
+        ReleaseNotesOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void ReleaseNotesCloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        CloseReleaseNotes();
+    }
+
+    /// <summary>リリースノートを閉じる (ESC / [ 閉じる ])。開いていなければ false。</summary>
+    private bool CloseReleaseNotes()
+    {
+        if (ReleaseNotesOverlay.Visibility != Visibility.Visible)
+        {
+            return false;
+        }
+
+        ReleaseNotesOverlay.Visibility = Visibility.Collapsed;
+        return true;
+    }
+
+    private void BuildReleaseNotesCards()
+    {
+        if (ReleaseNotesPanel.Children.Count > 0)
+        {
+            return;
+        }
+
+        Style cardStyle = (Style)FindResource("SettingsCard");
+        Style titleStyle = (Style)FindResource("SettingsCardTitle");
+        Style hintStyle = (Style)FindResource("SettingsCardHint");
+        Style noteStyle = (Style)FindResource("SettingsCardNote");
+        Style labelStyle = (Style)FindResource("SettingsToggleLabel");
+
+        foreach (ReleaseNotes.Entry entry in ReleaseNotes.All)
+        {
+            var header = new StackPanel { Orientation = Orientation.Horizontal };
+            header.Children.Add(new TextBlock { Text = "● v" + entry.Version, Style = titleStyle });
+            header.Children.Add(new TextBlock { Text = entry.Date, Style = hintStyle });
+
+            var body = new StackPanel();
+            body.Children.Add(header);
+            body.Children.Add(new TextBlock
+            {
+                Text = entry.Title,
+                Style = labelStyle,
+                Margin = new Thickness(0, 6, 0, 6),
+                TextWrapping = TextWrapping.Wrap,
+            });
+
+            foreach (string item in entry.Items)
+            {
+                body.Children.Add(new TextBlock
+                {
+                    Text = "・" + item,
+                    Style = noteStyle,
+                    Margin = new Thickness(0, 2, 0, 2),
+                });
+            }
+
+            ReleaseNotesPanel.Children.Add(new Border
+            {
+                Style = cardStyle,
+                Child = body,
+            });
+        }
     }
 
     private void SystemDetailsToggleButton_Click(object sender, RoutedEventArgs e)
@@ -916,18 +998,27 @@ public partial class MainWindow
             return;
         }
 
-        string url = repo + "/releases/latest/download/" + VisionRuntimeInstaller.RuntimePackAssetName;
         SettingsVisionRuntimeDownloadButton.IsEnabled = false;
-        SettingsStatusText.Text = "[ WAIT ] ジェスチャーパックをダウンロードしています...";
+        SettingsStatusText.Text = "[ WAIT ] 公式リリースの SHA-256 ダイジェストを確認しています...";
         try
         {
+            (string? downloadUrl, string? expectedSha256, string? resolveError) =
+                await VisionRuntimeInstaller.ResolveLatestReleaseRuntimeAsync(repo, System.Threading.CancellationToken.None).ConfigureAwait(true);
+            if (downloadUrl == null || expectedSha256 == null)
+            {
+                string detail = resolveError ?? "release metadata unavailable";
+                SettingsStatusText.Text = "[ FAIL ] 公式リリースの検証情報を取得できません: " + detail;
+                AppendEvent("[ FAIL ] VISION runtime pack SHA-256 resolve failed: " + detail);
+                return;
+            }
+
             var progress = new Progress<double>(ratio =>
             {
                 int pct = (int)Math.Round(ratio * 100.0);
                 SettingsStatusText.Text = "[ WAIT ] ジェスチャーパックをダウンロード中 (" + pct.ToString(CultureInfo.InvariantCulture) + "%)...";
             });
             (bool succeeded, string? error) = await VisionRuntimeInstaller.DownloadAndInstallAsync(
-                url, expectedSha256: null, progress, System.Threading.CancellationToken.None).ConfigureAwait(true);
+                downloadUrl, expectedSha256, progress, System.Threading.CancellationToken.None).ConfigureAwait(true);
             if (succeeded)
             {
                 _settingsVisionEnabled = true;
@@ -1261,7 +1352,7 @@ public partial class MainWindow
         _settings.Clipboard.Enabled = _settingsClipboardShare;
         _settings.SharedBox.Enabled = _settingsSharedBoxEnabled;
         _settings.SharedBox.FolderPath = _settingsSharedBoxFolder.Trim();
-        _settings.SharedBox.Passphrase = SettingsSharedBoxPassphraseBox.Text ?? "";
+        _settings.SharedBox.Passphrase = SettingsSharedBoxPassphraseBox.Password ?? "";
         _settings.SharedBox.DeleteAfterReceive = _settingsSharedBoxAutoDelete;
         _settings.Handoff.AutoOpenTrustedUrls = _settingsHandoffAutoOpen;
         _settings.EdgeWarp.Enabled = _settingsEdgeWarpSide != EdgeWarpSide.None;

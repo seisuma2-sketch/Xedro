@@ -1,7 +1,7 @@
 {
   "application": {
     "name": "1210M14R10",
-    "version": "1.7.2",
+    "version": "1.7.3",
     "log_level": "INFO"
   },
   "update": {
@@ -21,6 +21,8 @@
     "wifi_direct_enabled": true,
     "wifi_direct_ssid_prefix": "DIRECT-1210-",
     "allow_lan_path": false,
+    "smart_lan_probe_enabled": true,
+    "lan_probe_timeout_ms": 650,
     "wifi_direct_large_transfer_seconds": 300.0,
     "wifi_direct_min_file_bytes": 1,
     "bluetooth_estimated_bytes_per_second": 50000.0,
@@ -78,7 +80,8 @@
   },
   "hook": {
     "alternate_hud_keys_enabled": false,
-    "photo_dwell_seconds": 2.0
+    "photo_dwell_seconds": 2.0,
+    "photo_auto_load_enabled": false
   },
   "ui": {
     "edge_reveal_width": 320.0,
@@ -93,7 +96,7 @@
     "z_order_mode": "Topmost",
     "orb_vitals": true,
     "auto_load_screenshot": false,
-    "cpu_ambient_aura": true,
+    "cpu_ambient_aura": false,
     "recent_clipboard": true,
     "sync_ui_with_orb_color": true,
     "orb_state_color_sync": true,

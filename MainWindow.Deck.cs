@@ -632,6 +632,10 @@ public partial class MainWindow
         {
             e.Handled = true;
         }
+        else if (CloseReleaseNotes())
+        {
+            e.Handled = true;
+        }
         else if (PhotoViewerOverlay.Visibility == Visibility.Visible)
         {
             CloseReceivedPhoto();

@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -319,6 +321,15 @@ public sealed class AppSettings
     {
         if (TryRead(path, out AppSettings settings, out string? error))
         {
+            if (settings.SharedBox.NeedsPassphraseMigration)
+            {
+                settings.SharedBox.NeedsPassphraseMigration = false;
+                if (settings.TrySave(path, out _))
+                {
+                    AppEventLog.Write(DateTime.Now, "[ OK ] SHAREDBOX migrated plaintext passphrase to DPAPI encrypted_passphrase");
+                }
+            }
+
             return settings;
         }
 
@@ -393,7 +404,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.7.2";
+    public string Version { get; set; } = "1.7.3";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -443,10 +454,22 @@ public sealed class NetworkSettings
     /// <summary>Wi-Fi Direct の自律 GroupOwner (Legacy AP) の SSID 接頭辞 (後ろにランダム 4 桁 16 進を付ける)。</summary>
     public string WifiDirectSsidPrefix { get; set; } = "DIRECT-1210-";
     /// <summary>
-    /// 通常の LAN (ルーター経由の Wi-Fi / Ethernet) を使うか。false (既定) なら UDP 50057 の探索と、
-    /// Wi-Fi Direct サブネット以外の IPv4 への TCP 接続を行わず、Bluetooth (BLE + RFCOMM) と Wi-Fi Direct だけを使う。
+    /// 通常の LAN (ルーター経由の Wi-Fi / Ethernet) の常時探索を使うか。false (既定) ならアイドル時の UDP 50057 探索を完全停止し、
+    /// 待機電力 0.02W を維持する。
     /// </summary>
     public bool AllowLanPath { get; set; }
+    /// <summary>
+    /// スマート LAN 優先プローブ (既定 true)。
+    /// アイドル時の UDP 50057 探索は OFF のまま維持し、Bluetooth RFCOMM 確立後に帯域外で交換したローカル IPv4 に対してのみ
+    /// 超短時間 (lan_probe_timeout_ms: 500 - 800ms) の TCP 到達性確認を行う。学校 Wi-Fi 等の AP 分離環境では即座に見切って
+    /// Wi-Fi Direct へフォールバックし、同一ネットワーク内では次回以降 0ms でスキップする。
+    /// </summary>
+    public bool SmartLanProbeEnabled { get; set; } = true;
+    /// <summary>
+    /// RFCOMM 確立後の LAN TCP 到達性プローブのタイムアウト (ミリ秒、既定 650、有効範囲 500 - 800)。
+    /// 同一 LAN なら数ミリ秒で応答するため、AP 分離・FW 遮断環境で待たされないよう短時間で打ち切る。
+    /// </summary>
+    public int LanProbeTimeoutMs { get; set; } = 650;
     /// <summary>
     /// Bluetooth RFCOMM で送ると、この秒数以上かかると見込まれるファイルは、送る前に Wi-Fi Direct へ切り替える
     /// (切り替え中なら完了を待ち、未切り替えならその場で昇格を試す。失敗時は Bluetooth で送る)。0 以下で無効。
@@ -575,9 +598,10 @@ public sealed class UiSettings
 
     /// <summary>
     /// PC 負荷アンビエント・オーラ: オーブ表示中だけ 5 秒ごとに PC 全体の CPU 使用率を見て、50% 以上でアンバー、80% 以上でフレアオレンジを
-    /// オーブのコロナに混ぜる。右クリック メニュー (動作設定) で切り替えて保存する。
+    /// オーブのコロナに混ぜる (既定 false: ファイル転送の本質に無関係な周期ポーリングを初期状態では動かさない)。
+    /// 右クリック メニュー (動作設定) で切り替えて保存する。
     /// </summary>
-    public bool CpuAmbientAura { get; set; } = true;
+    public bool CpuAmbientAura { get; set; } = false;
 
     /// <summary>
     /// 3連スマート・スタック: コピーしたテキストも直近の履歴 (最新 3 件、メモリの中だけ) に入れる。ON の間は WM_CLIPBOARDUPDATE を監視する。
@@ -641,6 +665,12 @@ public sealed class UiSettings
     public bool ShowTitleBarHud { get; set; }
     public bool ShowTitleBarOrb { get; set; }
     public bool ShowTitleBarMaximize { get; set; }
+
+    /// <summary>
+    /// タイトルバー右上のボタンの並び順 (キー: "shelf", "history", "help", "hud", "orb", "maximize", "settings", "capsule", "close")。
+    /// 空の場合は既定の並び順を使用する。HotSync では同期しない。
+    /// </summary>
+    public System.Collections.Generic.List<string> TitleBarButtonOrder { get; set; } = new();
 }
 
 /// <summary>ui.gesture_full_view_mode の値 (Gesture Edition のフル画面上段 UI 切替)。</summary>
@@ -915,25 +945,129 @@ public sealed class HookSettings
     /// 写真を次々スライドして閲覧しているだけではカメラを起こさない。0 以下なら従来どおり開いた時点で装填する。
     /// </summary>
     public double PhotoDwellSeconds { get; set; } = 2.0;
+    /// <summary>
+    /// Windows フォトで画像・動画を開いた際に Recent フォルダを走査して THROW DECK へ自動装填・オートウェイクするか (既定 false)。
+    /// 意図しない装填やカメラ起床を防ぐため既定は OFF とし、必要な利用者のみ有効化する。HotSync では同期しない。
+    /// </summary>
+    public bool PhotoAutoLoadEnabled { get; set; } = false;
 }
 
 /// <summary>
 /// 共有フォルダ (Google Drive / OneDrive 等) を介した暗号化遠隔送受信の設定。
 /// 初期設定は OFF (Enabled = false)。HotSync では同期しない (PC ごとのパス・合言葉のため)。
+/// 合言葉は Windows DPAPI (CurrentUser) で保護した Base64 文字列 (encrypted_passphrase) のみを settings.json に保存し、平文では残さない。
 /// </summary>
 public sealed class SharedBoxSettings
 {
+    private string _passphrase = "";
+
     /// <summary>共有フォルダ連携を有効にするか (既定 false)。</summary>
     public bool Enabled { get; set; }
 
     /// <summary>Google ドライブ等の共有フォルダのローカルパス。</summary>
     public string FolderPath { get; set; } = "";
 
-    /// <summary>暗号化・復号に使う共通の合言葉 (空の場合は送受信を行わない)。</summary>
-    public string Passphrase { get; set; } = "";
+    /// <summary>暗号化・復号に使う共通の合言葉 (メモリ上のみ保持し、JSON には直接出力しない)。</summary>
+    [JsonIgnore]
+    public string Passphrase
+    {
+        get => _passphrase;
+        set => _passphrase = value ?? "";
+    }
+
+    /// <summary>DPAPI (CurrentUser) で保護された合言葉の Base64 文字列。</summary>
+    [JsonPropertyName("encrypted_passphrase")]
+    public string EncryptedPassphrase
+    {
+        get => DpapiSecretProtector.ProtectString(_passphrase);
+        set
+        {
+            string unprotected = DpapiSecretProtector.UnprotectString(value);
+            if (!string.IsNullOrEmpty(unprotected) || string.IsNullOrEmpty(_passphrase))
+            {
+                _passphrase = unprotected;
+                NeedsPassphraseMigration = false;
+            }
+        }
+    }
+
+    /// <summary>旧版の平文 passphrase からの自動移行用 (読み込みのみ受け付け、保存時は出力しない)。</summary>
+    [JsonPropertyName("passphrase")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyPlainPassphrase
+    {
+        get => null;
+        set
+        {
+            if (!string.IsNullOrEmpty(value) && string.IsNullOrEmpty(_passphrase))
+            {
+                _passphrase = value;
+                NeedsPassphraseMigration = true;
+            }
+        }
+    }
+
+    /// <summary>旧平文フィールドから読み込まれたため DPAPI 形式への書き戻しが必要か。</summary>
+    [JsonIgnore]
+    internal bool NeedsPassphraseMigration { get; set; }
 
     /// <summary>受信・復号が完了した共有フォルダ上の暗号化ファイルを自動削除するか (既定 true)。</summary>
     public bool DeleteAfterReceive { get; set; } = true;
+}
+
+/// <summary>
+/// Windows DPAPI (DataProtectionScope.CurrentUser) を用いて設定ファイル内の秘密文字列を保護するヘルパー。
+/// 同一 Windows ユーザーアカウント以外では復号できないため、settings.json 流出時の合言葉漏洩を防ぐ。
+/// </summary>
+internal static class DpapiSecretProtector
+{
+    private static readonly byte[] s_entropy = "1210M14R10.SharedBox.Passphrase.v1"u8.ToArray();
+
+    public static string ProtectString(string? plain)
+    {
+        if (string.IsNullOrEmpty(plain))
+        {
+            return "";
+        }
+
+        byte[] plainBytes = Encoding.UTF8.GetBytes(plain);
+        try
+        {
+            byte[] cipher = ProtectedData.Protect(plainBytes, s_entropy, DataProtectionScope.CurrentUser);
+            return Convert.ToBase64String(cipher);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plainBytes);
+        }
+    }
+
+    public static string UnprotectString(string? base64Cipher)
+    {
+        if (string.IsNullOrWhiteSpace(base64Cipher))
+        {
+            return "";
+        }
+
+        try
+        {
+            byte[] cipher = Convert.FromBase64String(base64Cipher.Trim());
+            byte[] plainBytes = ProtectedData.Unprotect(cipher, s_entropy, DataProtectionScope.CurrentUser);
+            try
+            {
+                return Encoding.UTF8.GetString(plainBytes);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(plainBytes);
+            }
+        }
+        catch (Exception ex) when (ex is FormatException or CryptographicException or PlatformNotSupportedException)
+        {
+            Debug.WriteLine("[ WARN ] DPAPI unprotect failed: " + ex.Message);
+            return "";
+        }
+    }
 }
 
 [JsonSourceGenerationOptions(

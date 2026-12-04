@@ -18,6 +18,11 @@ public partial class MainWindow
         _sharedBox = new SharedBoxEngine();
         _sharedBox.FileReceived += OnSharedBoxFileReceived;
         _sharedBox.Diagnostic += msg => Dispatcher.BeginInvoke(() => AppendEvent(msg));
+        _sharedBox.ApprovalRequested = async (request, ct) =>
+        {
+            await Dispatcher.InvokeAsync(() => EnqueueApproval(request));
+            return await request.WaitAsync(ct).ConfigureAwait(false);
+        };
         ApplySharedBoxSettings();
     }
 

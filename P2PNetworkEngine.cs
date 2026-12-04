@@ -172,12 +172,13 @@ public sealed class P2PApprovalRequest
 {
     private readonly TaskCompletionSource<bool> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    internal P2PApprovalRequest(P2PApprovalKind kind, string peerName, string? fileName, long fileSize, TimeSpan timeout)
+    internal P2PApprovalRequest(P2PApprovalKind kind, string peerName, string? fileName, long fileSize, TimeSpan timeout, string? verificationCode = null)
     {
         Kind = kind;
         PeerName = peerName;
         FileName = fileName;
         FileSize = fileSize;
+        VerificationCode = verificationCode;
         ExpiresUtc = DateTime.UtcNow + timeout;
     }
 
@@ -185,6 +186,8 @@ public sealed class P2PApprovalRequest
     public string PeerName { get; }
     public string? FileName { get; }
     public long FileSize { get; }
+    /// <summary>初回接続時に両端の PC で目視照合する 6 桁の SAS 確認コード ("000-000"、不要時は null)。</summary>
+    public string? VerificationCode { get; }
     public DateTime ExpiresUtc { get; }
     public bool IsCompleted => _completion.Task.IsCompleted;
 
@@ -298,28 +301,24 @@ public sealed partial class P2PNetworkEngine : IDisposable
     public const int DiscoveryPort = 50057;
     public const int BlePayloadLimit = 20;
     public const byte ProtocolVersion = 1;
-    public const int ChunkSize = 65536;
+    public const int ChunkSize = ParallelChunkTransferEngine.DefaultChunkSize;
     public const string ReceivedFolderName = "received_files";
     /// <summary>
-    /// TCP 50056 のデータ接続の送受信ソケット バッファ (4 MB)。接続直後や無線の再送バーストで ACK が遅れた時に送信が止まり、
-    /// TCP ウィンドウが縮んだまま転送が低速に落ち込むのを防ぐ。安定モード (Stable10M) と省電力 / Bluetooth のみの経路で使う。
+    /// TCP 50056 の単一ストリーム時の送受信ソケット バッファ (4 MB)。並列転送時は 1 本あたり 1 MB (Turbo は 2 MB) を使う。
     /// </summary>
     private const int StableSocketBufferSize = 4 * 1024 * 1024;
-    /// <summary>超高速ターボ (Turbo20M) のデータ接続の送受信ソケット バッファ (8 MB)。</summary>
+    /// <summary>超高速ターボ (Turbo20M) の単一ストリーム時のデータ接続ソケット バッファ (8 MB)。</summary>
     private const int TurboSocketBufferSize = 8 * 1024 * 1024;
-    /// <summary>
-    /// 安定モードの送受信パイプラインで溜めておける 64KB チャンクの数 (16 個 = 1 MiB)。キューを深くしすぎて
-    /// 詰まった分がまとめて失われる (バッファブローティング) と急減速するため、10-15 MB/s を息継ぎなく保てる深さに留める。
-    /// </summary>
-    private const int StablePipelineDepth = 16;
-    /// <summary>超高速ターボの送受信パイプラインの深さ (64 個 = 4 MiB)。ディスクの一時的な遅れの間もソケットを止めない。</summary>
-    private const int TurboPipelineDepth = 64;
-    /// <summary>送信側でチャネルに溜まった暗号化フレームを一括でソケットへ書き込む最大数 (最大 8 フレーム = 約 512 KB)。</summary>
-    private const int SendBatchMaxFrames = 8;
+    /// <summary>安定モードの単一ストリーム送受信パイプラインで溜める 256KB チャンク数 (8 個 = 2 MiB)。</summary>
+    private const int StablePipelineDepth = 8;
+    /// <summary>超高速ターボの単一ストリーム送受信パイプラインの深さ (16 個 = 4 MiB)。</summary>
+    private const int TurboPipelineDepth = 16;
+    /// <summary>送信側でチャネルに溜まった暗号化フレームを一括でソケットへ書き込む最大数 (最大 4 フレーム = 約 1 MiB)。</summary>
+    private const int SendBatchMaxFrames = 4;
     private const int MaxFrameBytes = ChunkSize + E2ee.FrameOverhead;
     private const int SendBatchBufferSize = SendBatchMaxFrames * MaxFrameBytes;
-    /// <summary>受信側でチャネルに溜まったチャンクをまとめてディスクへ書く時の上限 (1 MiB = 64KB x 16)。チャンクの大きさ (ChunkSize) は変えない。</summary>
-    private const int ReceiveBatchWriteBytes = 16 * ChunkSize;
+    /// <summary>受信側でチャネルに溜まったチャンクをまとめてディスクへ書く時の上限 (1 MiB = 256KB x 4)。</summary>
+    private const int ReceiveBatchWriteBytes = 4 * ChunkSize;
 
     private const string DiscoveryMagic = "M14R10";
     private const string DiscoveryHello = "HELLO";
@@ -343,10 +342,14 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private const string CmdConnectAck = "CONNECT_ACK";
     private const string CmdConnectBusy = "CONNECT_BUSY";
     private const string CmdFileStart = "FILE_START:";
+    private const string CmdFileResume = "FILE_RESUME:";
     private const string CmdFileAck = "FILE_ACK";
+    private const string CmdFileAckResumePrefix = "FILE_ACK_RESUME:";
     private const string CmdFileNak = "FILE_NAK";
     private const string CmdFileDone = "FILE_DONE";
     private const string CmdFileFail = "FILE_FAIL";
+    private const string CmdPing = "PING";
+    private const string CmdPong = "PONG";
     private const string CmdClipboardSync = "CLIPBOARD_SYNC:";
     private const string CmdHandoff = "HANDOFF:";
     private const string CmdHotSyncCheck = "HOTSYNC_CHECK:";
@@ -383,14 +386,16 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private static readonly TimeSpan RejectCooldown = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ApprovalTimeout = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan ReplyMargin = TimeSpan.FromSeconds(15);
-    /// <summary>データ経路を LAN TCP へ切り替える時の TCP 接続の上限。超過 / 拒否時は Wi-Fi Direct を試す。</summary>
+    /// <summary>Wi-Fi Direct 制御チャネルの接続上限。</summary>
     private static readonly TimeSpan LanConnectTimeout = TimeSpan.FromMilliseconds(1500);
     /// <summary>
-    /// LAN TCP への昇格 (TryUpgradeToLanAsync) の TCP 50055 の接続の上限。最初の SYN が 1 回失われても (Wi-Fi の省電力からの復帰 /
-    /// ARP の解決待ち) 再送の SYN で届くよう、Wi-Fi Direct の制御チャネル用の LanConnectTimeout (1.5 秒) より長くする
-    /// (2026-11-11 ユーザー指示: LAN が使える環境で不必要に Wi-Fi Direct へ落とさない)。
+    /// Wi-Fi Direct 常時維持中のみ送る制御チャネルの軽量キープアライブ間隔 (15 秒)。
+    /// Windows / Intel / Realtek の Wi-Fi Direct ドライバが無通信約 40 秒でリンクを切断 (10053) する現象を防ぎ、待機中は動かさない。
     /// </summary>
-    private static readonly TimeSpan LanUpgradeConnectTimeout = TimeSpan.FromMilliseconds(2500);
+    private static readonly TimeSpan WfdKeepAliveInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan WfdKeepAliveSilentThreshold = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan TcpPartialLifetime = TimeSpan.FromMinutes(15);
+    private const int MaxTcpPartials = 8;
     /// <summary>
     /// TCP のデータ転送の間 BLE の発信と受信を休ませる (BeginTransferRadioFocus) ファイルの大きさの下限 (1 MiB)。
     /// これより小さい転送は 1 秒もかからず、BLE の停止 / 再開の切り替えの方が無線の負担になるため対象にしない。
@@ -406,10 +411,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// 承認済みのオファー (PendingIncoming) は残す (同じ IP を名乗る第三者が先に接続しても正規の送信を妨げない)。
     /// </summary>
     private static readonly TimeSpan DataAuthTimeout = TimeSpan.FromSeconds(10);
-    /// <summary>V-10: データの待ち受けの backlog (認証前の接続が並んでも正規の接続が受け付けられるよう 1 より大きくする)。</summary>
-    private const int DataListenBacklog = 8;
+    /// <summary>V-10: データの待ち受けの backlog (4 本並列データ接続を同時に受け付けられるよう余裕を持たせる)。</summary>
+    private const int DataListenBacklog = 16;
     /// <summary>V-10: 同時に認証を待つデータ接続の上限 (超えた接続は即座に閉じる)。</summary>
-    private const int MaxPendingDataAuth = 8;
+    private const int MaxPendingDataAuth = 16;
     /// <summary>V-10: データ接続の認証フレームの平文 ("DATA1" + ファイルの大きさ 8 バイト、ビッグエンディアン)。</summary>
     private static readonly byte[] s_dataAuthMagic = Encoding.ASCII.GetBytes("DATA1");
     private static int DataAuthPlainSize => s_dataAuthMagic.Length + sizeof(long);
@@ -447,6 +452,12 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// 設定画面の [ 保存 ] で ApplyRouteSettings が書き換える (起動後も反映する)。
     /// </summary>
     private volatile bool _allowLanPath;
+    private volatile bool _smartLanProbeEnabled;
+    private TimeSpan _lanProbeTimeout = TimeSpan.FromMilliseconds(650);
+    private readonly LanIsolationCache _lanIsolationCache = new();
+    private string? _lastLanNetworkKey;
+    private readonly object _tcpPartialGate = new();
+    private readonly Dictionary<string, TcpPartialEntry> _tcpPartials = new(StringComparer.OrdinalIgnoreCase);
     // UDP 探索を行わない時に、ピアのタイムアウト消去だけを行うワンショット再装填タイマー (ピアが居る間だけ動かす)。
     private Timer? _pruneTimer;
     private int _pruneTimerArmed;
@@ -527,6 +538,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
         _wifiDirectEnabled = settings.WifiDirectEnabled;
         _wifiDirectSsidPrefix = string.IsNullOrWhiteSpace(settings.WifiDirectSsidPrefix) ? "DIRECT-1210-" : settings.WifiDirectSsidPrefix.Trim();
         _allowLanPath = settings.AllowLanPath;
+        _smartLanProbeEnabled = settings.SmartLanProbeEnabled;
+        _lanProbeTimeout = ResolveLanProbeTimeout(settings);
         _wfdLargeTransferThreshold = double.IsFinite(settings.WifiDirectLargeTransferSeconds) && settings.WifiDirectLargeTransferSeconds > 0
             ? TimeSpan.FromSeconds(settings.WifiDirectLargeTransferSeconds)
             : TimeSpan.Zero;
@@ -538,8 +551,21 @@ public sealed partial class P2PNetworkEngine : IDisposable
         _bluetoothRate = rate;
     }
 
-    /// <summary>通常の LAN (UDP 探索 / LAN TCP) を使う設定か (settings.json の allow_lan_path)。</summary>
+    /// <summary>通常の LAN (アイドル時の UDP 探索) を使う設定か (settings.json の allow_lan_path)。</summary>
     public bool IsLanPathAllowed => _allowLanPath;
+
+    /// <summary>RFCOMM 確立後に帯域外のスマート LAN プローブまたは通常の LAN 昇格を行えるか。</summary>
+    private bool CanUseLanUpgrade => _allowLanPath || _smartLanProbeEnabled;
+
+    /// <summary>AP 分離環境のキャッシュ (単体テストおよび診断用)。</summary>
+    internal LanIsolationCache IsolationCache => _lanIsolationCache;
+
+    /// <summary>LAN プローブのタイムアウト (500 - 800ms にクランプ)。</summary>
+    internal static TimeSpan ResolveLanProbeTimeout(NetworkSettings settings)
+    {
+        int ms = settings.LanProbeTimeoutMs <= 0 ? 650 : Math.Clamp(settings.LanProbeTimeoutMs, 500, 800);
+        return TimeSpan.FromMilliseconds(ms);
+    }
 
     public event Action<PeerInfo>? PeerUpdated;
     public event Action<PeerInfo>? PeerLost;
@@ -552,6 +578,9 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
     /// <summary>受信側ユーザーの承認が必要な要求。UI は Accept / Reject を呼ぶ。未応答は期限切れで拒否扱い。</summary>
     public event Action<P2PApprovalRequest>? ApprovalRequested;
+
+    /// <summary>初回接続の要求側で生成された 6 桁の SAS 確認コード (相手 PC 名, "000-000")。</summary>
+    public event Action<string, string>? PairingVerificationCode;
 
     /// <summary>ファイル受信完了 (received_files へ保存済み)。WakeCamera は常に false。</summary>
     public event Action<FileReceivedEventArgs>? FileReceived;
@@ -795,6 +824,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         StopBluetooth();
         StopBle();
         StopUdpDiscovery();
+        DeleteAllTcpPartials();
         lock (_peerGate)
         {
             _pruneTimer?.Dispose();
@@ -987,6 +1017,9 @@ public sealed partial class P2PNetworkEngine : IDisposable
         LocalNic? previous;
         LocalNic? current;
         uint lanValue = lan != null ? ToUInt32(lan.Address) : 0u;
+        string? newLanKey = lan != null
+            ? LanIsolationCache.BuildNetworkKey(lan.Id, lan.Address, lan.Mask, LookupIPv4Gateway(lan.Id))
+            : null;
         bool lanChanged;
         lock (_nicGate)
         {
@@ -994,20 +1027,17 @@ public sealed partial class P2PNetworkEngine : IDisposable
             _nics = nics;
             _targets = targets.ToArray();
             _localIPv4 = localAddresses;
-            lanChanged = lanValue != _lanAddressValue;
+            lanChanged = lanValue != _lanAddressValue || !string.Equals(newLanKey, _lastLanNetworkKey, StringComparison.Ordinal);
             _lanNic = lan;
             _lanAddressValue = lanValue;
+            _lastLanNetworkKey = newLanKey;
             current = nics.Length > 0 ? nics[0] : null;
         }
 
         if (lanChanged)
         {
-            // 別のネットワークへつなぎ直した: 端末間分離の記憶と、前のネットワークで LAN TCP が届かなかった記録を捨て、次の昇格で LAN を試し直す。
-            lock (_nicGate)
-            {
-                _lanIsolatedNetworkKey = null;
-                _lanIsolatedDetail = null;
-            }
+            // 別のネットワーク (自宅 Wi-Fi / 有線 LAN 等) へ切り替わった: AP 分離キャッシュを消去し、高速 LAN を即座に使えるようにする。
+            _lanIsolationCache.Clear();
 
             Session? active;
             lock (_sessionGate)
@@ -2155,7 +2185,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 case RfcommRequestResult.Approved:
                 case RfcommRequestResult.ApprovedWithToken:
                 case RfcommRequestResult.ApprovedSecure:
-                    if (EstablishBluetoothSession(session, bluetoothAddress, sessionToken, reply.Cipher))
+                    if (EstablishBluetoothSession(session, bluetoothAddress, sessionToken, reply.Cipher, reply.PeerAuthHash))
                     {
                         ReportDiagnostic($"[ OK ] LINK approved via BLUETOOTH RFCOMM ({ElapsedMs(started)} ms)");
                         return true;
@@ -2226,9 +2256,9 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private async Task UpgradeDataPathCoreAsync(Session session)
     {
         var report = new DataPathReport();
-        if (!_allowLanPath)
+        if (!CanUseLanUpgrade)
         {
-            report.Lan = "disabled (allow_lan_path = false)";
+            report.Lan = "disabled (smart_lan_probe_enabled = false)";
         }
         else if (await TryUpgradeToLanAsync(session, report).ConfigureAwait(false))
         {
@@ -2297,9 +2327,22 @@ public sealed partial class P2PNetworkEngine : IDisposable
             return false;
         }
 
-        // 端末間分離として記憶したネットワークでは、LAN_REQ と TCP の接続待ちを省く。
+        // 物理 LAN が無い、または学校 Wi-Fi 等の AP 分離環境としてキャッシュ済みのネットワークでは 0ms でスキップして即座に Wi-Fi Direct へ進む。
+        uint localLanAddr;
+        lock (_nicGate)
+        {
+            localLanAddr = _lanAddressValue;
+        }
+
+        if (localLanAddr == 0)
+        {
+            report.Lan = "skipped in 0 ms (no physical LAN IPv4 on this PC)";
+            return false;
+        }
+
         if (SkipLanOnIsolatedNetwork(report))
         {
+            session.LanPathRuledOut = true;
             return false;
         }
 
@@ -2317,17 +2360,27 @@ public sealed partial class P2PNetworkEngine : IDisposable
             IPAddress? address = await RequestLanReadyAsync(peerName, bluetoothAddress, report, token, upgradeToken).ConfigureAwait(false);
             if (address == null)
             {
+                session.LanPathRuledOut = true;
                 return false;
             }
 
-            channel = await ConnectControlAsync(address, LanUpgradeConnectTimeout, token).ConfigureAwait(false);
+            if (!IsOnLocalLanSubnet(address))
+            {
+                session.LanPathRuledOut = true;
+                report.Lan = $"skipped in 0 ms (peer {address} is on a different subnet)";
+                ReportDiagnostic($"[ INFO ] DATA PATH LAN {report.Lan}, going straight to Wi-Fi Direct");
+                return false;
+            }
+
+            TimeSpan probeTimeout = _lanProbeTimeout;
+            channel = await ConnectControlAsync(address, probeTimeout, token).ConfigureAwait(false);
             if (channel == null)
             {
-                // このセッションの以後の再昇格では LAN を試さない (毎回の待ち時間を重ねない)。自分の LAN の IPv4 が変わったら試し直す。
+                // AP 分離 / FW 遮断を即座に記憶し、同一ネットワーク内では次回以降 0ms でスキップする。
                 session.LanPathRuledOut = true;
-                string milliseconds = LanUpgradeConnectTimeout.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture);
-                report.Lan = $"TCP {address}:{_controlPort} unreachable from {LocalLanAddressText() ?? "-"} within {milliseconds} ms (AP isolation / firewall / other network)";
-                ReportDiagnostic($"[ INFO ] DATA PATH LAN {report.Lan}, trying Wi-Fi Direct");
+                string milliseconds = probeTimeout.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture);
+                report.Lan = $"TCP {address}:{_controlPort} unreachable from {LocalLanAddressText() ?? "-"} within {milliseconds} ms (AP isolation / firewall)";
+                ReportDiagnostic($"[ INFO ] DATA PATH LAN {report.Lan}, switching immediately to Wi-Fi Direct");
                 RememberIsolatedLanNetwork(address, $"TCP {address}:{_controlPort} did not connect within {milliseconds} ms");
                 return false;
             }
@@ -2335,9 +2388,11 @@ public sealed partial class P2PNetworkEngine : IDisposable
             string? refused = await SendAuthenticatedConnectAsync(channel, upgradeToken, token).ConfigureAwait(false);
             if (refused != null)
             {
+                session.LanPathRuledOut = true;
                 string reply = refused;
                 report.Lan = $"refused by peer ({reply})";
                 ReportDiagnostic($"[ INFO ] DATA PATH LAN TCP {report.Lan}, trying Wi-Fi Direct");
+                RememberIsolatedLanNetwork(address, $"LAN handshake refused ({reply})");
                 return false;
             }
 
@@ -2371,16 +2426,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
         }
     }
 
-    // 端末間分離 (クライアント セパレーション) の記憶 (2026-11-11 ユーザー指示): 同じサブネットにいる相手の LAN の IPv4 へ TCP 50055 が
-    // 届かなかったネットワークの識別子 (アダプタ ID | 自分の IPv4 / マスク | ゲートウェイ)。そのネットワークにつながっている間は
-    // LAN の確認 (RFCOMM の LAN_REQ と TCP の接続待ち 2.5 秒) を省いて Wi-Fi Direct へ進む。メモリにだけ持ち、
-    // 自分の LAN の IPv4 が変わった時 (RefreshNics) とアプリの再起動で忘れる。_nicGate で保護する。
-    private string? _lanIsolatedNetworkKey;
-    private string? _lanIsolatedDetail;
-
     /// <summary>
     /// 今の LAN (物理 Wi-Fi / Ethernet) の識別子と表示用の名前。LAN が無ければ null。
-    /// 識別子はアダプタ ID、自分の IPv4 とマスク、既定のゲートウェイの IPv4 (同じ社内 Wi-Fi なら同じ値になる)。
     /// </summary>
     private string? CurrentLanNetworkKey(out string label)
     {
@@ -2398,7 +2445,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
         string gateway = LookupIPv4Gateway(lan.Id) ?? "-";
         label = lan.Name + " " + lan.Address + " / " + lan.Mask + " gw " + gateway;
-        return lan.Id + "|" + lan.Address + "/" + lan.Mask + "|" + gateway;
+        return LanIsolationCache.BuildNetworkKey(lan.Id, lan.Address, lan.Mask, gateway);
     }
 
     /// <summary>アダプタ (ID) の既定のゲートウェイの IPv4 (無ければ null)。LAN の確認の前に 1 回だけ調べる (周期的には調べない)。</summary>
@@ -2451,29 +2498,23 @@ public sealed partial class P2PNetworkEngine : IDisposable
     }
 
     /// <summary>
-    /// 今のネットワークが端末間分離として記憶されていれば、LAN の確認を省いた理由 (report.Lan とログ) を書いて true。
+    /// 今のネットワークが AP 分離環境としてキャッシュされていれば、LAN の確認を 0ms でスキップして true。
     /// </summary>
     private bool SkipLanOnIsolatedNetwork(DataPathReport report)
     {
         string? key = CurrentLanNetworkKey(out string label);
-        string? detail;
-        lock (_nicGate)
+        if (!_lanIsolationCache.TryGetIsolation(key, out string detail))
         {
-            if (key == null || !string.Equals(key, _lanIsolatedNetworkKey, StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            detail = _lanIsolatedDetail;
+            return false;
         }
 
-        report.Lan = "skipped (client-isolated network " + label + ": " + (detail ?? "TCP unreachable earlier") + ")";
-        ReportDiagnostic("[ INFO ] DATA PATH LAN skipped on " + label + " (TCP to peers on this network was unreachable earlier: " +
-                         (detail ?? "-") + "), going straight to Wi-Fi Direct");
+        report.Lan = "skipped in 0 ms (client-isolated network " + label + ": " + detail + ")";
+        ReportDiagnostic("[ INFO ] DATA PATH LAN skipped in 0 ms on " + label + " (cached AP-isolated network: " +
+                         detail + "), going straight to Wi-Fi Direct");
         return true;
     }
 
-    /// <summary>今のネットワークを端末間分離として記憶する (同じサブネットの相手へ TCP 50055 が届かなかった時)。</summary>
+    /// <summary>今のネットワークを AP 分離環境として記憶する (同一サブネットの相手へ TCP が届かなかった時)。</summary>
     private void RememberIsolatedLanNetwork(IPAddress peer, string detail)
     {
         if (!IsOnLocalLanSubnet(peer))
@@ -2481,35 +2522,29 @@ public sealed partial class P2PNetworkEngine : IDisposable
             return;
         }
 
+        MarkCurrentLanIsolated(detail, peer.ToString());
+    }
+
+    /// <summary>現在の LAN ネットワークを無条件で「LAN 不可 (AP 分離 / FW 遮断)」としてキャッシュに登録する。</summary>
+    private void MarkCurrentLanIsolated(string detail, string? peerLabel = null)
+    {
         string? key = CurrentLanNetworkKey(out string label);
         if (key == null)
         {
             return;
         }
 
-        lock (_nicGate)
-        {
-            _lanIsolatedNetworkKey = key;
-            _lanIsolatedDetail = detail;
-        }
-
-        ReportDiagnostic("[ INFO ] DATA PATH LAN: " + label + " remembered as client-isolated (peer " + peer +
-                         " is on the same subnet but TCP did not connect); LAN checks are skipped on this network until it changes");
+        _lanIsolationCache.MarkIsolated(key, detail);
+        ReportDiagnostic("[ INFO ] DATA PATH LAN: " + label + " cached as client-isolated" +
+                         (peerLabel != null ? " (peer " + peerLabel + ")" : "") +
+                         " [" + detail + "]; subsequent LAN checks skip in 0 ms until network changes");
     }
 
-    /// <summary>
-    /// 再昇格 (送信前 / 装填時 / 接続直後の再試行 / 経路設定の変更) でも、Wi-Fi Direct より先に LAN TCP を試す
-    /// (2026-11-11 ユーザー指示。以前は接続直後の 1 回しか LAN を試さず、その 1 回を逃すか LAN の制御チャネルが切れた後は
-    /// 同じルーターにつながっていても Wi-Fi Direct だけを試していた)。次の時は試さずに false:
-    /// - allow_lan_path = false
-    /// - 承認側 (LAN への切り替えは要求側だけが始める。両側から同時に TCP 50055 へ接続し合って制御チャネルを取り違えないため)
-    /// - このセッションで相手の LAN へ TCP が届かなかった (LanPathRuledOut)
-    /// </summary>
     private async Task<bool> TryReupgradeToLanAsync(Session session, DataPathReport report)
     {
-        if (!_allowLanPath)
+        if (!CanUseLanUpgrade)
         {
-            report.Lan = "disabled (allow_lan_path = false)";
+            report.Lan = "disabled (smart_lan_probe_enabled = false)";
             return false;
         }
 
@@ -2580,9 +2615,17 @@ public sealed partial class P2PNetworkEngine : IDisposable
             lanAddress = _lanAddressValue;
         }
 
-        if (session == null || lanAddress == 0 || !_allowLanPath)
+        if (session == null || lanAddress == 0 || !CanUseLanUpgrade)
         {
-            // 通常の LAN を使わない構成 (allow_lan_path = false) では LAN への切り替えを受け付けない。
+            await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+            return;
+        }
+
+        IPAddress? callerLan = ParseUpgradeAddress(header.UpgradeAddress);
+        if ((callerLan != null && !IsOnLocalLanSubnet(callerLan)) ||
+            _lanIsolationCache.TryGetIsolation(CurrentLanNetworkKey(out _), out _))
+        {
+            // 相手が別サブネット、またはこのネットワークが既に AP 分離としてキャッシュ済みなら即座に断って Wi-Fi Direct へ進ませる。
             await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
             return;
         }
@@ -2773,10 +2816,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
             byte[]? transcript = channel.TranscriptHash;
 
             IPAddress remote = channel.RemoteAddress;
-            if (!_allowLanPath && !IsInWiFiDirectSubnet(remote))
+            if (!_allowLanPath && !IsInWiFiDirectSubnet(remote) && !IsExpectedPendingLanUpgrade(remote))
             {
-                // 通常の LAN を使わない構成: Wi-Fi Direct サブネット以外からの TCP は処理しない。
-                ReportDiagnostic($"[ INFO ] LINK TCP from {remote} refused (allow_lan_path = false: Wi-Fi Direct subnet only)");
+                // アイドル時 LAN 無効の構成では、RFCOMM で予告されたスマート LAN 昇格と Wi-Fi Direct サブネット以外の TCP を拒否する。
+                ReportDiagnostic($"[ INFO ] LINK TCP from {remote} refused (not Wi-Fi Direct subnet and no matching RFCOMM LAN upgrade)");
                 await channel.WriteLineAsync(CmdConnectBusy, listenerToken).ConfigureAwait(false);
                 return;
             }
@@ -3236,6 +3279,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
         bool closedByPeerOrLocal = false;
         // 切断の診断 (2026-11-11 ユーザー指示): 相手の正常な切断 (FIN) か、例外 (RST / 無応答 / 復号の失敗) かを記録する。
         string? lossCause = "peer closed the TCP connection (FIN: end of stream, no error)";
+        using var keepAliveCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Task? keepAliveTask = session.Link == P2PLinkKind.WiFiDirect
+            ? RunWiFiDirectKeepAliveLoopAsync(session, channel, keepAliveCts.Token)
+            : null;
         try
         {
             string? line = firstRead != null
@@ -3264,6 +3311,14 @@ public sealed partial class P2PNetworkEngine : IDisposable
         {
             reason = $"[ WARN ] LINK lost {session.PeerName}: {ex.Message}";
             lossCause = DescribeConnectionFailure(ex);
+        }
+        finally
+        {
+            keepAliveCts.Cancel();
+            if (keepAliveTask != null)
+            {
+                await keepAliveTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
         }
 
         if (!closedByPeerOrLocal && session.Link is P2PLinkKind.WiFiDirect or P2PLinkKind.Lan && ReferenceEquals(session.Control, channel))
@@ -3295,11 +3350,27 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// <summary>制御行を振り分ける。false を返すとセッションを閉じる。</summary>
     private bool DispatchControlLine(Session session, string line)
     {
-        if (line.StartsWith(CmdFileStart, StringComparison.Ordinal))
+        if (line == CmdPing)
+        {
+            P2PControlChannel? control = session.Control;
+            if (control != null)
+            {
+                Observe(TryWriteLineAsync(control, CmdPong, session.Cts.Token));
+            }
+        }
+        else if (line == CmdPong)
+        {
+            // ReadLineAsync 側で SinceLastRead が更新済み。
+        }
+        else if (line.StartsWith(CmdFileResume, StringComparison.Ordinal))
+        {
+            Observe(HandleFileResumeOfferAsync(session, line.Substring(CmdFileResume.Length)));
+        }
+        else if (line.StartsWith(CmdFileStart, StringComparison.Ordinal))
         {
             Observe(HandleFileOfferAsync(session, line.Substring(CmdFileStart.Length), hotSync: false));
         }
-        else if (line == CmdFileAck || line.StartsWith(CmdFileNak, StringComparison.Ordinal))
+        else if (line == CmdFileAck || line.StartsWith(CmdFileAckResumePrefix, StringComparison.Ordinal) || line.StartsWith(CmdFileNak, StringComparison.Ordinal))
         {
             session.PendingFileReply?.TrySetResult(line);
         }
@@ -3713,6 +3784,27 @@ public sealed partial class P2PNetworkEngine : IDisposable
             }
         }
 
+        string? transferId = null;
+        string? fileSha256 = null;
+        if (!hotSync)
+        {
+            transferId = Guid.NewGuid().ToString("N").ToUpperInvariant();
+            try
+            {
+                fileSha256 = await ComputeFileSha256HexAsync(path, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                ReportDiagnostic($"[ INFO ] SEND {wireName} cancelled");
+                return false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ReportDiagnostic($"[ FAIL ] SEND {wireName}: {ex.Message}");
+                return false;
+            }
+        }
+
         P2PLinkKind route = GetConnectedSession()?.Link ?? P2PLinkKind.None;
         string? failureDetail = null;
         var failure = new SendFailure();
@@ -3721,29 +3813,61 @@ public sealed partial class P2PNetworkEngine : IDisposable
             ReportDiagnostic($"[ OK ] SENDing {wireName} via {DescribeRouteMode(route)} ({FormatBytes(size)})");
         }
 
-        SendOutcome outcome = await SendPayloadCoreAsync(path, wireName, size, header, hotSync, cancellationToken, failure).ConfigureAwait(false);
+        SendOutcome outcome = await SendPayloadCoreAsync(path, wireName, size, header, hotSync, cancellationToken, failure, transferId, fileSha256).ConfigureAwait(false);
         if (outcome == SendOutcome.PathBroken && !hotSync && route is P2PLinkKind.Lan or P2PLinkKind.WiFiDirect)
         {
-            // Wi-Fi Direct / LAN のデータ経路が転送中に切れた: セッションは止めずに Bluetooth RFCOMM へ切り戻す。
-            // 小さなファイルは同じファイルを RFCOMM で送り直す。巨大ファイル (RequiresFastPath) は RFCOMM では送り直さない
-            // (送信前のフォールバック禁止と同じ理由: 数 GB を RFCOMM で送ると十数時間かかりバッテリーを浪費する)。
             Session? session = GetConnectedSession();
-            if (session != null &&
-                (TryFallBackToBluetooth(session, null, "broken during transfer") || session.Link == P2PLinkKind.Bluetooth))
+            if (session != null)
             {
-                if (RequiresFastPath(size) || IsFastRouteMode)
+                if (route == P2PLinkKind.Lan)
                 {
-                    // 高速モード (安定 / 超高速ターボ) では大きさに関係なく RFCOMM では送り直さない (黙って 1 MB/s 未満へ落とさない)。
-                    // 理由 (完了応答の時間切れ / データポートに届かない / 経路の切断) を具体的に書く。Bluetooth で送るかは利用者が診断カードで選ぶ。
-                    failureDetail = $"[ WARN ] ROUTE {wireName}: {FormatLink(route)} で送信できなかったため中止しました - {failure.Reason ?? "転送中に経路が切れました"} (Bluetooth RFCOMM では自動で送り直しません)";
-                    ReportDiagnostic(failureDetail);
+                    // 学校 Wi-Fi の FW や AP ローミングで「LAN 制御チャネルは通ったがデータ転送が遮断・切断された」ケース:
+                    // 即座に現ネットワークを LAN 不可 (AP 分離) としてキャッシュ登録し、自動で Wi-Fi Direct へ切り替えて途中からレジュームする。
+                    session.LanPathRuledOut = true;
+                    MarkCurrentLanIsolated(failure.Reason ?? "LAN data transfer blocked or reset mid-transfer", session.PeerAddress?.ToString());
+                    TryFallBackToBluetooth(session, null, "LAN blocked mid-transfer, switching seamlessly to Wi-Fi Direct");
+                    if (_wifiDirectEnabled && IsWiFiDirectAvailable)
+                    {
+                        ReportDiagnostic($"[ INFO ] ROUTE {wireName}: LAN blocked mid-transfer ({failure.Reason ?? "path broken"}), upgrading to WIFI-DIRECT and resuming transfer {transferId}");
+                        if (await RunWiFiDirectUpgradeAsync(session, "mid-transfer LAN fallback to Wi-Fi Direct").ConfigureAwait(false) &&
+                            session.Link == P2PLinkKind.WiFiDirect)
+                        {
+                            route = P2PLinkKind.WiFiDirect;
+                            failure = new SendFailure();
+                            outcome = await SendPayloadCoreAsync(path, wireName, size, header, hotSync, cancellationToken, failure, transferId, fileSha256).ConfigureAwait(false);
+                        }
+                    }
                 }
-                else
+                else if (route == P2PLinkKind.WiFiDirect && _wifiDirectEnabled && IsWiFiDirectAvailable)
                 {
-                    ReportDiagnostic($"[ INFO ] ROUTE {wireName}: {FormatLink(route)} broken ({failure.Reason ?? "path broken"}), resending via BLUETOOTH RFCOMM");
-                    route = P2PLinkKind.Bluetooth;
-                    failure = new SendFailure();
-                    outcome = await SendPayloadCoreAsync(path, wireName, size, header, hotSync, cancellationToken, failure).ConfigureAwait(false);
+                    // Wi-Fi Direct の一時的な瞬断: Bluetooth へ戻してから 1 回だけ自動で Wi-Fi Direct を張り直し、途中バイトからレジュームする。
+                    TryFallBackToBluetooth(session, null, "Wi-Fi Direct interrupted mid-transfer, reconnecting for resume");
+                    Interlocked.Exchange(ref session.LastWfdFailureTimestamp, 0);
+                    ReportDiagnostic($"[ INFO ] ROUTE {wireName}: WIFI-DIRECT interrupted ({failure.Reason ?? "path broken"}), reconnecting once to resume transfer {transferId}");
+                    if (await RunWiFiDirectUpgradeAsync(session, "mid-transfer Wi-Fi Direct resume").ConfigureAwait(false) &&
+                        session.Link == P2PLinkKind.WiFiDirect)
+                    {
+                        route = P2PLinkKind.WiFiDirect;
+                        failure = new SendFailure();
+                        outcome = await SendPayloadCoreAsync(path, wireName, size, header, hotSync, cancellationToken, failure, transferId, fileSha256).ConfigureAwait(false);
+                    }
+                }
+
+                if (outcome == SendOutcome.PathBroken &&
+                    (TryFallBackToBluetooth(session, null, "broken during transfer") || session.Link == P2PLinkKind.Bluetooth))
+                {
+                    if (RequiresFastPath(size) || IsFastRouteMode)
+                    {
+                        failureDetail = $"[ WARN ] ROUTE {wireName}: {FormatLink(route)} で送信できなかったため中止しました - {failure.Reason ?? "転送中に経路が切れました"} (Bluetooth RFCOMM では自動で送り直しません)";
+                        ReportDiagnostic(failureDetail);
+                    }
+                    else
+                    {
+                        ReportDiagnostic($"[ INFO ] ROUTE {wireName}: {FormatLink(route)} broken ({failure.Reason ?? "path broken"}), resending via BLUETOOTH RFCOMM");
+                        route = P2PLinkKind.Bluetooth;
+                        failure = new SendFailure();
+                        outcome = await SendPayloadCoreAsync(path, wireName, size, header, hotSync, cancellationToken, failure, transferId, fileSha256).ConfigureAwait(false);
+                    }
                 }
             }
         }
@@ -4065,7 +4189,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         PathBroken,
     }
 
-    private async Task<SendOutcome> SendPayloadCoreAsync(string path, string wireName, long size, string header, bool hotSync, CancellationToken cancellationToken, SendFailure failure)
+    private async Task<SendOutcome> SendPayloadCoreAsync(string path, string wireName, long size, string header, bool hotSync, CancellationToken cancellationToken, SendFailure failure, string? transferId = null, string? fileSha256 = null)
     {
         Session? session = GetConnectedSession();
         if (session == null || (session.Control == null && session.Link != P2PLinkKind.Bluetooth))
@@ -4099,6 +4223,20 @@ public sealed partial class P2PNetworkEngine : IDisposable
             }
             finally
             {
+                session.OutgoingGate.Release();
+            }
+        }
+
+        if (!hotSync && transferId != null && fileSha256 != null)
+        {
+            try
+            {
+                return await SendParallelResumableCoreAsync(session, path, wireName, size, transferId, fileSha256, cancellationToken, token, failure).ConfigureAwait(false);
+            }
+            finally
+            {
+                session.PendingFileReply = null;
+                session.PendingFileResult = null;
                 session.OutgoingGate.Release();
             }
         }
@@ -4618,6 +4756,11 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// <summary>今の転送速度モードのデータ接続のソケット バッファの大きさ。</summary>
     private int CurrentSocketBufferSize => IsTurboMode ? TurboSocketBufferSize : StableSocketBufferSize;
 
+    /// <summary>4 本並列転送時の 1 ストリームあたりのソケット バッファ (Stable 1 MiB / Turbo 2 MiB)。</summary>
+    private int CurrentParallelSocketBufferSize => IsTurboMode
+        ? ParallelChunkTransferEngine.ParallelTurboSocketBufferBytes
+        : ParallelChunkTransferEngine.ParallelStableSocketBufferBytes;
+
     /// <summary>経路と転送速度モードの表示 (ログ / カプセル): WFD (Stable) / WFD (Turbo) / LAN (Stable) / BT (Bluetooth)。</summary>
     public string DescribeRouteMode(P2PLinkKind route)
     {
@@ -4661,7 +4804,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 return;
             }
 
-            if (Volatile.Read(ref session.PendingIncoming) != null)
+            if (Volatile.Read(ref session.PendingIncoming) != null || Volatile.Read(ref session.PendingParallelIncoming) != null)
             {
                 await control.WriteLineAsync(CmdFileNak + ":BUSY", token).ConfigureAwait(false);
                 return;
@@ -4832,6 +4975,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
     {
         E2ee.DataCipher? cipher = null;
         IncomingTransfer? incoming = null;
+        ParallelIncomingTransfer? parallelIncoming = null;
+        byte[]? parallelSalt = null;
+        int parallelStreamIndex = -1;
+        bool handedToParallel = false;
         try
         {
             P2PControlChannel? secured = session.Control;
@@ -4847,18 +4994,57 @@ public sealed partial class P2PNetworkEngine : IDisposable
             using var stall = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
             byte[] salt = new byte[E2ee.DataSaltSize];
             await ReadExactWithStallAsync(network, salt, stall).ConfigureAwait(false);
-            int plainSize = DataAuthPlainSize;
-            byte[] frame = new byte[plainSize + E2ee.FrameOverhead];
-            int length = await ReadSealedFrameAsync(network, frame, plainSize, stall).ConfigureAwait(false);
-            if (length != plainSize)
+            int maxPlainSize = Math.Max(DataAuthPlainSize, ParallelChunkTransferEngine.Data2AuthPlainSize);
+            byte[] frame = new byte[maxPlainSize + E2ee.FrameOverhead];
+            int length = await ReadSealedFrameAsync(network, frame, maxPlainSize, stall).ConfigureAwait(false);
+            if (length != DataAuthPlainSize && length != ParallelChunkTransferEngine.Data2AuthPlainSize)
             {
                 throw new InvalidDataException("E2EE data authentication frame has an invalid length.");
             }
 
             cipher = E2ee.CreateDataCipher(secured.DataMasterKey, salt);
-            byte[] plain = new byte[plainSize];
+            byte[] plain = new byte[length];
             cipher.Open(frame.AsSpan(0, E2ee.LengthPrefixSize), frame.AsSpan(E2ee.LengthPrefixSize, length + E2ee.TagSize), plain);
-            if (!plain.AsSpan(0, s_dataAuthMagic.Length).SequenceEqual(s_dataAuthMagic))
+
+            string saltKey = Convert.ToHexString(salt);
+            lock (session.UsedDataSalts)
+            {
+                if (!session.UsedDataSalts.Add(saltKey))
+                {
+                    ReportDiagnostic("[ WARN ] TCP data connection rejected: replayed data salt");
+                    return;
+                }
+            }
+
+            if (length == ParallelChunkTransferEngine.Data2AuthPlainSize &&
+                ParallelChunkTransferEngine.TryParseData2AuthPlain(plain, out string transferIdHex, out long parallelSize, out int streamIdx))
+            {
+                ParallelIncomingTransfer? expectedParallel = Volatile.Read(ref session.PendingParallelIncoming);
+                if (expectedParallel == null ||
+                    expectedParallel.Size != parallelSize ||
+                    !string.Equals(expectedParallel.TransferId, transferIdHex, StringComparison.OrdinalIgnoreCase) ||
+                    streamIdx >= expectedParallel.AcceptedStreams)
+                {
+                    ReportDiagnostic("[ WARN ] TCP DATA2 connection rejected: no matching parallel offer");
+                    return;
+                }
+
+                if (!expectedParallel.TryAcceptStream(client, salt, streamIdx))
+                {
+                    ReportDiagnostic("[ WARN ] TCP DATA2 connection rejected: duplicate or excess stream");
+                    return;
+                }
+
+                parallelIncoming = expectedParallel;
+                parallelSalt = salt;
+                parallelStreamIndex = streamIdx;
+                handedToParallel = true;
+                cipher.Dispose();
+                cipher = null;
+                return;
+            }
+
+            if (length != DataAuthPlainSize || !plain.AsSpan(0, s_dataAuthMagic.Length).SequenceEqual(s_dataAuthMagic))
             {
                 throw new InvalidDataException("E2EE data authentication frame is not recognized.");
             }
@@ -4869,16 +5055,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
             {
                 ReportDiagnostic("[ WARN ] TCP data connection rejected: no accepted offer matches the authenticated size");
                 return;
-            }
-
-            string saltKey = Convert.ToHexString(salt);
-            lock (session.UsedDataSalts)
-            {
-                if (!session.UsedDataSalts.Add(saltKey))
-                {
-                    ReportDiagnostic("[ WARN ] TCP data connection rejected: replayed data salt");
-                    return;
-                }
             }
 
             if (!ReferenceEquals(Interlocked.CompareExchange(ref session.PendingIncoming, null, expected), expected))
@@ -4903,7 +5079,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         finally
         {
             Interlocked.Decrement(ref session.PendingDataAuth);
-            if (incoming == null)
+            if (incoming == null && !handedToParallel)
             {
                 cipher?.Dispose();
                 client.Dispose();
@@ -5608,6 +5784,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
         public long LastWfdFailureTimestamp;
         /// <summary>要求側: このセッションで相手が Listen (WFD_LISTEN_REQ) を受け入れたことがある (= 相手は Listen に対応する版)。</summary>
         public volatile bool PeerAcceptedListenMode;
+        /// <summary>要求側: このセッションで 5GHz 自律 GroupOwner 参加が一度失敗したため以後は GO Negotiation を優先する。</summary>
+        public volatile bool AutonomousGoFailedInSession;
         /// <summary>RFCOMM のセッション トークン (V-02。CONNECT_REQ の承認で両端が共有。旧版の相手とは null)。_sessionGate で保護する。</summary>
         public string? RfcommToken;
         /// <summary>RFCOMM の暗号 (V-07。CONNECT_REQ の鍵交換で両端が導出。旧版の相手とは null)。_sessionGate で保護する。</summary>
@@ -5625,6 +5803,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         public volatile TaskCompletionSource<string>? PendingFileResult;
         public TaskCompletionSource<HotSyncEntry[]>? PendingHotSyncInfo;
         public IncomingTransfer? PendingIncoming;
+        public ParallelIncomingTransfer? PendingParallelIncoming;
         /// <summary>V-10: 認証待ちのデータ接続の件数 (Interlocked で増減する)。</summary>
         public int PendingDataAuth;
         /// <summary>V-10: このセッションで受け付けたデータ転送のソルト (同じソルト + 認証フレームの再送を断る)。自身で lock する。</summary>
@@ -5904,6 +6083,809 @@ public sealed partial class P2PNetworkEngine : IDisposable
         public bool IsHotSync { get; }
         public DateTime LastWriteUtc { get; }
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    // ==================================================================
+    // スマート LAN 判定補助・WFD キープアライブ・4 並列 TCP レジューム送受信
+    // ==================================================================
+
+    private bool IsExpectedPendingLanUpgrade(IPAddress remote)
+    {
+        lock (_sessionGate)
+        {
+            Session? current = _session;
+            return current != null &&
+                   State == P2PConnectionState.Connected &&
+                   current.Link == P2PLinkKind.Bluetooth &&
+                   current.LanUpgradePending &&
+                   (current.ExpectedUpgradeAddress == null || remote.Equals(current.ExpectedUpgradeAddress));
+        }
+    }
+
+    /// <summary>
+    /// Wi-Fi Direct 常時維持中のみ 15 秒間隔で軽量な暗号化 PING を送出し、OS / 無線ドライバの無通信 40 秒切断 (10053) を防ぐ。
+    /// アイドル待機時・未接続時・Bluetooth 時は一切動作しない (CLAUDE.md 第 3 章準拠)。
+    /// </summary>
+    private async Task RunWiFiDirectKeepAliveLoopAsync(Session session, P2PControlChannel channel, CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(WfdKeepAliveInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+            {
+                if (session.Link != P2PLinkKind.WiFiDirect || !ReferenceEquals(session.Control, channel))
+                {
+                    break;
+                }
+
+                // 省電力オンデマンドティアダウン有効時はアイドル破棄を妨げない。
+                if (_wfdIdleTeardown > TimeSpan.Zero && !session.IsDataTransferActive)
+                {
+                    continue;
+                }
+
+                if (!session.IsDataTransferActive && channel.SinceLastWrite >= WfdKeepAliveSilentThreshold)
+                {
+                    await TryWriteLineAsync(channel, CmdPing, token).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // セッションまたは制御ループの終了。
+        }
+    }
+
+    private async Task<SendOutcome> SendParallelResumableCoreAsync(
+        Session session,
+        string path,
+        string wireName,
+        long size,
+        string transferId,
+        string fileSha256,
+        CancellationToken callerToken,
+        CancellationToken token,
+        SendFailure failure)
+    {
+        BeginTcpTransfer(session);
+        var clients = new List<TcpClient>(ParallelChunkTransferEngine.DefaultStreamCount);
+        try
+        {
+            P2PControlChannel? control = session.Control;
+            if (control == null || !control.IsEncrypted)
+            {
+                failure.Set(TransferFailureKind.PathBroken, "制御チャネルの暗号化 (E2EE) が確立していないため送信しませんでした");
+                return SendOutcome.PathBroken;
+            }
+
+            int requestedStreams = Math.Max(1, ParallelChunkTransferEngine.RecommendStreamCount(size, 0, ChunkSize));
+            string offerLine = CmdFileResume + P2PWireProtocol.FormatFileResumeOffer(transferId, requestedStreams, size, fileSha256, wireName);
+
+            var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var result = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.PendingFileReply = reply;
+            session.PendingFileResult = result;
+
+            ReportDiagnostic(P2PFileReceiver.RequiresReceiveApproval(wireName, size)
+                ? $"[ INFO ] SEND offer {wireName} ({FormatBytes(size)}, up to {requestedStreams} streams), waiting for approval"
+                : $"[ INFO ] SEND {wireName} ({FormatBytes(size)}, up to {requestedStreams} streams) -> {session.PeerName}");
+            await control.WriteLineAsync(offerLine, token).ConfigureAwait(false);
+
+            string answer;
+            try
+            {
+                answer = await reply.Task.WaitAsync(ApprovalTimeout + ReplyMargin, token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                int offerSeconds = (int)(ApprovalTimeout + ReplyMargin).TotalSeconds;
+                failure.Set(TransferFailureKind.OfferTimeout,
+                    $"相手が {offerSeconds} 秒以内に受信開始応答を返しませんでした");
+                ReportDiagnostic($"[ FAIL ] SEND {wireName}: no FILE_ACK_RESUME from {session.PeerName} within {offerSeconds} s");
+                return SendOutcome.PathBroken;
+            }
+
+            if (!answer.StartsWith(CmdFileAckResumePrefix, StringComparison.Ordinal))
+            {
+                ReportDiagnostic($"[ INFO ] SEND {wireName} declined by {session.PeerName} ({P2PWireProtocol.StripCommand(answer, CmdFileNak)})");
+                return SendOutcome.Failed;
+            }
+
+            if (!P2PWireProtocol.TryParseFileResumeAck(answer.Substring(CmdFileAckResumePrefix.Length), size, out long resumeOffset, out int acceptedStreams))
+            {
+                failure.Set(TransferFailureKind.PathBroken, "相手の再開応答の形式が不正です");
+                return SendOutcome.PathBroken;
+            }
+
+            if (resumeOffset > 0 && resumeOffset < size)
+            {
+                ReportDiagnostic($"[ INFO ] SEND {wireName}: resuming from {FormatBytes(resumeOffset)} / {FormatBytes(size)} across {acceptedStreams} TCP stream(s)");
+            }
+
+            IPAddress? address = session.PeerAddress;
+            if (address == null)
+            {
+                return SendOutcome.PathBroken;
+            }
+
+            var stats = new TransferStats();
+            if (acceptedStreams > 0 && resumeOffset < size)
+            {
+                int perStreamBuffer = acceptedStreams > 1 ? CurrentParallelSocketBufferSize : CurrentSocketBufferSize;
+                var streamList = new List<(Stream Stream, byte[] Key, int StreamIndex)>(acceptedStreams);
+                byte[] authPlain = new byte[ParallelChunkTransferEngine.Data2AuthPlainSize];
+                byte[] authFrame = new byte[ParallelChunkTransferEngine.Data2AuthPlainSize + E2ee.FrameOverhead];
+                byte[] helloPacket = new byte[E2ee.DataSaltSize + authFrame.Length];
+
+                try
+                {
+                    using EcoQos.TransferBoostScope? boost = BeginTransferBoostIfEnabled();
+                    using TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(size);
+                    using TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(size);
+
+                    long wireStarted = Stopwatch.GetTimestamp();
+                    for (int s = 0; s < acceptedStreams; s++)
+                    {
+                        TcpClient? client = await TryConnectAsync(address, _dataPort, HandshakeTimeout, token, dataSocketBufferSize: perStreamBuffer).ConfigureAwait(false);
+                        if (client == null)
+                        {
+                            failure.Set(TransferFailureKind.DataPortUnreachable,
+                                $"相手のデータポート (TCP {_dataPort}) に接続できませんでした (ストリーム {s + 1}/{acceptedStreams})");
+                            ReportDiagnostic($"[ FAIL ] SEND data port {_dataPort} unreachable on {address} (stream {s + 1}/{acceptedStreams})");
+                            return SendOutcome.PathBroken;
+                        }
+
+                        clients.Add(client);
+                        if (s == 0)
+                        {
+                            ReportDiagnostic("[ INFO ] XFER path: " + DescribeTransferPath(session.Link, client.Client) + $" x{acceptedStreams} stream(s)");
+                        }
+
+                        byte[] streamSalt = RandomNumberGenerator.GetBytes(E2ee.DataSaltSize);
+                        using E2ee.DataCipher authCipher = E2ee.CreateDataCipher(control.DataMasterKey, streamSalt);
+                        ParallelChunkTransferEngine.WriteData2AuthPlain(transferId, size, s, authPlain);
+                        int sealedLen = authCipher.Seal(authPlain, authFrame);
+                        streamSalt.CopyTo(helloPacket, 0);
+                        authFrame.AsSpan(0, sealedLen).CopyTo(helloPacket.AsSpan(E2ee.DataSaltSize));
+
+                        NetworkStream ns = client.GetStream();
+                        await ns.WriteAsync(helloPacket.AsMemory(0, E2ee.DataSaltSize + sealedLen), token).ConfigureAwait(false);
+
+                        byte[] streamKey = ParallelChunkTransferEngine.DeriveStreamKey(control.DataMasterKey, streamSalt, s);
+                        streamList.Add((ns, streamKey, s));
+                    }
+
+                    int lastPercent = -1;
+                    object progressGate = new();
+                    P2PLinkKind activeRoute = session.Link;
+                    await ParallelChunkTransferEngine.SendAcrossStreamsAsync(
+                        path,
+                        size,
+                        resumeOffset,
+                        ChunkSize,
+                        streamList,
+                        bytes =>
+                        {
+                            lock (progressGate)
+                            {
+                                lastPercent = ReportProgress(wireName, bytes, size, outgoing: true, activeRoute, lastPercent);
+                            }
+                        },
+                        stats,
+                        token).ConfigureAwait(false);
+
+                    for (int i = 0; i < clients.Count; i++)
+                    {
+                        try
+                        {
+                            clients[i].Client.Shutdown(SocketShutdown.Send);
+                        }
+                        catch (SocketException)
+                        {
+                            // 相手側が先に閉じた場合は無視する。
+                        }
+                    }
+
+                    failure.WireDuration = Stopwatch.GetElapsedTime(wireStarted);
+                    failure.Stats = stats;
+                }
+                finally
+                {
+                    for (int i = 0; i < streamList.Count; i++)
+                    {
+                        CryptographicOperations.ZeroMemory(streamList[i].Key);
+                    }
+                }
+            }
+            else
+            {
+                ReportProgress(wireName, size, size, outgoing: true, session.Link, -1);
+            }
+
+            TimeSpan completionWait = CompletionTimeout(size);
+            string final;
+            try
+            {
+                final = await result.Task.WaitAsync(completionWait, token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                int waitSeconds = (int)completionWait.TotalSeconds;
+                failure.Set(TransferFailureKind.CompletionTimeout,
+                    $"データは送り終えましたが、相手の受信完了応答 (FILE_DONE) が {waitSeconds} 秒以内に届きませんでした");
+                ReportDiagnostic($"[ FAIL ] SEND {wireName}: all data sent but no FILE_DONE from {session.PeerName} within {waitSeconds} s");
+                return SendOutcome.PathBroken;
+            }
+
+            if (final == CmdFileDone)
+            {
+                ReportDiagnostic($"[ OK ] SENT {wireName} ({FormatBytes(size)}) -> {session.PeerName} ({FormatLink(session.Link)}, {Math.Max(1, acceptedStreams)} stream(s))");
+                return SendOutcome.Sent;
+            }
+
+            ReportDiagnostic($"[ FAIL ] SEND {wireName}: receiver reported {P2PWireProtocol.StripCommand(final, CmdFileFail)}");
+            return SendOutcome.Failed;
+        }
+        catch (TimeoutException)
+        {
+            failure.Set(TransferFailureKind.PathBroken, $"{session.PeerName} からの応答が時間内に届きませんでした");
+            return SendOutcome.PathBroken;
+        }
+        catch (OperationCanceledException) when (callerToken.IsCancellationRequested || IsSessionClosed(session))
+        {
+            ReportDiagnostic($"[ INFO ] SEND {wireName} cancelled");
+            return SendOutcome.Failed;
+        }
+        catch (OperationCanceledException)
+        {
+            failure.Set(TransferFailureKind.PathBroken, "転送中にデータ経路が途切れました");
+            return SendOutcome.PathBroken;
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+        {
+            failure.Set(TransferFailureKind.PathBroken, "転送中にデータ経路が切れました (" + ex.Message + ")");
+            ReportDiagnostic($"[ FAIL ] SEND {wireName}: {ex.Message}");
+            return SendOutcome.PathBroken;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            ReportDiagnostic($"[ FAIL ] SEND {wireName}: {ex.Message}");
+            return SendOutcome.Failed;
+        }
+        finally
+        {
+            for (int i = 0; i < clients.Count; i++)
+            {
+                clients[i].Dispose();
+            }
+
+            EndTcpTransfer(session);
+        }
+    }
+
+    private async Task HandleFileResumeOfferAsync(Session session, string payload)
+    {
+        CancellationToken token = session.Cts.Token;
+        P2PControlChannel? control = session.Control;
+        if (control == null || !control.IsEncrypted)
+        {
+            return;
+        }
+
+        BeginTcpTransfer(session);
+        try
+        {
+            if (!P2PWireProtocol.TryParseFileResumeOffer(payload, out string transferId, out int requestedStreams, out long size, out string sha256Hex, out string name))
+            {
+                await control.WriteLineAsync(CmdFileNak + ":BAD_REQUEST", token).ConfigureAwait(false);
+                return;
+            }
+
+            if (Volatile.Read(ref session.PendingIncoming) != null || Volatile.Read(ref session.PendingParallelIncoming) != null)
+            {
+                await control.WriteLineAsync(CmdFileNak + ":BUSY", token).ConfigureAwait(false);
+                return;
+            }
+
+            TcpPartialEntry? resume = TakeTcpPartial(transferId, session.PeerName, name, size, sha256Hex);
+            if (resume != null && resume.TempPath == null)
+            {
+                // 前回の試行で保存完了済み: 完了応答のみ返す。
+                StoreTcpPartial(transferId, resume with { ExpiresUtc = DateTime.UtcNow + TcpPartialLifetime });
+                await control.WriteLineAsync(CmdFileAckResumePrefix + P2PWireProtocol.FormatFileResumeAck(size, 0), token).ConfigureAwait(false);
+                await control.WriteLineAsync(CmdFileDone, token).ConfigureAwait(false);
+                return;
+            }
+
+            string tempPath;
+            SegmentTracker tracker;
+            long resumeOffset;
+            if (resume != null && resume.TempPath != null && File.Exists(resume.TempPath))
+            {
+                tempPath = resume.TempPath;
+                tracker = resume.Tracker;
+                resumeOffset = tracker.ContiguousVerifiedBytes;
+                ReportDiagnostic($"[ INFO ] RECV {name}: resuming transfer {transferId} at {FormatBytes(resumeOffset)} / {FormatBytes(size)} from {session.PeerName}");
+            }
+            else
+            {
+                if (!P2PFileReceiver.HasFreeSpace(_receivedDirectory, size))
+                {
+                    ReportDiagnostic($"[ WARN ] RECV {name} rejected: insufficient disk space");
+                    await control.WriteLineAsync(CmdFileNak + ":DISK_FULL", token).ConfigureAwait(false);
+                    return;
+                }
+
+                if (P2PFileReceiver.RequiresReceiveApproval(name, size))
+                {
+                    var approval = new P2PApprovalRequest(P2PApprovalKind.File, session.PeerName, name, size, ApprovalTimeout);
+                    ReportDiagnostic($"[ INFO ] RECV offer {name} ({FormatBytes(size)}) from {session.PeerName}, waiting for approval");
+                    ApprovalRequested?.Invoke(approval);
+                    if (!await approval.WaitAsync(token).ConfigureAwait(false))
+                    {
+                        ReportDiagnostic($"[ INFO ] RECV {name} declined");
+                        await control.WriteLineAsync(CmdFileNak + ":DECLINED", token).ConfigureAwait(false);
+                        return;
+                    }
+                }
+                else
+                {
+                    ReportDiagnostic($"[ INFO ] RECV {name} ({FormatBytes(size)}) from {session.PeerName}, auto-accepted (linked peer)");
+                }
+
+                tempPath = P2PFileReceiver.NewTempPath(_receivedDirectory);
+                tracker = new SegmentTracker(size, ChunkSize);
+                resumeOffset = 0;
+            }
+
+            int recommended = ParallelChunkTransferEngine.RecommendStreamCount(size, resumeOffset, ChunkSize);
+            int acceptedStreams = recommended == 0 ? 0 : Math.Clamp(Math.Min(requestedStreams, recommended), 1, ParallelChunkTransferEngine.DefaultStreamCount);
+
+            if (acceptedStreams == 0)
+            {
+                // 0 バイトファイル、または全セグメント書き込み済み。
+                await control.WriteLineAsync(CmdFileAckResumePrefix + P2PWireProtocol.FormatFileResumeAck(size, 0), token).ConfigureAwait(false);
+                await FinalizeParallelReceivedFileAsync(session, control, transferId, name, size, sha256Hex, tempPath, tracker, TimeSpan.Zero, null, token).ConfigureAwait(false);
+                return;
+            }
+
+            var incoming = new ParallelIncomingTransfer(transferId, name, size, sha256Hex, tempPath, tracker, acceptedStreams);
+            if (Interlocked.CompareExchange(ref session.PendingParallelIncoming, incoming, null) != null)
+            {
+                StoreTcpPartial(transferId, new TcpPartialEntry(session.PeerName, name, size, sha256Hex, tempPath, tracker, DateTime.UtcNow + TcpPartialLifetime));
+                await control.WriteLineAsync(CmdFileNak + ":BUSY", token).ConfigureAwait(false);
+                return;
+            }
+
+            Observe(RunParallelReceiveCoordinatorAsync(session, control, incoming, token));
+            await control.WriteLineAsync(CmdFileAckResumePrefix + P2PWireProtocol.FormatFileResumeAck(resumeOffset, acceptedStreams), token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // セッション終了。
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException)
+        {
+            CloseSession(session, $"[ WARN ] LINK lost {session.PeerName}: {ex.Message}");
+        }
+        finally
+        {
+            EndTcpTransfer(session);
+        }
+    }
+
+    private async Task RunParallelReceiveCoordinatorAsync(
+        Session session,
+        P2PControlChannel control,
+        ParallelIncomingTransfer incoming,
+        CancellationToken token)
+    {
+        BeginTcpTransfer(session);
+        EcoQos.TransferBoostScope? boost = BeginTransferBoostIfEnabled();
+        TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(incoming.Size);
+        TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(incoming.Size);
+        var streamEntries = new List<(Stream Stream, byte[] Key, int StreamIndex)>(incoming.AcceptedStreams);
+        bool keepPartialForResume = false;
+        try
+        {
+            bool allConnected = await incoming.WaitForAllStreamsAsync(DataConnectWindow, token).ConfigureAwait(false);
+            if (!allConnected)
+            {
+                keepPartialForResume = incoming.Tracker.CompletedBytes > 0 && File.Exists(incoming.TempPath);
+                ReportDiagnostic($"[ WARN ] RECV {incoming.Name}: parallel data connection timeout");
+                await TryWriteLineAsync(control, CmdFileFail + ":CONNECT_TIMEOUT", token).ConfigureAwait(false);
+                return;
+            }
+
+            Interlocked.CompareExchange(ref session.PendingParallelIncoming, null, incoming);
+
+            (TcpClient Client, byte[] Salt, int StreamIndex)[] accepted = incoming.GetAcceptedSnapshot();
+            int perStreamBuf = accepted.Length > 1 ? CurrentParallelSocketBufferSize : CurrentSocketBufferSize;
+            for (int i = 0; i < accepted.Length; i++)
+            {
+                ConfigureDataSocket(accepted[i].Client, perStreamBuf);
+                if (i == 0)
+                {
+                    ReportDiagnostic("[ INFO ] XFER path: " + DescribeTransferPath(session.Link, accepted[i].Client.Client) + $" x{accepted.Length} stream(s)");
+                }
+
+                byte[] key = ParallelChunkTransferEngine.DeriveStreamKey(control.DataMasterKey, accepted[i].Salt, accepted[i].StreamIndex);
+                streamEntries.Add((accepted[i].Client.GetStream(), key, accepted[i].StreamIndex));
+            }
+
+            var stats = new TransferStats();
+            int lastPercent = -1;
+            object progressGate = new();
+            P2PLinkKind activeRoute = session.Link;
+            long wireStarted = Stopwatch.GetTimestamp();
+
+            await ParallelChunkTransferEngine.ReceiveAcrossStreamsAsync(
+                incoming.TempPath,
+                incoming.Size,
+                ChunkSize,
+                incoming.Tracker,
+                streamEntries,
+                DataStallTimeout,
+                bytes =>
+                {
+                    lock (progressGate)
+                    {
+                        lastPercent = ReportProgress(incoming.Name, bytes, incoming.Size, outgoing: false, activeRoute, lastPercent);
+                    }
+                },
+                stats,
+                token).ConfigureAwait(false);
+
+            TimeSpan wireDuration = Stopwatch.GetElapsedTime(wireStarted);
+            await FinalizeParallelReceivedFileAsync(
+                session,
+                control,
+                incoming.TransferId,
+                incoming.Name,
+                incoming.Size,
+                incoming.Sha256Hex,
+                incoming.TempPath,
+                incoming.Tracker,
+                wireDuration,
+                stats,
+                token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            keepPartialForResume = incoming.Tracker.CompletedBytes > 0 && File.Exists(incoming.TempPath);
+        }
+        catch (InvalidDataException ex) when (ex.Message.StartsWith("E2EE", StringComparison.Ordinal))
+        {
+            ReportDiagnostic($"[ FAIL ] RECV {incoming.Name}: {ex.Message}");
+            await TryWriteLineAsync(control, CmdFileFail + ":E2EE_AUTH_FAILED", token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is EndOfStreamException or OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+        {
+            keepPartialForResume = incoming.Tracker.CompletedBytes > 0 && File.Exists(incoming.TempPath);
+            ReportDiagnostic($"[ WARN ] RECV {incoming.Name}: stream interrupted at {FormatBytes(incoming.Tracker.ContiguousVerifiedBytes)} / {FormatBytes(incoming.Size)} ({ex.Message}); keeping partial for resume");
+            await TryWriteLineAsync(control, CmdFileFail + ":INTERRUPTED", token).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref session.PendingParallelIncoming, null, incoming);
+            for (int i = 0; i < streamEntries.Count; i++)
+            {
+                CryptographicOperations.ZeroMemory(streamEntries[i].Key);
+            }
+
+            incoming.DisposeClients();
+            radioFocus?.Dispose();
+            powerGuard?.Dispose();
+            boost?.Dispose();
+            if (keepPartialForResume)
+            {
+                StoreTcpPartial(
+                    incoming.TransferId,
+                    new TcpPartialEntry(
+                        session.PeerName,
+                        incoming.Name,
+                        incoming.Size,
+                        incoming.Sha256Hex,
+                        incoming.TempPath,
+                        incoming.Tracker,
+                        DateTime.UtcNow + TcpPartialLifetime));
+            }
+            else if (File.Exists(incoming.TempPath))
+            {
+                P2PFileReceiver.TryDeleteFile(incoming.TempPath);
+            }
+
+            EndTcpTransfer(session);
+        }
+    }
+
+    private async Task FinalizeParallelReceivedFileAsync(
+        Session session,
+        P2PControlChannel control,
+        string transferId,
+        string name,
+        long size,
+        string expectedSha256Hex,
+        string tempPath,
+        SegmentTracker tracker,
+        TimeSpan wireDuration,
+        TransferStats? stats,
+        CancellationToken token)
+    {
+        string? dir = Path.GetDirectoryName(tempPath);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        if (!File.Exists(tempPath))
+        {
+            await using FileStream empty = P2PFileReceiver.CreateTempFile(tempPath, size, 4096);
+        }
+
+        byte[] actualHash;
+        await using (var hashStream = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.Read, ChunkSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
+        {
+            actualHash = await SHA256.HashDataAsync(hashStream, token).ConfigureAwait(false);
+        }
+
+        byte[] expectedHash = Convert.FromHexString(expectedSha256Hex);
+        if (!P2PFileReceiver.DigestMatches(actualHash, expectedHash))
+        {
+            P2PFileReceiver.TryDeleteFile(tempPath);
+            ReportDiagnostic($"[ FAIL ] RECV {name}: SHA-256 mismatch");
+            await TryWriteLineAsync(control, CmdFileFail + ":HASH_MISMATCH", token).ConfigureAwait(false);
+            return;
+        }
+
+        string finalPath = P2PFileReceiver.MoveToUniquePath(tempPath, _receivedDirectory, name);
+        StoreTcpPartial(transferId, new TcpPartialEntry(session.PeerName, name, size, expectedSha256Hex, null, tracker, DateTime.UtcNow + TcpPartialLifetime));
+        await TryWriteLineAsync(control, CmdFileDone, token).ConfigureAwait(false);
+
+        if (wireDuration > TimeSpan.Zero && stats != null)
+        {
+            ReportDiagnostic("[ OK ] XFER pure_speed (recv): " + FormatMegabytesPerSecond(size, wireDuration) + " MB/s " +
+                FormatMinMaxAvg(size, wireDuration, stats) +
+                " wire: " + FormatSeconds(wireDuration) + ", size: " + FormatBytes(size));
+            ReportDiagnostic(FormatWaitBreakdown(outgoing: false, stats, wireDuration));
+        }
+
+        OnFileReceived(new FileReceivedEventArgs(session.PeerName, finalPath, name, size, wakeCamera: false, session.Link));
+    }
+
+    private TcpPartialEntry? TakeTcpPartial(string transferId, string sender, string name, long size, string sha256Hex)
+    {
+        List<string>? stale = null;
+        TcpPartialEntry? match = null;
+        lock (_tcpPartialGate)
+        {
+            stale = CollectExpiredTcpPartialsLocked(DateTime.UtcNow);
+            if (_tcpPartials.Remove(transferId, out TcpPartialEntry? entry))
+            {
+                if (P2PWireProtocol.NamesMatch(entry.Sender, sender) &&
+                    string.Equals(entry.Name, name, StringComparison.Ordinal) &&
+                    entry.Size == size &&
+                    string.Equals(entry.Sha256Hex, sha256Hex, StringComparison.OrdinalIgnoreCase))
+                {
+                    match = entry;
+                }
+                else if (entry.TempPath != null)
+                {
+                    (stale ??= new List<string>(1)).Add(entry.TempPath);
+                }
+            }
+        }
+
+        P2PFileReceiver.DeleteFiles(stale);
+        return match;
+    }
+
+    private void StoreTcpPartial(string transferId, TcpPartialEntry entry)
+    {
+        List<string>? stale;
+        bool rejected = false;
+        lock (_tcpPartialGate)
+        {
+            stale = CollectExpiredTcpPartialsLocked(DateTime.UtcNow);
+            if (_disposed)
+            {
+                rejected = true;
+            }
+            else
+            {
+                if (_tcpPartials.Count >= MaxTcpPartials && !_tcpPartials.ContainsKey(transferId))
+                {
+                    string? oldestKey = null;
+                    DateTime oldest = DateTime.MaxValue;
+                    foreach (KeyValuePair<string, TcpPartialEntry> pair in _tcpPartials)
+                    {
+                        if (pair.Value.ExpiresUtc < oldest)
+                        {
+                            oldest = pair.Value.ExpiresUtc;
+                            oldestKey = pair.Key;
+                        }
+                    }
+
+                    if (oldestKey != null && _tcpPartials.Remove(oldestKey, out TcpPartialEntry? dropped) && dropped.TempPath != null)
+                    {
+                        (stale ??= new List<string>(1)).Add(dropped.TempPath);
+                    }
+                }
+
+                if (_tcpPartials.Remove(transferId, out TcpPartialEntry? replaced) &&
+                    replaced.TempPath != null &&
+                    !string.Equals(replaced.TempPath, entry.TempPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    (stale ??= new List<string>(1)).Add(replaced.TempPath);
+                }
+
+                _tcpPartials[transferId] = entry;
+            }
+        }
+
+        if (rejected && entry.TempPath != null)
+        {
+            (stale ??= new List<string>(1)).Add(entry.TempPath);
+        }
+
+        P2PFileReceiver.DeleteFiles(stale);
+    }
+
+    private List<string>? CollectExpiredTcpPartialsLocked(DateTime now)
+    {
+        List<string>? expiredKeys = null;
+        foreach (KeyValuePair<string, TcpPartialEntry> pair in _tcpPartials)
+        {
+            if (pair.Value.ExpiresUtc <= now)
+            {
+                (expiredKeys ??= new List<string>(1)).Add(pair.Key);
+            }
+        }
+
+        if (expiredKeys == null)
+        {
+            return null;
+        }
+
+        List<string>? files = null;
+        for (int i = 0; i < expiredKeys.Count; i++)
+        {
+            if (_tcpPartials.Remove(expiredKeys[i], out TcpPartialEntry? entry) && entry.TempPath != null)
+            {
+                (files ??= new List<string>(1)).Add(entry.TempPath);
+            }
+        }
+
+        return files;
+    }
+
+    private void DeleteAllTcpPartials()
+    {
+        List<string>? files = null;
+        lock (_tcpPartialGate)
+        {
+            foreach (TcpPartialEntry entry in _tcpPartials.Values)
+            {
+                if (entry.TempPath != null)
+                {
+                    (files ??= new List<string>(_tcpPartials.Count)).Add(entry.TempPath);
+                }
+            }
+
+            _tcpPartials.Clear();
+        }
+
+        P2PFileReceiver.DeleteFiles(files);
+    }
+
+    private sealed record TcpPartialEntry(
+        string Sender,
+        string Name,
+        long Size,
+        string Sha256Hex,
+        string? TempPath,
+        SegmentTracker Tracker,
+        DateTime ExpiresUtc);
+
+    private sealed class ParallelIncomingTransfer
+    {
+        private readonly object _gate = new();
+        private readonly (TcpClient? Client, byte[]? Salt)[] _slots;
+        private readonly TaskCompletionSource _allReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _acceptedCount;
+        private bool _disposed;
+
+        public ParallelIncomingTransfer(
+            string transferId,
+            string name,
+            long size,
+            string sha256Hex,
+            string tempPath,
+            SegmentTracker tracker,
+            int acceptedStreams)
+        {
+            TransferId = transferId;
+            Name = name;
+            Size = size;
+            Sha256Hex = sha256Hex;
+            TempPath = tempPath;
+            Tracker = tracker;
+            AcceptedStreams = acceptedStreams;
+            _slots = new (TcpClient?, byte[]?)[acceptedStreams];
+        }
+
+        public string TransferId { get; }
+        public string Name { get; }
+        public long Size { get; }
+        public string Sha256Hex { get; }
+        public string TempPath { get; }
+        public SegmentTracker Tracker { get; }
+        public int AcceptedStreams { get; }
+
+        public bool TryAcceptStream(TcpClient client, byte[] salt, int streamIndex)
+        {
+            if ((uint)streamIndex >= (uint)AcceptedStreams)
+            {
+                return false;
+            }
+
+            lock (_gate)
+            {
+                if (_disposed || _slots[streamIndex].Client != null)
+                {
+                    return false;
+                }
+
+                _slots[streamIndex] = (client, salt);
+                _acceptedCount++;
+                if (_acceptedCount == AcceptedStreams)
+                {
+                    _allReady.TrySetResult();
+                }
+
+                return true;
+            }
+        }
+
+        public async Task<bool> WaitForAllStreamsAsync(TimeSpan timeout, CancellationToken ct)
+        {
+            try
+            {
+                await _allReady.Task.WaitAsync(timeout, ct).ConfigureAwait(false);
+                return true;
+            }
+            catch (TimeoutException)
+            {
+                return false;
+            }
+        }
+
+        public (TcpClient Client, byte[] Salt, int StreamIndex)[] GetAcceptedSnapshot()
+        {
+            lock (_gate)
+            {
+                var list = new (TcpClient, byte[], int)[AcceptedStreams];
+                for (int i = 0; i < AcceptedStreams; i++)
+                {
+                    list[i] = (_slots[i].Client!, _slots[i].Salt!, i);
+                }
+
+                return list;
+            }
+        }
+
+        public void DisposeClients()
+        {
+            lock (_gate)
+            {
+                _disposed = true;
+                for (int i = 0; i < _slots.Length; i++)
+                {
+                    _slots[i].Client?.Dispose();
+                    _slots[i] = (null, null);
+                }
+            }
+        }
     }
 }
 

@@ -167,6 +167,84 @@ internal static class P2PWireProtocol
         return name.Length > 0;
     }
 
+    /// <summary>
+    /// FILE_RESUME のオファー行 ("&lt;transferId&gt;:&lt;streams&gt;:&lt;size&gt;:&lt;sha256&gt;:&lt;wireName&gt;") を組み立てる。
+    /// </summary>
+    public static string FormatFileResumeOffer(string transferId, int streams, long size, string sha256Hex, string wireName)
+    {
+        return transferId + ":" +
+               streams.ToString(CultureInfo.InvariantCulture) + ":" +
+               size.ToString(CultureInfo.InvariantCulture) + ":" +
+               sha256Hex + ":" +
+               wireName;
+    }
+
+    /// <summary>
+    /// FILE_RESUME のオファー行を解析する。
+    /// </summary>
+    public static bool TryParseFileResumeOffer(
+        string payload,
+        out string transferId,
+        out int streams,
+        out long size,
+        out string sha256Hex,
+        out string name)
+    {
+        transferId = "";
+        streams = 1;
+        size = 0;
+        sha256Hex = "";
+        name = "";
+
+        string[] parts = payload.Split(':', 5);
+        if (parts.Length != 5)
+        {
+            return false;
+        }
+
+        if (!IsValidTransferId(parts[0]) ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out streams) ||
+            streams is < 1 or > 8 ||
+            !long.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out size) ||
+            size < 0 ||
+            parts[3].Length != P2PFileReceiver.Sha256Length * 2 ||
+            !IsHex(parts[3]))
+        {
+            return false;
+        }
+
+        transferId = parts[0].ToUpperInvariant();
+        sha256Hex = parts[3].ToUpperInvariant();
+        name = P2PFileReceiver.SanitizeFileName(parts[4]);
+        return name.Length > 0;
+    }
+
+    /// <summary>FILE_ACK_RESUME の応答 ("&lt;resumeOffset&gt;:&lt;acceptedStreams&gt;") を組み立てる。</summary>
+    public static string FormatFileResumeAck(long resumeOffset, int acceptedStreams)
+    {
+        return resumeOffset.ToString(CultureInfo.InvariantCulture) + ":" +
+               acceptedStreams.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>FILE_ACK_RESUME の応答を解析する。</summary>
+    public static bool TryParseFileResumeAck(string payload, long maxSize, out long resumeOffset, out int acceptedStreams)
+    {
+        resumeOffset = 0;
+        acceptedStreams = 0;
+        string[] parts = payload.Split(':');
+        if (parts.Length != 2 ||
+            !long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out resumeOffset) ||
+            resumeOffset < 0 ||
+            resumeOffset > maxSize ||
+            !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out acceptedStreams) ||
+            acceptedStreams is < 0 or > 8)
+        {
+            return false;
+        }
+
+        return (resumeOffset == maxSize && acceptedStreams == 0) || (resumeOffset < maxSize && acceptedStreams >= 1);
+    }
+
     // ------------------------------------------------------------------
     // HotSync のマニフェスト ("名前|SHA-256|Ticks|大きさ" を ';' でつなぐ)
     // ------------------------------------------------------------------
@@ -322,7 +400,9 @@ internal static class P2PWireProtocol
     /// 平文で残す (トークン / IPv4 / ファイル名を平文で流さない)。
     /// </summary>
     public static string BuildRfcommHeaderLine(string senderName, string type, string? fileName, long totalBytes, string? transferId,
-        string? sessionToken, string? upgradeToken, string? upgradeAddress, string? keyExchange, E2ee.RfcommCipher? sealer)
+        string? sessionToken, string? upgradeToken, string? upgradeAddress, string? keyExchange, E2ee.RfcommCipher? sealer,
+        string? sha256 = null, bool encryptedBody = false, bool sasSupported = false,
+        string? identityPublicKey = null, string? identitySignature = null)
     {
         bool connectRequest = type == RfcommTypeConnectReq;
         var header = new RfcommHeader
@@ -337,6 +417,11 @@ internal static class P2PWireProtocol
             UpgradeToken = upgradeToken,
             UpgradeAddress = upgradeAddress,
             KeyExchange = connectRequest ? keyExchange : null,
+            Sha256 = sha256,
+            EncryptedBody = encryptedBody ? true : null,
+            SasSupported = connectRequest && sasSupported ? true : null,
+            IdentityPublicKey = connectRequest ? identityPublicKey : null,
+            IdentitySignature = connectRequest ? identitySignature : null,
         };
         if (!connectRequest && sealer != null)
         {
@@ -498,6 +583,16 @@ internal sealed class RfcommHeader
     public string? UpgradeAddress { get; set; }
     /// <summary>V-07: CONNECT_REQ の鍵交換の行 ("E2EE1:&lt;公開鍵&gt;:&lt;乱数&gt;")。旧版は送らない / 無視する。</summary>
     public string? KeyExchange { get; set; }
+    /// <summary>FILE / IMAGE 本体の SHA-256 (64 桁 16 進)。受信完了後の完全性検証に使う。</summary>
+    public string? Sha256 { get; set; }
+    /// <summary>FILE / IMAGE 本体が RfcommFileCipher で暗号化されているか。</summary>
+    public bool? EncryptedBody { get; set; }
+    /// <summary>CONNECT_REQ の要求側が承認前の SAS_HELLO 行の受け取りに対応しているか。</summary>
+    public bool? SasSupported { get; set; }
+    /// <summary>CONNECT_REQ の要求側の長期識別公開鍵 (ECDSA P-256 SubjectPublicKeyInfo Base64)。</summary>
+    public string? IdentityPublicKey { get; set; }
+    /// <summary>CONNECT_REQ の KeyExchange に対する長期秘密鍵の ECDSA 署名 (Base64)。</summary>
+    public string? IdentitySignature { get; set; }
     /// <summary>V-07: RFCOMM の鍵交換を済ませたセッションの要求で、ヘッダー全体を封じた値 (Base64)。外側は App / SenderName / Type だけ。</summary>
     public string? Sealed { get; set; }
 }

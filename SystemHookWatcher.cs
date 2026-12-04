@@ -110,6 +110,7 @@ public sealed unsafe class SystemHookWatcher : IDisposable
     private bool _suppressStartMenuOnWinUp;
 
     private volatile bool _alternateHudKeysEnabled;
+    private volatile bool _photoAutoLoadEnabled;
     private bool _isUpdatingFromRemote;
     // リモート適用で進んだシーケンス番号の範囲 (start, end]。OLE の遅延レンダリング等で複数回進んでもすべて自分の更新とみなす。
     private uint _remoteSequenceStart;
@@ -162,6 +163,23 @@ public sealed unsafe class SystemHookWatcher : IDisposable
     {
         get => _alternateHudKeysEnabled;
         set => _alternateHudKeysEnabled = value;
+    }
+
+    /// <summary>
+    /// Windows フォトで画像・動画を開いた際に Recent フォルダを走査して PhotoOpened を発火するか (既定 false)。
+    /// </summary>
+    public bool PhotoAutoLoadEnabled
+    {
+        get => _photoAutoLoadEnabled;
+        set
+        {
+            _photoAutoLoadEnabled = value;
+            if (!value && _started && !_disposed)
+            {
+                _photoResolveTimer.Stop();
+                CancelPhotoDwell();
+            }
+        }
     }
 
     /// <summary>
@@ -405,13 +423,13 @@ public sealed unsafe class SystemHookWatcher : IDisposable
                 return;
             }
 
-            if (IsPhotosWindow(hwnd))
+            if (self._photoAutoLoadEnabled && IsPhotosWindow(hwnd))
             {
                 // Recent フォルダへの .lnk 書き込みはフォトアプリの前面化より遅れるため、少し待ってから解析する。
                 self._photoResolveTimer.Stop();
                 self._photoResolveTimer.Start();
             }
-            else
+            else if (self._photoAutoLoadEnabled)
             {
                 // フォトアプリから離れた: 静止の確認をやめる (閲覧しただけの写真は装填しない)。
                 self.CancelPhotoDwell();

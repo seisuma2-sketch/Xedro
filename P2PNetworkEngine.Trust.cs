@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -24,10 +26,14 @@ public sealed partial class P2PNetworkEngine
 
     /// <summary>同じ相手への自動接続を再試行するまでの最短間隔 (失敗した相手へ発見イベントのたびに要求を出さないため)。</summary>
     private static readonly TimeSpan AutoLinkRetryInterval = TimeSpan.FromSeconds(20);
+    private static readonly byte[] s_connectProofPrefix = Encoding.ASCII.GetBytes("1210M14R10-CONNECT-V1:");
+    private static readonly byte[] s_approveProofPrefix = Encoding.ASCII.GetBytes("1210M14R10-APPROVE-V1:");
 
     private readonly object _trustGate = new();
     private readonly List<TrustedPeerEntry> _trustedPeers = new();
     private readonly Dictionary<string, DateTime> _autoLinkAttempts = new(StringComparer.OrdinalIgnoreCase);
+    private string _encryptedLocalIdentityKey = "";
+    private string _localIdentityPublicKeyBase64 = "";
     private int _autoLinkPending;
     // ブロードキャスト送信モード (network.broadcast_mode_enabled) の間は自動リンクを行わない (1 台へ勝手に固定接続しない)。
     private volatile bool _autoLinkPaused;
@@ -62,6 +68,12 @@ public sealed partial class P2PNetworkEngine
             lock (_trustGate)
             {
                 _trustedPeers.Clear();
+                if (!string.IsNullOrWhiteSpace(file?.EncryptedLocalIdentityKey))
+                {
+                    TryRestoreLocalIdentityLocked(file.EncryptedLocalIdentityKey);
+                }
+
+                EnsureLocalIdentityLocked(saveIfCreated: string.IsNullOrEmpty(_localIdentityPublicKeyBase64));
                 if (file?.Peers != null)
                 {
                     foreach (TrustedPeerRecord record in file.Peers)
@@ -79,7 +91,8 @@ public sealed partial class P2PNetworkEngine
                             address = 0;
                         }
 
-                        _trustedPeers.Add(new TrustedPeerEntry(name, address, record.AutoLink, record.LastLinkedUtc));
+                        string? authHash = NormalizeAuthTokenHash(record.AuthTokenHash);
+                        _trustedPeers.Add(new TrustedPeerEntry(name, address, record.AutoLink, record.LastLinkedUtc, authHash));
                     }
                 }
 
@@ -97,7 +110,12 @@ public sealed partial class P2PNetworkEngine
     /// <summary>一時ファイルへ書いてから置き換える (書き込み途中の破損を防ぐ)。_trustGate を保持した状態で呼ぶこと。</summary>
     private void SaveTrustedPeersLocked()
     {
-        var file = new TrustedPeersFile { Peers = new List<TrustedPeerRecord>(_trustedPeers.Count) };
+        EnsureLocalIdentityLocked(saveIfCreated: false);
+        var file = new TrustedPeersFile
+        {
+            EncryptedLocalIdentityKey = _encryptedLocalIdentityKey,
+            Peers = new List<TrustedPeerRecord>(_trustedPeers.Count),
+        };
         foreach (TrustedPeerEntry entry in _trustedPeers)
         {
             file.Peers.Add(new TrustedPeerRecord
@@ -106,6 +124,7 @@ public sealed partial class P2PNetworkEngine
                 BluetoothAddress = entry.Address != 0 ? entry.Address.ToString("X12", CultureInfo.InvariantCulture) : "",
                 AutoLink = entry.AutoLink,
                 LastLinkedUtc = entry.LastLinkedUtc,
+                AuthTokenHash = entry.AuthTokenHash,
             });
         }
 
@@ -247,8 +266,9 @@ public sealed partial class P2PNetworkEngine
     }
 
     /// <summary>接続が成立した相手を信頼済みとして保存し、自動リンクを有効にする (手動の [ 接続 ] / [ 承認 ] による成立を含む)。</summary>
-    private void RecordTrustedPeer(string name, ulong address)
+    internal void RecordTrustedPeer(string name, ulong address, string? authTokenHash = null)
     {
+        string? normalizedHash = NormalizeAuthTokenHash(authTokenHash);
         bool added = false;
         bool resumed = false;
         lock (_trustGate)
@@ -256,7 +276,7 @@ public sealed partial class P2PNetworkEngine
             TrustedPeerEntry? entry = FindTrustedLocked(name, address, strict: false);
             if (entry == null)
             {
-                _trustedPeers.Add(new TrustedPeerEntry(name, address, true, DateTime.UtcNow));
+                _trustedPeers.Add(new TrustedPeerEntry(name, address, true, DateTime.UtcNow, normalizedHash));
                 added = true;
             }
             else
@@ -271,6 +291,11 @@ public sealed partial class P2PNetworkEngine
                 if (address != 0)
                 {
                     entry.Address = address;
+                }
+
+                if (!string.IsNullOrEmpty(normalizedHash))
+                {
+                    entry.AuthTokenHash = normalizedHash;
                 }
 
                 entry.AutoLink = true;
@@ -334,14 +359,43 @@ public sealed partial class P2PNetworkEngine
         }
     }
 
-    /// <summary>信頼済み (自動リンク有効) の相手からの接続要求なら承認バーを出さずに即承認する。承認した場合 true。</summary>
-    private bool TryAutoApprove(P2PApprovalRequest request, string name, ulong address)
+    /// <summary>
+    /// 信頼済み (自動リンク有効) の相手からの接続要求なら承認バーを出さずに即承認する。承認した場合 true。
+    /// 保存済みエントリに長期認証トークンハッシュ (auth_token_hash) が紐付いている場合、相手の ECDSA 署名検証に通過して
+    /// 同一ハッシュが確認できた時だけ自動承認する (Bluetooth MAC + PC 名偽装による自動承認バイパスを防止)。
+    /// </summary>
+    internal bool TryAutoApprove(P2PApprovalRequest request, string name, ulong address, string? verifiedPeerAuthHash = null)
     {
-        bool trusted;
+        bool trusted = false;
+        bool spoofSuspected = false;
+        string? normalizedIncoming = NormalizeAuthTokenHash(verifiedPeerAuthHash);
         lock (_trustGate)
         {
             TrustedPeerEntry? entry = FindTrustedLocked(name, address);
-            trusted = entry != null && entry.AutoLink;
+            if (entry != null && entry.AutoLink)
+            {
+                if (!string.IsNullOrEmpty(entry.AuthTokenHash))
+                {
+                    if (!string.IsNullOrEmpty(normalizedIncoming) && AuthTokenHashesEqual(entry.AuthTokenHash, normalizedIncoming))
+                    {
+                        trusted = true;
+                    }
+                    else
+                    {
+                        spoofSuspected = true;
+                    }
+                }
+                else
+                {
+                    trusted = true;
+                }
+            }
+        }
+
+        if (spoofSuspected)
+        {
+            ReportDiagnostic($"[ WARN ] TRUST auto-approve blocked for {name}: peer auth_token_hash mismatch or missing proof (manual SAS verification required)");
+            return false;
         }
 
         if (!trusted)
@@ -352,6 +406,195 @@ public sealed partial class P2PNetworkEngine
         request.Accept();
         ReportDiagnostic($"[ OK ] LINK auto-approved trusted peer {name}");
         return true;
+    }
+
+    // ==================================================================
+    // 長期識別鍵 (ECDSA P-256 + DPAPI) と署名証明
+    // ==================================================================
+
+    private void TryRestoreLocalIdentityLocked(string encryptedPkcs8)
+    {
+        string pkcs8Base64 = DpapiSecretProtector.UnprotectString(encryptedPkcs8);
+        if (string.IsNullOrEmpty(pkcs8Base64))
+        {
+            return;
+        }
+
+        byte[]? pkcs8 = null;
+        try
+        {
+            pkcs8 = Convert.FromBase64String(pkcs8Base64);
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportPkcs8PrivateKey(pkcs8, out _);
+            if (ecdsa.KeySize != 256)
+            {
+                return;
+            }
+
+            _encryptedLocalIdentityKey = encryptedPkcs8;
+            _localIdentityPublicKeyBase64 = Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo());
+        }
+        catch (Exception ex) when (ex is FormatException or CryptographicException)
+        {
+            _encryptedLocalIdentityKey = "";
+            _localIdentityPublicKeyBase64 = "";
+        }
+        finally
+        {
+            if (pkcs8 != null)
+            {
+                CryptographicOperations.ZeroMemory(pkcs8);
+            }
+        }
+    }
+
+    private void EnsureLocalIdentityLocked(bool saveIfCreated)
+    {
+        if (!string.IsNullOrEmpty(_localIdentityPublicKeyBase64) && !string.IsNullOrEmpty(_encryptedLocalIdentityKey))
+        {
+            return;
+        }
+
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        byte[] pkcs8 = ecdsa.ExportPkcs8PrivateKey();
+        try
+        {
+            string plainBase64 = Convert.ToBase64String(pkcs8);
+            _encryptedLocalIdentityKey = DpapiSecretProtector.ProtectString(plainBase64);
+            _localIdentityPublicKeyBase64 = Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo());
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pkcs8);
+        }
+
+        if (saveIfCreated && !string.IsNullOrEmpty(_dataDirectory) && Directory.Exists(_dataDirectory))
+        {
+            SaveTrustedPeersLocked();
+        }
+    }
+
+    internal (string PublicKeyBase64, string SignatureBase64) CreateConnectIdentityProof(string keyExchangeLine)
+    {
+        return SignIdentityPayload(s_connectProofPrefix, keyExchangeLine);
+    }
+
+    internal (string PublicKeyBase64, string SignatureBase64) CreateApproveIdentityProof(string initiatorHello, string responderHello)
+    {
+        return SignIdentityPayload(s_approveProofPrefix, initiatorHello + "|" + responderHello);
+    }
+
+    private (string PublicKeyBase64, string SignatureBase64) SignIdentityPayload(byte[] domainPrefix, string payload)
+    {
+        string encryptedKey;
+        string pubBase64;
+        lock (_trustGate)
+        {
+            EnsureLocalIdentityLocked(saveIfCreated: false);
+            encryptedKey = _encryptedLocalIdentityKey;
+            pubBase64 = _localIdentityPublicKeyBase64;
+        }
+
+        string pkcs8Base64 = DpapiSecretProtector.UnprotectString(encryptedKey);
+        if (string.IsNullOrEmpty(pkcs8Base64))
+        {
+            return ("", "");
+        }
+
+        byte[] pkcs8 = Convert.FromBase64String(pkcs8Base64);
+        try
+        {
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportPkcs8PrivateKey(pkcs8, out _);
+            byte[] data = BuildSignedBytes(domainPrefix, payload);
+            byte[] sig = ecdsa.SignData(data, HashAlgorithmName.SHA256);
+            return (pubBase64, Convert.ToBase64String(sig));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pkcs8);
+        }
+    }
+
+    internal static bool VerifyConnectIdentityProof(string? publicKeyBase64, string? signatureBase64, string? keyExchangeLine, out string verifiedKeyHash)
+    {
+        return VerifyIdentityPayload(s_connectProofPrefix, keyExchangeLine, publicKeyBase64, signatureBase64, out verifiedKeyHash);
+    }
+
+    internal static bool VerifyApproveIdentityProof(string? publicKeyBase64, string? signatureBase64, string initiatorHello, string responderHello, out string verifiedKeyHash)
+    {
+        return VerifyIdentityPayload(s_approveProofPrefix, initiatorHello + "|" + responderHello, publicKeyBase64, signatureBase64, out verifiedKeyHash);
+    }
+
+    private static bool VerifyIdentityPayload(byte[] domainPrefix, string? payload, string? publicKeyBase64, string? signatureBase64, out string verifiedKeyHash)
+    {
+        verifiedKeyHash = "";
+        if (string.IsNullOrEmpty(payload) || string.IsNullOrEmpty(publicKeyBase64) || string.IsNullOrEmpty(signatureBase64))
+        {
+            return false;
+        }
+
+        try
+        {
+            byte[] spki = Convert.FromBase64String(publicKeyBase64);
+            byte[] sig = Convert.FromBase64String(signatureBase64);
+            if (spki.Length is <= 0 or > 512 || sig.Length is <= 0 or > 256)
+            {
+                return false;
+            }
+
+            using var ecdsa = ECDsa.Create();
+            ecdsa.ImportSubjectPublicKeyInfo(spki, out _);
+            if (ecdsa.KeySize != 256)
+            {
+                return false;
+            }
+
+            byte[] data = BuildSignedBytes(domainPrefix, payload);
+            if (!ecdsa.VerifyData(data, sig, HashAlgorithmName.SHA256))
+            {
+                return false;
+            }
+
+            verifiedKeyHash = Convert.ToHexString(SHA256.HashData(spki));
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or CryptographicException)
+        {
+            return false;
+        }
+    }
+
+    private static byte[] BuildSignedBytes(byte[] domainPrefix, string payload)
+    {
+        byte[] body = Encoding.UTF8.GetBytes(payload);
+        byte[] combined = new byte[domainPrefix.Length + body.Length];
+        domainPrefix.CopyTo(combined, 0);
+        body.CopyTo(combined, domainPrefix.Length);
+        return combined;
+    }
+
+    private static string? NormalizeAuthTokenHash(string? hash)
+    {
+        if (string.IsNullOrWhiteSpace(hash))
+        {
+            return null;
+        }
+
+        string trimmed = hash.Trim();
+        return trimmed.Length == 64 && P2PWireProtocol.IsHex(trimmed) ? trimmed.ToUpperInvariant() : null;
+    }
+
+    private static bool AuthTokenHashesEqual(string aHex, string bHex)
+    {
+        if (aHex.Length != 64 || bHex.Length != 64)
+        {
+            return false;
+        }
+
+        byte[] a = Convert.FromHexString(aHex);
+        byte[] b = Convert.FromHexString(bHex);
+        return CryptographicOperations.FixedTimeEquals(a, b);
     }
 
     // ==================================================================
@@ -461,24 +704,27 @@ public sealed partial class P2PNetworkEngine
     /// <summary>信頼済みピアの内部表現 (_trustGate で保護)。</summary>
     private sealed class TrustedPeerEntry
     {
-        public TrustedPeerEntry(string name, ulong address, bool autoLink, DateTime lastLinkedUtc)
+        public TrustedPeerEntry(string name, ulong address, bool autoLink, DateTime lastLinkedUtc, string? authTokenHash = null)
         {
             Name = name;
             Address = address;
             AutoLink = autoLink;
             LastLinkedUtc = lastLinkedUtc;
+            AuthTokenHash = authTokenHash;
         }
 
         public string Name { get; set; }
         public ulong Address { get; set; }
         public bool AutoLink { get; set; }
         public DateTime LastLinkedUtc { get; set; }
+        public string? AuthTokenHash { get; set; }
     }
 }
 
 /// <summary>trusted_peers.json のルート。</summary>
 internal sealed class TrustedPeersFile
 {
+    public string? EncryptedLocalIdentityKey { get; set; }
     public List<TrustedPeerRecord> Peers { get; set; } = new();
 }
 
@@ -489,6 +735,7 @@ internal sealed class TrustedPeerRecord
     public string? BluetoothAddress { get; set; }
     public bool AutoLink { get; set; } = true;
     public DateTime LastLinkedUtc { get; set; }
+    public string? AuthTokenHash { get; set; }
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, WriteIndented = true)]

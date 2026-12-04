@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -909,10 +910,13 @@ public sealed partial class P2PNetworkEngine
                 return false;
             }
 
-            // 手順の順番: 1. Listen (GO Negotiation、承認側 intent 15 / 要求側 intent 0) 2. 失敗したら自律 GroupOwner + Legacy AP。
-            // 2026-10-23 の実機 (Intel AX211 同士) では自律 GroupOwner への参加が 3 回続けて FromIdAsync 0x8007001F で失敗し、
-            // 承認側に接続要求が届かなかったため、Windows で最も標準的な Listen を先に試す。旧版の相手は WFD_LISTEN_REQ を断るため 2 から試す。
-            ReportDiagnostic($"[ INFO ] WIFI-DIRECT upgrade -> {peerName} (out-of-band request via RFCOMM, GO negotiation first)");
+            // 5GHz 帯が有効な環境 (無線リンク速度 >= 300 Mbps) かつこのセッションで自律 GO が失敗していなければ、
+            // 親機の 5GHz チャネル (SCC: 80MHz = 866-1200 Mbps) をそのまま引き継ぎやすい自律 GroupOwner を先に試す。
+            // アダプタ相性 (0x8007001F 等) で失敗した場合は即座に標準の GO Negotiation (Listen) へ自動フォールバックする。
+            bool preferAutonomous5Ghz = IsLocalWirelessLikely5Ghz() && !session.AutonomousGoFailedInSession;
+            ReportDiagnostic(preferAutonomous5Ghz
+                ? $"[ INFO ] WIFI-DIRECT upgrade -> {peerName} (5 GHz wireless detected: trying autonomous GO first for 5 GHz SCC)"
+                : $"[ INFO ] WIFI-DIRECT upgrade -> {peerName} (out-of-band request via RFCOMM, GO negotiation first)");
             // 昇格トークン (V-03): RFCOMM で相手へ渡し、TCP 50055 の CONNECT_REQ で HMAC として示す (2 つの手順で同じ値を使う)。
             string upgradeToken = NewAuthToken();
             lock (_sessionGate)
@@ -921,32 +925,59 @@ public sealed partial class P2PNetworkEngine
             }
 
             attempted = true;
-            WfdReadyInfo? ready = await RequestWiFiDirectReadyAsync(peerName, bluetoothAddress, token, upgradeToken, RfcommTypeWfdListenRequest).ConfigureAwait(false);
-            // 相手の要求を受けて中断された場合 (RFCOMM の接続が null で返ることがある) は、次の手順へ進まずに承認側へ回る。
-            token.ThrowIfCancellationRequested();
-            bool listenFirst = ready != null;
-            if (ready != null)
+            WfdReadyInfo? ready;
+            bool listenFirst;
+            if (preferAutonomous5Ghz)
             {
-                session.PeerAcceptedListenMode = true;
-            }
-            else if (session.PeerAcceptedListenMode)
-            {
-                // このセッションで相手は Listen を受け入れたことがある (旧版ではない): 断られたのは相手の Wi-Fi Direct が
-                // 直前の失敗から回復していないため。続けて自律 GroupOwner を要求すると、相手に Publisher をもう 1 回作り直させるだけなので要求しない
-                // (2026-11-12 12:03 の実機: Listen と自律 GroupOwner の要求が 1 秒おきに交互に届き、相手の Publisher が止まり続けた)。
-                report.WiFiDirect = "declined by peer (its Wi-Fi Direct has not recovered from the previous attempt; retried after " + FormatDuration(WfdRetryDebounce) + ")";
-                ReportDiagnostic($"[ INFO ] WIFI-DIRECT listen mode declined by {peerName}, which accepted it earlier in this session: not switching to autonomous group owner (the peer's Wi-Fi Direct is still recovering)");
-                return false;
+                ready = await RequestWiFiDirectReadyAsync(peerName, bluetoothAddress, token, upgradeToken, RfcommTypeWfdRequest).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (ready != null && ready.Ssid.Length > 0)
+                {
+                    listenFirst = false;
+                }
+                else
+                {
+                    session.AutonomousGoFailedInSession = true;
+                    ready = await RequestWiFiDirectReadyAsync(peerName, bluetoothAddress, token, upgradeToken, RfcommTypeWfdListenRequest).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    listenFirst = ready != null;
+                    if (ready != null)
+                    {
+                        session.PeerAcceptedListenMode = true;
+                    }
+                    else
+                    {
+                        report.WiFiDirect = "declined or unsupported by peer";
+                        return false;
+                    }
+                }
             }
             else
             {
-                ReportDiagnostic($"[ INFO ] WIFI-DIRECT listen mode not accepted by {peerName} (older version?), trying autonomous group owner");
-                ready = await RequestWiFiDirectReadyAsync(peerName, bluetoothAddress, token, upgradeToken).ConfigureAwait(false);
+                ready = await RequestWiFiDirectReadyAsync(peerName, bluetoothAddress, token, upgradeToken, RfcommTypeWfdListenRequest).ConfigureAwait(false);
+                // 相手の要求を受けて中断された場合 (RFCOMM の接続が null で返ることがある) は、次の手順へ進まずに承認側へ回る。
                 token.ThrowIfCancellationRequested();
-                if (ready == null)
+                listenFirst = ready != null;
+                if (ready != null)
                 {
-                    report.WiFiDirect = "declined or unsupported by peer";
+                    session.PeerAcceptedListenMode = true;
+                }
+                else if (session.PeerAcceptedListenMode)
+                {
+                    report.WiFiDirect = "declined by peer (its Wi-Fi Direct has not recovered from the previous attempt; retried after " + FormatDuration(WfdRetryDebounce) + ")";
+                    ReportDiagnostic($"[ INFO ] WIFI-DIRECT listen mode declined by {peerName}, which accepted it earlier in this session: not switching to autonomous group owner (the peer's Wi-Fi Direct is still recovering)");
                     return false;
+                }
+                else
+                {
+                    ReportDiagnostic($"[ INFO ] WIFI-DIRECT listen mode not accepted by {peerName} (older version?), trying autonomous group owner");
+                    ready = await RequestWiFiDirectReadyAsync(peerName, bluetoothAddress, token, upgradeToken).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (ready == null)
+                    {
+                        report.WiFiDirect = "declined or unsupported by peer";
+                        return false;
+                    }
                 }
             }
 
@@ -963,12 +994,26 @@ public sealed partial class P2PNetworkEngine
             WfdJoinResult join = await JoinWiFiDirectPeerAsync(ready, listenFirst ? "GO negotiation" : "autonomous GO", token).ConfigureAwait(false);
             device = join.Device;
             bool found = join.Found;
-            if (device == null && listenFirst)
+            if (device == null && !listenFirst && preferAutonomous5Ghz)
+            {
+                session.AutonomousGoFailedInSession = true;
+                ReportDiagnostic($"[ INFO ] WIFI-DIRECT 5 GHz autonomous GO join failed, falling back to GO negotiation (asking {peerName} via RFCOMM)");
+                MarkWiFiDirectReleased();
+                await WaitForWiFiDirectReleaseSettleAsync(token).ConfigureAwait(false);
+                WfdReadyInfo? listenFallback = await RequestWiFiDirectReadyAsync(peerName, bluetoothAddress, token, upgradeToken, RfcommTypeWfdListenRequest).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                if (listenFallback != null && IsSameWiFiDirectPeer(listenFallback, bluetoothAddress))
+                {
+                    session.PeerAcceptedListenMode = true;
+                    ready = listenFallback;
+                    join = await JoinWiFiDirectPeerAsync(listenFallback, "GO negotiation", token).ConfigureAwait(false);
+                    device = join.Device;
+                    found |= join.Found;
+                }
+            }
+            else if (device == null && listenFirst)
             {
                 ReportDiagnostic($"[ INFO ] WIFI-DIRECT GO negotiation failed, retrying with autonomous group owner (asking {peerName} via RFCOMM)");
-                // 失敗した GO Negotiation のセッション (取り消した FromIdAsync / PairAsync とペアリングの解除) を Windows の WLAN ドライバが
-                // 片付ける前に次の手順を始めると、2 つの Wi-Fi Direct セッションが競合する
-                // (「Wi-Fi Direct application は Wi-Fi Direct application と共に使用することができない」の通知)。承認側も手順を切り替える前に待つ。
                 MarkWiFiDirectReleased();
                 await WaitForWiFiDirectReleaseSettleAsync(token).ConfigureAwait(false);
                 WfdReadyInfo? autonomous = await RequestWiFiDirectReadyAsync(peerName, bluetoothAddress, token, upgradeToken).ConfigureAwait(false);
@@ -1845,6 +1890,34 @@ public sealed partial class P2PNetworkEngine
         return null;
     }
 
+    /// <summary>
+    /// 自機の物理 Wi-Fi アダプタが 5GHz / 6GHz の広帯域チャネル (リンク速度 300 Mbps 以上) で接続中か。
+    /// 学校 Wi-Fi 等で 5GHz AP に接続している場合、自律 GroupOwner を起動すると Windows の Single Channel Concurrency により
+    /// 5GHz (80MHz = 866-1200 Mbps) がそのまま選ばれ、2.4GHz (144 Mbps) への落ち込みを防げる。
+    /// </summary>
+    private static bool IsLocalWirelessLikely5Ghz()
+    {
+        try
+        {
+            foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus == OperationalStatus.Up &&
+                    nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 &&
+                    !IsVirtualAdapter(nic) &&
+                    nic.Speed >= 300_000_000L)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (NetworkInformationException)
+        {
+            // 取得できない場合は標準順序を使う。
+        }
+
+        return false;
+    }
+
     /// <summary>StartWiFiDirectListeningAsync の結果。</summary>
     private enum WfdListenResult
     {
@@ -2018,7 +2091,8 @@ public sealed partial class P2PNetworkEngine
             listener.ConnectionRequested += OnWiFiDirectConnectionRequested;
             publisher = new WiFiDirectAdvertisementPublisher();
             WiFiDirectAdvertisement advertisement = publisher.Advertisement;
-            advertisement.ListenStateDiscoverability = WiFiDirectAdvertisementListenStateDiscoverability.Normal;
+            // Intensive により 2.4GHz / 5GHz の走査応答性を高め、発見待ち時間を短縮する (Publisher 稼働中のみ有効で待機中は停止)。
+            advertisement.ListenStateDiscoverability = WiFiDirectAdvertisementListenStateDiscoverability.Intensive;
             if (autonomous && ssid != null && passphrase != null)
             {
                 // 自律 GroupOwner: 承認側 = 親機が確定し、要求側は GroupOwnerIntent 0 で参加する。Legacy 設定は自律 GO の時のみ有効。

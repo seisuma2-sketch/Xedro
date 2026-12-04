@@ -245,8 +245,11 @@ public sealed partial class P2PNetworkEngine
         bool wasEnabled = _wifiDirectEnabled;
         bool allowLan = settings.AllowLanPath;
         bool wasLan = _allowLanPath;
+        bool wasLanUpgrade = CanUseLanUpgrade;
         _wifiDirectEnabled = enabled;
         _allowLanPath = allowLan;
+        _smartLanProbeEnabled = settings.SmartLanProbeEnabled;
+        _lanProbeTimeout = ResolveLanProbeTimeout(settings);
         _wfdMinFileBytes = ResolveWfdMinFileBytes(settings);
         _wfdIdleTeardown = ResolveWfdIdleTeardown(settings);
         if (enabled != wasEnabled)
@@ -325,14 +328,14 @@ public sealed partial class P2PNetworkEngine
             }
         }
 
-        if (allowLan && !wasLan)
+        if (CanUseLanUpgrade && !wasLanUpgrade)
         {
             session.LanPathRuledOut = false;
         }
 
         if (link == P2PLinkKind.Lan)
         {
-            if (!allowLan)
+            if (!CanUseLanUpgrade)
             {
                 TryFallBackToBluetooth(session, null, "LAN path disabled in settings");
                 if (IsFastRouteMode && IsWiFiDirectAvailable && !IsDataPathSwitching(session))
