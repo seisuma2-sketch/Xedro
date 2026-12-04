@@ -153,6 +153,18 @@ public partial class MainWindow
             SetThemeChoice(SettingsGestureFullViewRadar, "ハンドレーダー (ジェスチャー UI)", gestureView == GestureFullViewModes.Radar);
             SetThemeChoice(SettingsGestureFullViewWorkspace, "ワークスペース (標準版 UI)", gestureView == GestureFullViewModes.Workspace);
         }
+
+        bool showExtra = _settings.Ui.ShowTitleBarExtraButtons;
+        SettingsTitleBarExtraOff.Content = (showExtra ? "○ " : "● ") + "3つのみ (既定)";
+        SetSettingsChoice(SettingsTitleBarExtraOff, !showExtra);
+        SettingsTitleBarExtraOn.Content = (showExtra ? "● " : "○ ") + "すべて表示";
+        SetSettingsChoice(SettingsTitleBarExtraOn, showExtra);
+    }
+
+    /// <summary>タイトルバー右上の補助ボタン群 (棚・履歴・使い方・設定・3連リング・オーブ) の表示状態を反映する。</summary>
+    private void ApplyTitleBarButtonsVisibility()
+    {
+        TitleBarExtraButtons.Visibility = _settings.Ui.ShowTitleBarExtraButtons ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static void SetThemeChoice(Button button, string name, bool selected)
@@ -309,6 +321,19 @@ public partial class MainWindow
                 break;
             case "gestureview":
                 ApplyGestureFullViewMode(value, save: true);
+                break;
+            case "titlebar":
+                if (ui.ShowTitleBarExtraButtons != on)
+                {
+                    ui.ShowTitleBarExtraButtons = on;
+                    ApplyTitleBarButtonsVisibility();
+                    SaveUiPreference("show title bar extra buttons " + value, () =>
+                    {
+                        ui.ShowTitleBarExtraButtons = !on;
+                        ApplyTitleBarButtonsVisibility();
+                    });
+                }
+
                 break;
             case "uitheme":
                 string next = UiThemes.Normalize(value);

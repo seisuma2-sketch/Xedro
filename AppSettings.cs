@@ -22,6 +22,7 @@ public sealed class AppSettings
     public HandoffSettings Handoff { get; set; } = new();
     public HistorySettings History { get; set; } = new();
     public EdgeWarpSettings EdgeWarp { get; set; } = new();
+    public SharedBoxSettings SharedBox { get; set; } = new();
 
     /// <summary>
     /// D-03: 同じプロセスの中の保存 / 復元を 1 つずつにする (設定画面の保存と HotSync の取り込みはスレッドが違うため。
@@ -392,7 +393,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.7.0";
+    public string Version { get; set; } = "1.7.1";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -628,6 +629,13 @@ public sealed class UiSettings
     /// "Radar" (ハンドレーダー・既定) または "Workspace" (標準版と同じハイブリッドワークスペース)。
     /// </summary>
     public string GestureFullViewMode { get; set; } = GestureFullViewModes.Radar;
+
+    /// <summary>
+    /// Full 画面タイトルバー右上に補助ボタン (棚・履歴・使い方・設定・3連リング・オーブ) を表示するか (既定 false)。
+    /// false の間は「カプセル」「最大化」「閉じる」の 3 つのみを表示し、設定は画面下部のステータスバーから開く。
+    /// HotSync では同期しない (PC ごとの好みに依存するため)。
+    /// </summary>
+    public bool ShowTitleBarExtraButtons { get; set; }
 }
 
 /// <summary>ui.gesture_full_view_mode の値 (Gesture Edition のフル画面上段 UI 切替)。</summary>
@@ -902,6 +910,25 @@ public sealed class HookSettings
     /// 写真を次々スライドして閲覧しているだけではカメラを起こさない。0 以下なら従来どおり開いた時点で装填する。
     /// </summary>
     public double PhotoDwellSeconds { get; set; } = 2.0;
+}
+
+/// <summary>
+/// 共有フォルダ (Google Drive / OneDrive 等) を介した暗号化遠隔送受信の設定。
+/// 初期設定は OFF (Enabled = false)。HotSync では同期しない (PC ごとのパス・合言葉のため)。
+/// </summary>
+public sealed class SharedBoxSettings
+{
+    /// <summary>共有フォルダ連携を有効にするか (既定 false)。</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Google ドライブ等の共有フォルダのローカルパス。</summary>
+    public string FolderPath { get; set; } = "";
+
+    /// <summary>暗号化・復号に使う共通の合言葉 (空の場合は送受信を行わない)。</summary>
+    public string Passphrase { get; set; } = "";
+
+    /// <summary>受信・復号が完了した共有フォルダ上の暗号化ファイルを自動削除するか (既定 true)。</summary>
+    public bool DeleteAfterReceive { get; set; } = true;
 }
 
 [JsonSourceGenerationOptions(

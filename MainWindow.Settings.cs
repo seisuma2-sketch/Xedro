@@ -48,6 +48,9 @@ public partial class MainWindow
     private bool _settingsTransferBoost;
     private bool _settingsPowerOverlayBoost;
     private bool _settingsClipboardShare;
+    private bool _settingsSharedBoxEnabled;
+    private string _settingsSharedBoxFolder = "";
+    private bool _settingsSharedBoxAutoDelete = true;
     // [ 信頼済み PC をリセット ] を 1 回押した (もう一度押すと消す)。誤操作で消さないための 2 段階の確認。
     private bool _trustResetArmed;
 
@@ -242,6 +245,10 @@ public partial class MainWindow
         _settingsTransferBoost = _settings.Network.TransferBoostEnabled;
         _settingsPowerOverlayBoost = _settings.Network.PowerOverlayBoostEnabled;
         _settingsClipboardShare = _settings.Clipboard.Enabled;
+        _settingsSharedBoxEnabled = _settings.SharedBox.Enabled;
+        _settingsSharedBoxFolder = _settings.SharedBox.FolderPath ?? "";
+        _settingsSharedBoxAutoDelete = _settings.SharedBox.DeleteAfterReceive;
+        SettingsSharedBoxPassphraseBox.Text = _settings.SharedBox.Passphrase ?? "";
         _settingsToggleHotkey = (_settings.Ui.ToggleHotkey ?? "").Trim();
         _trustResetArmed = false;
         SettingsStatusText.Text = "";
@@ -259,6 +266,7 @@ public partial class MainWindow
         UpdateSettingsTransferBoostButtons();
         UpdateSettingsPowerOverlayBoostButtons();
         UpdateSettingsClipboardShareButtons();
+        UpdateSettingsSharedBoxSection();
         UpdateSettingsTrustSection();
         UpdateSettingsAlternateHudKeyButtons();
         UpdateSettingsToggleHotkeyText();
@@ -993,6 +1001,58 @@ public partial class MainWindow
         SetSettingsChoice(SettingsClipboardShareOff, !_settingsClipboardShare);
     }
 
+    private void SettingsSharedBoxEnabledButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsSharedBoxEnabled = value == "on";
+            UpdateSettingsSharedBoxSection();
+        }
+    }
+
+    private void SettingsSharedBoxAutoDeleteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsSharedBoxAutoDelete = value == "on";
+            UpdateSettingsSharedBoxSection();
+        }
+    }
+
+    private void SettingsSharedBoxBrowseButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "1210M14R10 - 共有フォルダの選択 (Google ドライブ等)",
+            Multiselect = false,
+            InitialDirectory = !string.IsNullOrWhiteSpace(_settingsSharedBoxFolder) && Directory.Exists(_settingsSharedBoxFolder)
+                ? _settingsSharedBoxFolder
+                : "",
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            _settingsSharedBoxFolder = dialog.FolderName;
+            UpdateSettingsSharedBoxSection();
+        }
+    }
+
+    private void UpdateSettingsSharedBoxSection()
+    {
+        SettingsSharedBoxOff.Content = _settingsSharedBoxEnabled ? "○ OFF (既定)" : "● OFF (既定)";
+        SetSettingsChoice(SettingsSharedBoxOff, !_settingsSharedBoxEnabled);
+        SettingsSharedBoxOn.Content = _settingsSharedBoxEnabled ? "● ON" : "○ ON";
+        SetSettingsChoice(SettingsSharedBoxOn, _settingsSharedBoxEnabled);
+
+        SettingsSharedBoxFolderText.Text = string.IsNullOrWhiteSpace(_settingsSharedBoxFolder)
+            ? "(未設定: Google ドライブの共有フォルダ等を選んでください)"
+            : _settingsSharedBoxFolder;
+
+        SettingsSharedBoxAutoDeleteOn.Content = _settingsSharedBoxAutoDelete ? "● 受信後に削除 (既定)" : "○ 受信後に削除 (既定)";
+        SetSettingsChoice(SettingsSharedBoxAutoDeleteOn, _settingsSharedBoxAutoDelete);
+        SettingsSharedBoxAutoDeleteOff.Content = _settingsSharedBoxAutoDelete ? "○ フォルダに残す" : "● フォルダに残す";
+        SetSettingsChoice(SettingsSharedBoxAutoDeleteOff, !_settingsSharedBoxAutoDelete);
+    }
+
     private void SettingsTransferBoostButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string value })
@@ -1124,6 +1184,10 @@ public partial class MainWindow
         bool oldTransferBoost = network.TransferBoostEnabled;
         bool oldPowerOverlayBoost = network.PowerOverlayBoostEnabled;
         bool oldClipboardShare = _settings.Clipboard.Enabled;
+        bool oldSharedBoxEnabled = _settings.SharedBox.Enabled;
+        string oldSharedBoxFolder = _settings.SharedBox.FolderPath;
+        string oldSharedBoxPassphrase = _settings.SharedBox.Passphrase;
+        bool oldSharedBoxAutoDelete = _settings.SharedBox.DeleteAfterReceive;
         bool oldHandoffAutoOpen = _settings.Handoff.AutoOpenTrustedUrls;
         bool oldEdgeWarpEnabled = _settings.EdgeWarp.Enabled;
         string oldEdgeWarpEdge = _settings.EdgeWarp.Edge;
@@ -1149,6 +1213,10 @@ public partial class MainWindow
         network.TransferBoostEnabled = _settingsTransferBoost;
         network.PowerOverlayBoostEnabled = _settingsPowerOverlayBoost;
         _settings.Clipboard.Enabled = _settingsClipboardShare;
+        _settings.SharedBox.Enabled = _settingsSharedBoxEnabled;
+        _settings.SharedBox.FolderPath = _settingsSharedBoxFolder.Trim();
+        _settings.SharedBox.Passphrase = SettingsSharedBoxPassphraseBox.Text ?? "";
+        _settings.SharedBox.DeleteAfterReceive = _settingsSharedBoxAutoDelete;
         _settings.Handoff.AutoOpenTrustedUrls = _settingsHandoffAutoOpen;
         _settings.EdgeWarp.Enabled = _settingsEdgeWarpSide != EdgeWarpSide.None;
         if (_settingsEdgeWarpSide != EdgeWarpSide.None)
@@ -1179,6 +1247,10 @@ public partial class MainWindow
             network.TransferBoostEnabled = oldTransferBoost;
             network.PowerOverlayBoostEnabled = oldPowerOverlayBoost;
             _settings.Clipboard.Enabled = oldClipboardShare;
+            _settings.SharedBox.Enabled = oldSharedBoxEnabled;
+            _settings.SharedBox.FolderPath = oldSharedBoxFolder;
+            _settings.SharedBox.Passphrase = oldSharedBoxPassphrase;
+            _settings.SharedBox.DeleteAfterReceive = oldSharedBoxAutoDelete;
             _settings.Handoff.AutoOpenTrustedUrls = oldHandoffAutoOpen;
             _settings.EdgeWarp.Enabled = oldEdgeWarpEnabled;
             _settings.EdgeWarp.Edge = oldEdgeWarpEdge;
@@ -1203,6 +1275,7 @@ public partial class MainWindow
 
         ApplyReceiveDirectorySetting();
         ApplyPhotoDirectorySetting();
+        ApplySharedBoxSettings();
         _hookWatcher.AlternateHudKeysEnabled = _settingsAlternateHudKeys;
         string visionLogPrefix = AppEdition.IsGestureEdition
             ? "camera " + _settingsCameraIndex.ToString(CultureInfo.InvariantCulture) + ", sensitivity " + _settingsSensitivity + ", "

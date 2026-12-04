@@ -66,13 +66,15 @@
                             <TextBlock x:Name="UpdateCheckingText" Text="[ WAIT ] 更新を確認中" Style="{StaticResource TextUi}" FontSize="12" Foreground="{DynamicResource BrushAccentBright}" />
                         </Border>
                         <Button x:Name="UpdateButton" Content="更新" Style="{StaticResource PrimaryButton}" Height="30" Visibility="Collapsed" Click="UpdateButton_Click" ToolTip="ダウンロード済みの新しい版に更新して再起動する (押さなければ次にアプリを終了した時に更新)" />
-                        <Button Content="棚 (Shelf)" Style="{StaticResource ChromeButton}" Height="30" Click="ShelfButton_Click" ToolTip="一時ストック棚 (Drop Shelf) を開きます。未接続時でもファイルや画像をストックして別アプリへドラッグ取り出しできます" />
-                        <Button Content="履歴" Style="{StaticResource ChromeButton}" Height="30" Click="HistoryButton_Click" ToolTip="送受信ヒストリー (永続履歴台帳) とピン留め一覧を開きます" />
-                        <Button Content="使い方" Style="{StaticResource ChromeButton}" Height="30" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します" />
-                        <Button x:Name="SettingsTitleButton" Content="設定" Style="{StaticResource ChromeButton}" Height="30" Click="SettingsButton_Click" ToolTip="基本設定 (外観・カラーテーマ / カメラ / ジェスチャー感度 / 保存先フォルダ / スタートアップ / 「送る」メニュー / 更新の確認)" />
-                        <Button x:Name="ToHudTitleButton" Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)" />
+                        <StackPanel x:Name="TitleBarExtraButtons" Orientation="Horizontal" Visibility="Collapsed">
+                            <Button Content="棚 (Shelf)" Style="{StaticResource ChromeButton}" Height="30" Click="ShelfButton_Click" ToolTip="一時ストック棚 (Drop Shelf) を開きます。未接続時でもファイルや画像をストックして別アプリへドラッグ取り出しできます" />
+                            <Button Content="履歴" Style="{StaticResource ChromeButton}" Height="30" Click="HistoryButton_Click" ToolTip="送受信ヒストリー (永続履歴台帳) とピン留め一覧を開きます" />
+                            <Button Content="使い方" Style="{StaticResource ChromeButton}" Height="30" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します" />
+                            <Button x:Name="SettingsTitleButton" Content="設定" Style="{StaticResource ChromeButton}" Height="30" Click="SettingsButton_Click" ToolTip="基本設定 (外観・カラーテーマ / カメラ / ジェスチャー感度 / 保存先フォルダ / スタートアップ / 「送る」メニュー / 更新の確認)" />
+                            <Button x:Name="ToHudTitleButton" Content="3連リング" Style="{StaticResource ChromeButton}" Height="30" Click="ToHudButton_Click" ToolTip="3連リング HUD に切り替える (右クリック / Copilot キーでも切り替え)" />
+                            <Button Content="オーブ" Style="{StaticResource ChromeButton}" Height="30" Click="ToOrbButton_Click" ToolTip="デスクトップ常駐のフローティングオーブにたたむ (Ctrl + O)" />
+                        </StackPanel>
                         <Button Content="カプセル" Style="{StaticResource ChromeButton}" Height="30" Click="ToCapsuleButton_Click" ToolTip="画面上部の 1 行のミニカプセルにたたむ" />
-                        <Button Content="オーブ" Style="{StaticResource ChromeButton}" Height="30" Click="ToOrbButton_Click" ToolTip="デスクトップ常駐のフローティングオーブにたたむ (Ctrl + O)" />
                         <Button x:Name="MaximizeButton" Content="最大化" Style="{StaticResource ChromeButton}" Height="30" Click="MaximizeButton_Click" ToolTip="最大化 / 元のサイズ (タイトルバーのダブルクリックでも切り替え)" />
                         <Button Content="閉じる" Style="{StaticResource ChromeButton}" Height="30" Click="CloseButton_Click" ToolTip="アプリを終了する" />
                     </StackPanel>
@@ -450,6 +452,7 @@
                                     <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
                                         <Button x:Name="DeckBrowseButton" Content="選択" Style="{StaticResource ChromeButton}" Height="28" Padding="10,0" FontSize="12" Click="DeckBrowseButton_Click" ToolTip="ファイルを選んで THROW DECK に装填 (複数選択可。送信時に ZIP へまとめる)" />
                                         <Button x:Name="DeckSendButton" Content="今すぐ送信" Style="{StaticResource PrimaryButton}" Height="28" Padding="11,0" FontSize="12" IsEnabled="False" Click="DeckSendButton_Click" ToolTip="装填中の項目を今すぐ送信 (THROW と同じ)" />
+                                        <Button x:Name="DeckSendSharedBoxButton" Content="共有フォルダへ" Style="{StaticResource ChromeButton}" Height="28" Padding="11,0" FontSize="12" Visibility="Collapsed" IsEnabled="False" Click="DeckSendSharedBoxButton_Click" ToolTip="Google ドライブ等の共有フォルダへ AES-256-GCM で暗号化して書き出します" />
                                         <Button x:Name="DeckClearButton" Content="クリア" Style="{StaticResource ChromeButton}" Height="28" Padding="10,0" FontSize="12" Margin="0" IsEnabled="False" Click="DeckClearButton_Click" ToolTip="装填を解除" />
                                     </StackPanel>
                                 </Grid>
@@ -839,7 +842,10 @@
                         </Grid.RowDefinitions>
 
                         <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,6">
-                            <Button DockPanel.Dock="Right" Content="閉じる (ESC)" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="SettingsCloseButton_Click" ToolTip="保存せずに閉じる" />
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="使い方" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Margin="0,0,8,0" Click="HelpButton_Click" ToolTip="はじめての方向けの操作ガイドを表示します" />
+                                <Button Content="閉じる (ESC)" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="SettingsCloseButton_Click" ToolTip="保存せずに閉じる" />
+                            </StackPanel>
                             <StackPanel>
                                 <TextBlock Text="基本設定" Style="{StaticResource TextUi}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushText}" Margin="0,4,0,0" />
                                 <TextBlock Text="SETTINGS" Style="{StaticResource TextMetricLabel}" Margin="0,2,0,0" />
@@ -929,6 +935,13 @@
                                                 <Button x:Name="SettingsGestureFullViewWorkspace" Style="{StaticResource SettingsChoiceButton}" Tag="gestureview:Workspace" Click="SettingsAppearanceToggle_Click" ToolTip="標準版と同じハイブリッドワークスペース (一時ファイル置き場＋最近の履歴) を表示する (ui.gesture_full_view_mode = Workspace)" />
                                             </StackPanel>
                                         </StackPanel>
+                                        <DockPanel Margin="0,12,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SettingsTitleBarExtraOff" Style="{StaticResource SettingsChoiceButton}" Tag="titlebar:off" Click="SettingsAppearanceToggle_Click" ToolTip="右上は「カプセル」「最大化」「閉じる」の 3 つのみにします (既定。ui.show_title_bar_extra_buttons = false)" />
+                                                <Button x:Name="SettingsTitleBarExtraOn" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="titlebar:on" Click="SettingsAppearanceToggle_Click" ToolTip="棚・履歴・使い方・設定・リングHUD・オーブもタイトルバー右上に表示します (ui.show_title_bar_extra_buttons = true)" />
+                                            </StackPanel>
+                                            <TextBlock Text="タイトルバー右上の補助ボタンを表示 (棚・履歴・使い方・設定・オーブ等)" Style="{StaticResource SettingsToggleLabel}" />
+                                        </DockPanel>
                                     </StackPanel>
                                 </Border>
 
@@ -1133,6 +1146,43 @@
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 共有フォルダ連携 (Google Drive 等で遠隔送信)" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映 (既定 OFF)" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,8">
+                                            <Button x:Name="SettingsSharedBoxOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsSharedBoxEnabledButton_Click" ToolTip="OFF: 共有フォルダの監視と遠隔送信ボタンを無効にします (既定)" />
+                                            <Button x:Name="SettingsSharedBoxOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsSharedBoxEnabledButton_Click" ToolTip="ON: パソコン版 Google ドライブ等の共有フォルダを使って、離れた PC と暗号化送受信します" />
+                                        </UniformGrid>
+                                        <TextBlock Text="共有フォルダの場所 (Google ドライブの同期フォルダなど)" Style="{StaticResource SettingsToggleLabel}" Margin="0,2,0,4" />
+                                        <DockPanel LastChildFill="True" Margin="0,0,0,8">
+                                            <Button DockPanel.Dock="Right" Content="フォルダを選ぶ" Style="{StaticResource SettingsChoiceButton}" Margin="8,0,0,0" Click="SettingsSharedBoxBrowseButton_Click" ToolTip="パソコン版 Google ドライブ等の共有フォルダを選択します" />
+                                            <TextBlock x:Name="SettingsSharedBoxFolderText" Style="{StaticResource TextMono}" FontSize="12" Foreground="{DynamicResource BrushText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                        <TextBlock Text="共通の合言葉 (送信側と受信側で同じ文字列を設定)" Style="{StaticResource SettingsToggleLabel}" Margin="0,2,0,4" />
+                                        <TextBox x:Name="SettingsSharedBoxPassphraseBox"
+                                                 Height="30"
+                                                 Margin="0,0,0,8"
+                                                 Padding="8,0"
+                                                 VerticalContentAlignment="Center"
+                                                 BorderThickness="1"
+                                                 BorderBrush="{DynamicResource BrushLine}"
+                                                 Background="{DynamicResource BrushSurface}"
+                                                 Foreground="{DynamicResource BrushText}"
+                                                 CaretBrush="{DynamicResource BrushAccentBright}"
+                                                 FontFamily="{StaticResource FontMono}"
+                                                 FontSize="12"
+                                                 ToolTip="この合言葉から AES-256-GCM の暗号鍵を作ります。相手と同じ合言葉を入力してください" />
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,0,0,6">
+                                            <Button x:Name="SettingsSharedBoxAutoDeleteOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsSharedBoxAutoDeleteButton_Click" ToolTip="受信・復号が終わったら共有フォルダ上の暗号化ファイルを自動で削除します (既定)" />
+                                            <Button x:Name="SettingsSharedBoxAutoDeleteOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsSharedBoxAutoDeleteButton_Click" ToolTip="暗号化ファイルを共有フォルダに残します" />
+                                        </UniformGrid>
+                                        <TextBlock Text="パソコン版 Google ドライブ等で同期される共有フォルダを指定すると、離れた PC 同士でも AES-256-GCM で暗号化して送受信できます (相手がオフラインの間に置いておくことも可能)。中身は暗号化されるため Google 側には読まれません。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● 拡張ワークフロー (ハンドオフ / エッジ・ワープ / 履歴)" Style="{StaticResource SettingsCardTitle}" />
                                             <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
@@ -1331,8 +1381,21 @@
                 <!-- Status bar -->
                 <Grid Grid.Row="2" Background="{DynamicResource BrushSurface}">
                     <Border VerticalAlignment="Top" Height="1" Background="{DynamicResource BrushLine}" />
-                    <TextBlock x:Name="StatusBarText" Style="{StaticResource TextDim}" Margin="18,0,280,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="VersionText" Style="{StaticResource TextDim}" Margin="18,0" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <DockPanel LastChildFill="True" Margin="18,0,12,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="FooterSettingsButton"
+                                    Content="設定"
+                                    Style="{StaticResource ChromeButton}"
+                                    Height="22"
+                                    Padding="10,0"
+                                    FontSize="11.5"
+                                    Margin="0,0,12,0"
+                                    Click="SettingsButton_Click"
+                                    ToolTip="基本設定を開く (使い方ガイドも設定画面から開けます)" />
+                            <TextBlock x:Name="VersionText" Style="{StaticResource TextDim}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock x:Name="StatusBarText" Style="{StaticResource TextDim}" Margin="0,0,16,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
                 </Grid>
             </Grid>
 

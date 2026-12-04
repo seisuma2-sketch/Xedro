@@ -63,6 +63,7 @@ public partial class MainWindow : Window
         CameraText.Text = "停止中";
         VersionText.Text = $"{_settings.Application.Name}  v{AppVersion.Current}  [{AppEdition.DisplayName}]";
         ApplyEditionUiLayout();
+        ApplyTitleBarButtonsVisibility();
         // カプセル / オーブ / リキッド波形のカラーテーマ (ui.capsule_theme) を適用する。
         InitializeCapsuleTheme();
         // 送受信中のオーブの 1 等星の呼吸と、ゴースト表示の光量 (アクティブ化の変化) をつなぐ。
@@ -114,6 +115,7 @@ public partial class MainWindow : Window
         InstallUiToggleHotkey();
         InitializeTransferHistory();
         InitializeDropShelf();
+        InitializeSharedBox();
         StartWindowsIntegration();
         // 右クリック メニュー (Win32 のポップアップ) を Windows のダーク テーマで描かせる。
         ApplyDarkMenuTheme();
@@ -136,6 +138,7 @@ public partial class MainWindow : Window
         RemoveUiToggleHotkey();
         DisposeTransferHistory();
         DisposeDropShelf();
+        DisposeSharedBox();
         DisposeEdgeWarp();
         StopWindowsIntegration();
         DisposeBroadcast();
@@ -1152,6 +1155,7 @@ public partial class MainWindow : Window
         P2PLinkKind.Lan => "LAN",
         P2PLinkKind.WiFiDirect => "WFD",
         P2PLinkKind.Bluetooth => "BT",
+        P2PLinkKind.SharedBox => "BOX",
         _ => "-",
     };
 

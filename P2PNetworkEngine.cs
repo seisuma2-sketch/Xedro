@@ -52,6 +52,7 @@ public enum P2PLinkKind
     Lan,
     Bluetooth,
     WiFiDirect,
+    SharedBox,
 }
 
 public enum P2PApprovalKind

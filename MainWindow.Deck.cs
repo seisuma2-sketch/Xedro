@@ -699,6 +699,7 @@ public partial class MainWindow
         }
 
         DeckSendButton.IsEnabled = _deckPath != null && connected && !_throwSending;
+        UpdateSharedBoxUiState();
     }
 
     // ==================================================================
