@@ -22,6 +22,7 @@ public partial class MainWindow
     private Button? _dragCandidateButton;
     private Point _dragStartPoint;
     private bool _isDraggingTitleBarButton;
+    private bool _isReorderingTitleBarChildren;
     private bool _titleBarOrderChanged;
     private bool _suppressNextTitleBarButtonClick;
 
@@ -147,19 +148,26 @@ public partial class MainWindow
             return;
         }
 
-        bool suppressClick = _isDraggingTitleBarButton && _titleBarOrderChanged;
-        EndTitleBarButtonDrag(commit: suppressClick);
-        if (suppressClick)
+        bool wasDragging = _isDraggingTitleBarButton;
+        bool commit = wasDragging && _titleBarOrderChanged;
+        EndTitleBarButtonDrag(commit: commit);
+        if (wasDragging)
         {
+            // ドラッグ操作として扱った場合のみ Click 発火を抑止する (通常クリック時は ButtonBase へ通す)
             e.Handled = true;
         }
     }
 
     private void TitleBarButton_LostMouseCapture(object sender, MouseEventArgs e)
     {
+        if (_isReorderingTitleBarChildren)
+        {
+            return;
+        }
+
         if (_isDraggingTitleBarButton)
         {
-            EndTitleBarButtonDrag(commit: true);
+            EndTitleBarButtonDrag(commit: _titleBarOrderChanged);
         }
     }
 
@@ -211,22 +219,39 @@ public partial class MainWindow
 
         if (targetIndex != currentIndex)
         {
-            TitleBarButtonsPanel.Children.RemoveAt(currentIndex);
-            TitleBarButtonsPanel.Children.Insert(targetIndex, _dragCandidateButton);
-            TitleBarButtonsPanel.UpdateLayout();
-            _titleBarOrderChanged = true;
+            // RemoveAt で一時的にビジュアルツリーから外れる際の LostMouseCapture でドラッグが中断されないよう保護する
+            _isReorderingTitleBarChildren = true;
+            try
+            {
+                TitleBarButtonsPanel.Children.RemoveAt(currentIndex);
+                TitleBarButtonsPanel.Children.Insert(targetIndex, _dragCandidateButton);
+                TitleBarButtonsPanel.UpdateLayout();
+                _titleBarOrderChanged = true;
+                if (_isDraggingTitleBarButton && !_dragCandidateButton.IsMouseCaptured)
+                {
+                    _dragCandidateButton.CaptureMouse();
+                }
+            }
+            finally
+            {
+                _isReorderingTitleBarChildren = false;
+            }
         }
     }
 
     private void EndTitleBarButtonDrag(bool commit)
     {
         Button? dragged = _dragCandidateButton;
+        bool wasDragging = _isDraggingTitleBarButton;
         bool changed = _titleBarOrderChanged;
         _dragCandidateButton = null;
         _isDraggingTitleBarButton = false;
         _titleBarOrderChanged = false;
 
-        if (dragged != null)
+        // 通常クリック時 (wasDragging == false) に ReleaseMouseCapture() を呼ぶと、
+        // ButtonBase の IsPressed が解除されて Click イベントが発火しなくなるため、
+        // ドラッグ状態に入った場合のみキャプチャを解放する。
+        if (dragged != null && wasDragging)
         {
             dragged.Opacity = 1.0;
             if (dragged.IsMouseCaptured)

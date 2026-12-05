@@ -62,8 +62,13 @@ public sealed partial class P2PNetworkEngine
 
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            TrustedPeersFile? file = JsonSerializer.Deserialize(stream, TrustedPeersJsonContext.Default.TrustedPeersFile);
+            TrustedPeersFile? file;
+            // SaveTrustedPeersLocked の File.Move(overwrite: true) が失敗しないよう、読み込み直後にストリームを閉じる
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                file = JsonSerializer.Deserialize(stream, TrustedPeersJsonContext.Default.TrustedPeersFile);
+            }
+
             int count = 0;
             lock (_trustGate)
             {
@@ -73,7 +78,8 @@ public sealed partial class P2PNetworkEngine
                     TryRestoreLocalIdentityLocked(file.EncryptedLocalIdentityKey);
                 }
 
-                EnsureLocalIdentityLocked(saveIfCreated: string.IsNullOrEmpty(_localIdentityPublicKeyBase64));
+                bool needSaveIdentity = string.IsNullOrEmpty(_localIdentityPublicKeyBase64);
+                EnsureLocalIdentityLocked(saveIfCreated: false);
                 if (file?.Peers != null)
                 {
                     foreach (TrustedPeerRecord record in file.Peers)
@@ -94,6 +100,12 @@ public sealed partial class P2PNetworkEngine
                         string? authHash = NormalizeAuthTokenHash(record.AuthTokenHash);
                         _trustedPeers.Add(new TrustedPeerEntry(name, address, record.AutoLink, record.LastLinkedUtc, authHash));
                     }
+                }
+
+                if (needSaveIdentity)
+                {
+                    // 全ピアを読み終えてからローカル秘密鍵と一緒に書き戻す
+                    SaveTrustedPeersLocked();
                 }
 
                 count = _trustedPeers.Count;
