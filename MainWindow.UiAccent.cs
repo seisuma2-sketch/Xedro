@@ -111,6 +111,9 @@ public partial class MainWindow
             resources["BrushEdgeGlow"] = light.LightCardEdge;
             resources["BrushChoiceSelected"] = light.LightSurfaceTint;
         }
+
+        Color gradientAccent = (palette ?? CapsuleThemePalette.Get(CapsuleTheme.LimeNeon)).Accent.Color;
+        resources["BrushFullBackground"] = UiThemeBrushes.GetFullBackgroundGradient(theme, gradientAccent);
     }
 
     /// <summary>

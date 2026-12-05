@@ -42,7 +42,7 @@
                  接続・ピア (最優先) / 通信の診断 (問題がある時だけ) / ビジョンと電力 / システム状態 の 4 ブロックを縦に並べる。
                  ============================================================ -->
             <!-- UI テーマ (ライト / ミュートスレート) の下地の色は、このルートのリソースへ差し込む (ApplyUiAccent)。背景もここで塗る。 -->
-            <Grid x:Name="FullRoot" Background="{DynamicResource BrushBackground}" MouseRightButtonUp="FullRoot_MouseRightButtonUp">
+            <Grid x:Name="FullRoot" Background="{DynamicResource BrushFullBackground}" MouseRightButtonUp="FullRoot_MouseRightButtonUp">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="48" />
                     <RowDefinition Height="*" />

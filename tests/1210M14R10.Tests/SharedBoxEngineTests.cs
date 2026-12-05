@@ -143,4 +143,18 @@ public sealed class SharedBoxEngineTests : IDisposable
             Assert.NotEmpty(e.Items);
         });
     }
+
+    [Fact]
+    public void UiThemeBrushes_FullBackgroundGradient_IsFrozenAndCached()
+    {
+        var accent = System.Windows.Media.Color.FromRgb(0x10, 0xB9, 0x81);
+        var b1 = UiThemeBrushes.GetFullBackgroundGradient(UiThemes.Dark, accent);
+        var b2 = UiThemeBrushes.GetFullBackgroundGradient(UiThemes.Dark, accent);
+        var light = UiThemeBrushes.GetFullBackgroundGradient(UiThemes.Light, accent);
+
+        Assert.True(b1.IsFrozen);
+        Assert.Same(b1, b2);
+        Assert.True(light.IsFrozen);
+        Assert.NotSame(b1, light);
+    }
 }

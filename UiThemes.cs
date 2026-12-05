@@ -109,4 +109,52 @@ public static class UiThemeBrushes
 
         return map;
     }
+
+    private static readonly Dictionary<(string Theme, Color Accent), Brush> s_gradientCache = new();
+    private static readonly object s_gradientGate = new();
+
+    /// <summary>
+    /// 13 色カラーテーマ × UI テーマ (Dark / Light / MutedSlate) に合わせた超軽量な静止グラデーション背景を返す。
+    /// 組み合わせごとに 1 回だけ生成して Freeze し、キャッシュから再利用するため描画時アロケーションはゼロ。
+    /// </summary>
+    public static Brush GetFullBackgroundGradient(string theme, Color accentColor)
+    {
+        string normalized = UiThemes.Normalize(theme);
+        var key = (normalized, accentColor);
+        lock (s_gradientGate)
+        {
+            if (s_gradientCache.TryGetValue(key, out Brush? cached))
+            {
+                return cached;
+            }
+
+            (Color baseColor, double topStrength, double midStrength) = normalized switch
+            {
+                UiThemes.Light => (Color.FromRgb(0xF3, 0xF4, 0xF6), 0.10, 0.03),
+                UiThemes.MutedSlate => (Color.FromRgb(0x23, 0x27, 0x2E), 0.13, 0.04),
+                _ => (Color.FromRgb(0x10, 0x12, 0x14), 0.12, 0.04),
+            };
+
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new System.Windows.Point(0, 0),
+                EndPoint = new System.Windows.Point(1, 1),
+            };
+            brush.GradientStops.Add(new GradientStop(Blend(baseColor, accentColor, topStrength), 0.0));
+            brush.GradientStops.Add(new GradientStop(Blend(baseColor, accentColor, midStrength), 0.45));
+            brush.GradientStops.Add(new GradientStop(baseColor, 1.0));
+            brush.Freeze();
+
+            s_gradientCache[key] = brush;
+            return brush;
+        }
+    }
+
+    private static Color Blend(Color baseColor, Color accent, double ratio)
+    {
+        byte r = (byte)Math.Clamp(Math.Round(baseColor.R + ((accent.R - baseColor.R) * ratio)), 0, 255);
+        byte g = (byte)Math.Clamp(Math.Round(baseColor.G + ((accent.G - baseColor.G) * ratio)), 0, 255);
+        byte b = (byte)Math.Clamp(Math.Round(baseColor.B + ((accent.B - baseColor.B) * ratio)), 0, 255);
+        return Color.FromRgb(r, g, b);
+    }
 }
