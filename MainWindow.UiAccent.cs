@@ -34,7 +34,9 @@ public partial class MainWindow
 
     // 今ウィンドウのリソースへ差し込んでいるパレット (null = 差し込んでいない = 標準のライム) と、Full 画面に掛けている UI テーマ。
     private CapsuleThemePalette? _appliedUiPalette;
+    private CapsuleTheme _appliedCapsuleTheme = CapsuleTheme.EmeraldGreen;
     private string _appliedUiTheme = UiThemes.Dark;
+    private bool _appliedGoogleAurora;
 
     /// <summary>
     /// 画面全体のアクセントと UI テーマを今の状態に合わせる (オーブ / カプセルの見た目を更新する時と、外観の設定を変えた時に呼ぶ)。
@@ -46,13 +48,19 @@ public partial class MainWindow
     {
         CapsuleThemePalette? palette = _settings.Ui.SyncUiWithOrbColor ? UiAccentPaletteFor(_capsuleTheme) : null;
         string theme = UiThemes.Normalize(_settings.Ui.UiTheme);
-        if (ReferenceEquals(palette, _appliedUiPalette) && string.Equals(theme, _appliedUiTheme, StringComparison.Ordinal))
+        bool googleAurora = _settings.Ui.GoogleAuroraBackground;
+        if (ReferenceEquals(palette, _appliedUiPalette) &&
+            _capsuleTheme == _appliedCapsuleTheme &&
+            string.Equals(theme, _appliedUiTheme, StringComparison.Ordinal) &&
+            googleAurora == _appliedGoogleAurora)
         {
             return;
         }
 
         _appliedUiPalette = palette;
+        _appliedCapsuleTheme = _capsuleTheme;
         _appliedUiTheme = theme;
+        _appliedGoogleAurora = googleAurora;
         if (palette == null)
         {
             for (int i = 0; i < s_uiAccentKeys.Length; i++)
@@ -113,7 +121,12 @@ public partial class MainWindow
         }
 
         Color gradientAccent = (palette ?? CapsuleThemePalette.Get(CapsuleTheme.LimeNeon)).Accent.Color;
-        resources["BrushFullBackground"] = UiThemeBrushes.GetFullBackgroundGradient(theme, gradientAccent);
+        Brush fullBackground = _settings.Ui.GoogleAuroraBackground || _capsuleTheme == CapsuleTheme.GoogleAurora
+            ? UiThemeBrushes.GetGoogleAuroraBackground(theme)
+            : _capsuleTheme == CapsuleTheme.GeminiAurora
+                ? UiThemeBrushes.GetGeminiAuroraBackground(theme)
+                : UiThemeBrushes.GetFullBackgroundGradient(theme, gradientAccent);
+        resources["BrushFullBackground"] = fullBackground;
         resources["BrushSurface"] = UiThemeBrushes.GetFullCardSurface(theme);
     }
 
@@ -134,6 +147,7 @@ public partial class MainWindow
         BuildSettingsThemeButtons();
         UpdateSettingsThemeButtons();
         SetToggleChoice(SettingsSyncUiOn, SettingsSyncUiOff, _settings.Ui.SyncUiWithOrbColor);
+        SetToggleChoice(SettingsGoogleAuroraOn, SettingsGoogleAuroraOff, _settings.Ui.GoogleAuroraBackground);
         string uiTheme = UiThemes.Normalize(_settings.Ui.UiTheme);
         SetThemeChoice(SettingsUiThemeDark, "ダーク", uiTheme == UiThemes.Dark);
         SetThemeChoice(SettingsUiThemeLight, "ライト", uiTheme == UiThemes.Light);
@@ -245,11 +259,25 @@ public partial class MainWindow
         {
             CapsuleTheme theme = s_menuThemes[i];
             CapsuleThemePalette palette = CapsuleThemePalette.Get(theme);
+            Brush swatchFill = theme switch
+            {
+                CapsuleTheme.GoogleAurora => CreateSwatchGradient(
+                    Color.FromRgb(0x42, 0x85, 0xF4),
+                    Color.FromRgb(0xEA, 0x43, 0x35),
+                    Color.FromRgb(0xFB, 0xBC, 0x05),
+                    Color.FromRgb(0x34, 0xA8, 0x53)),
+                CapsuleTheme.GeminiAurora => CreateSwatchGradient(
+                    Color.FromRgb(0x42, 0x85, 0xF4),
+                    Color.FromRgb(0x9B, 0x72, 0xCB),
+                    Color.FromRgb(0xD9, 0x65, 0x70),
+                    Color.FromRgb(0x38, 0xBD, 0xF8)),
+                _ => palette.Accent,
+            };
             var swatch = new System.Windows.Shapes.Ellipse
             {
                 Width = 14,
                 Height = 14,
-                Fill = palette.Accent,
+                Fill = swatchFill,
                 Stroke = palette.EdgeIdle,
                 StrokeThickness = 1,
                 Margin = new Thickness(0, 0, 8, 0),
@@ -277,6 +305,21 @@ public partial class MainWindow
             button.Click += SettingsThemeButton_Click;
             SettingsThemePanel.Children.Add(button);
         }
+    }
+
+    private static Brush CreateSwatchGradient(Color c0, Color c1, Color c2, Color c3)
+    {
+        var brush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 1),
+        };
+        brush.GradientStops.Add(new GradientStop(c0, 0.0));
+        brush.GradientStops.Add(new GradientStop(c1, 0.35));
+        brush.GradientStops.Add(new GradientStop(c2, 0.70));
+        brush.GradientStops.Add(new GradientStop(c3, 1.0));
+        brush.Freeze();
+        return brush;
     }
 
     /// <summary>テーマのボタンの選択状態 (選択中だけアクセント枠と塗り)。</summary>
@@ -330,6 +373,19 @@ public partial class MainWindow
                 {
                     ui.SyncUiWithOrbColor = on;
                     SaveUiPreference("sync ui with orb color " + value, () => ui.SyncUiWithOrbColor = !on);
+                }
+
+                break;
+            case "googleaurora":
+                if (ui.GoogleAuroraBackground != on)
+                {
+                    ui.GoogleAuroraBackground = on;
+                    SaveUiPreference("google aurora background " + value, () =>
+                    {
+                        ui.GoogleAuroraBackground = !on;
+                        ApplyUiAccent();
+                        UpdateSettingsAppearanceSection();
+                    });
                 }
 
                 break;

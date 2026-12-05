@@ -424,7 +424,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.7.7";
+    public string Version { get; set; } = "1.7.8";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -635,6 +635,13 @@ public sealed class UiSettings
     /// 設定画面の「外観・カラーテーマ」で切り替えると、その場で反映して保存する。
     /// </summary>
     public bool SyncUiWithOrbColor { get; set; } = true;
+
+    /// <summary>
+    /// Full 画面の背景に Google 4色 (青・赤・黄・緑) の静止オーロラメッシュグラデーションを使う (既定 false)。
+    /// ON にすると、選択中のカラーテーマに関係なく背景が Google 4色オーロラになる (Freeze 済み DrawingBrush のため待機電力増はゼロ)。
+    /// </summary>
+    [JsonPropertyName("google_aurora_background")]
+    public bool GoogleAuroraBackground { get; set; } = false;
 
     /// <summary>
     /// オーブ / カプセルの状態連動カラー (既定 true)。ON: 接続中はライム、装填中はシアンのシグナル色を重ねる。

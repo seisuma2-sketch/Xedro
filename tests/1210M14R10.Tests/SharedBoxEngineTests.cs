@@ -157,4 +157,24 @@ public sealed class SharedBoxEngineTests : IDisposable
         Assert.True(light.IsFrozen);
         Assert.NotSame(b1, light);
     }
+
+    [Fact]
+    public void UiThemeBrushes_GoogleAndGeminiAurora_AreFrozenAndCached()
+    {
+        var g1 = UiThemeBrushes.GetGoogleAuroraBackground(UiThemes.Dark);
+        var g2 = UiThemeBrushes.GetGoogleAuroraBackground(UiThemes.Dark);
+        var gLight = UiThemeBrushes.GetGoogleAuroraBackground(UiThemes.Light);
+        var gem1 = UiThemeBrushes.GetGeminiAuroraBackground(UiThemes.Dark);
+        var gem2 = UiThemeBrushes.GetGeminiAuroraBackground(UiThemes.Dark);
+
+        Assert.True(g1.IsFrozen);
+        Assert.Same(g1, g2);
+        Assert.True(gLight.IsFrozen);
+        Assert.NotSame(g1, gLight);
+        Assert.True(gem1.IsFrozen);
+        Assert.Same(gem1, gem2);
+        Assert.NotSame(g1, gem1);
+        Assert.Equal("Google 4色オーロラ", CapsuleThemePalette.Get(CapsuleTheme.GoogleAurora).DisplayName);
+        Assert.Equal("Gemini オーロラ", CapsuleThemePalette.Get(CapsuleTheme.GeminiAurora).DisplayName);
+    }
 }

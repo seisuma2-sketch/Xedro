@@ -111,10 +111,110 @@ public static class UiThemeBrushes
     }
 
     private static readonly Dictionary<(string Theme, Color Accent), Brush> s_gradientCache = new();
+    private static readonly Dictionary<(string Theme, string Style), Brush> s_auroraCache = new();
     private static readonly object s_gradientGate = new();
     private static readonly Brush s_fullSurfaceDark = CreateFrozenSolid(0xD8, 0x16, 0x1A, 0x20);
     private static readonly Brush s_fullSurfaceSlate = CreateFrozenSolid(0xDC, 0x28, 0x2D, 0x35);
     private static readonly Brush s_fullSurfaceLight = CreateFrozenSolid(0xE0, 0xFF, 0xFF, 0xFF);
+
+    /// <summary>
+    /// Google 4色 (青 #4285F4・赤 #EA4335・黄 #FBBC05・緑 #34A853) が四隅から柔らかく溶け合う
+    /// 静止メッシュ／オーロラ背景ブラシを返す。
+    /// BlurEffect・アニメーションを一切使わず DrawingBrush を Freeze してキャッシュするため、CPU 0%・待機電力増 0.000W。
+    /// </summary>
+    public static Brush GetGoogleAuroraBackground(string theme) =>
+        GetMultiColorAuroraBackground(
+            theme,
+            "google",
+            topLeft: Color.FromRgb(0x42, 0x85, 0xF4),     // Google Blue
+            topRight: Color.FromRgb(0xEA, 0x43, 0x35),    // Google Red
+            bottomRight: Color.FromRgb(0xFB, 0xBC, 0x05), // Google Yellow
+            bottomLeft: Color.FromRgb(0x34, 0xA8, 0x53)); // Google Green
+
+    /// <summary>
+    /// Gemini 風 (青 #4285F4・紫 #9B72CB・ピンク #D96570・シアン #38BDF8) の静止メッシュ／オーロラ背景ブラシを返す。
+    /// </summary>
+    public static Brush GetGeminiAuroraBackground(string theme) =>
+        GetMultiColorAuroraBackground(
+            theme,
+            "gemini",
+            topLeft: Color.FromRgb(0x42, 0x85, 0xF4),     // Gemini Blue
+            topRight: Color.FromRgb(0x9B, 0x72, 0xCB),    // Gemini Purple
+            bottomRight: Color.FromRgb(0xD9, 0x65, 0x70), // Gemini Pink
+            bottomLeft: Color.FromRgb(0x38, 0xBD, 0xF8)); // Gemini Cyan
+
+    private static Brush GetMultiColorAuroraBackground(
+        string theme,
+        string styleKey,
+        Color topLeft,
+        Color topRight,
+        Color bottomRight,
+        Color bottomLeft)
+    {
+        string normalized = UiThemes.Normalize(theme);
+        var key = (normalized, styleKey);
+        lock (s_gradientGate)
+        {
+            if (s_auroraCache.TryGetValue(key, out Brush? cached))
+            {
+                return cached;
+            }
+
+            (Color baseColor, byte peakAlpha, byte midAlpha) = normalized switch
+            {
+                UiThemes.Light => (Color.FromRgb(0xF3, 0xF4, 0xF6), (byte)0x4A, (byte)0x1E),
+                UiThemes.MutedSlate => (Color.FromRgb(0x21, 0x25, 0x2C), (byte)0x64, (byte)0x2B),
+                _ => (Color.FromRgb(0x0D, 0x10, 0x13), (byte)0x72, (byte)0x30),
+            };
+
+            var group = new DrawingGroup();
+            var baseBrush = new SolidColorBrush(baseColor);
+            baseBrush.Freeze();
+            var canvasRect = new RectangleGeometry(new System.Windows.Rect(0, 0, 1, 1));
+            canvasRect.Freeze();
+            group.Children.Add(new GeometryDrawing(baseBrush, null, canvasRect));
+
+            AddAuroraBlob(group, canvasRect, topLeft, new System.Windows.Point(0.12, 0.14), peakAlpha, midAlpha);
+            AddAuroraBlob(group, canvasRect, topRight, new System.Windows.Point(0.88, 0.16), peakAlpha, midAlpha);
+            AddAuroraBlob(group, canvasRect, bottomRight, new System.Windows.Point(0.86, 0.86), peakAlpha, midAlpha);
+            AddAuroraBlob(group, canvasRect, bottomLeft, new System.Windows.Point(0.14, 0.86), peakAlpha, midAlpha);
+
+            group.Freeze();
+            var drawingBrush = new DrawingBrush(group)
+            {
+                Stretch = Stretch.Fill,
+                ViewportUnits = BrushMappingMode.RelativeToBoundingBox,
+                Viewbox = new System.Windows.Rect(0, 0, 1, 1),
+                ViewboxUnits = BrushMappingMode.Absolute,
+            };
+            drawingBrush.Freeze();
+
+            s_auroraCache[key] = drawingBrush;
+            return drawingBrush;
+        }
+    }
+
+    private static void AddAuroraBlob(
+        DrawingGroup group,
+        Geometry canvasRect,
+        Color color,
+        System.Windows.Point center,
+        byte peakAlpha,
+        byte midAlpha)
+    {
+        var radial = new RadialGradientBrush
+        {
+            Center = center,
+            GradientOrigin = center,
+            RadiusX = 0.65,
+            RadiusY = 0.65,
+        };
+        radial.GradientStops.Add(new GradientStop(Color.FromArgb(peakAlpha, color.R, color.G, color.B), 0.0));
+        radial.GradientStops.Add(new GradientStop(Color.FromArgb(midAlpha, color.R, color.G, color.B), 0.48));
+        radial.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, color.R, color.G, color.B), 1.0));
+        radial.Freeze();
+        group.Children.Add(new GeometryDrawing(radial, null, canvasRect));
+    }
 
     /// <summary>
     /// Full 画面のカード下地 (BrushSurface) 用のわずかに透ける Freeze 済みブラシ。

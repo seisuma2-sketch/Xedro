@@ -903,6 +903,14 @@
                                             <TextBlock Text="画面全体の色をテーマ / オーブに合わせる" Style="{StaticResource SettingsToggleLabel}" />
                                         </DockPanel>
                                         <TextBlock Text="ON にすると、オーブが接続中のライム / 装填中のシアン / 低バッテリーの赤に変わった時も、画面全体のアクセントが同じ色になります。" Style="{StaticResource SettingsCardNote}" />
+                                        <DockPanel Margin="0,10,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SettingsGoogleAuroraOn" Style="{StaticResource SettingsChoiceButton}" Tag="googleaurora:on" Click="SettingsAppearanceToggle_Click" ToolTip="選んだカラーテーマにかかわらず、背景を Google 4色 (青・赤・黄・緑) のオーロラメッシュグラデーションにする (静止ブラシのため消費電力増はゼロ)" />
+                                                <Button x:Name="SettingsGoogleAuroraOff" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="googleaurora:off" Click="SettingsAppearanceToggle_Click" ToolTip="選んだカラーテーマごとの背景グラデーションを使う (Google 4色オーロラ / Gemini オーロラ テーマ選択時は専用メッシュ背景になります)" />
+                                            </StackPanel>
+                                            <TextBlock Text="Google 4色オーロラ背景 (青・赤・黄・緑のメッシュ)" Style="{StaticResource SettingsToggleLabel}" />
+                                        </DockPanel>
+                                        <TextBlock Text="ON にすると、どのカラーテーマを選んでいても背景に Google 4色 (青・赤・黄・緑) が四隅から柔らかく広がります。静止ブラシ描画のため重くならず消費電力も増えません。" Style="{StaticResource SettingsCardNote}" />
                                     </StackPanel>
                                 </Border>
 

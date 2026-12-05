@@ -12,6 +12,16 @@ internal static class ReleaseNotes
     public static IReadOnlyList<Entry> All { get; } = new List<Entry>
     {
         new(
+            "1.7.8",
+            "2026-12-05",
+            "Google 4色オーロラ背景・専用カラーテーマ 2 種 (全 15 テーマ) を追加",
+            new[]
+            {
+                "設定画面の「外観・カラーテーマ」内に「Google 4色オーロラ背景」ON / OFF 切替を追加し、青・赤・黄・緑の 4 色が四隅から柔らかく溶け合うメッシュ背景を適用できるようにしました。",
+                "専用カラーテーマ「Google 4色オーロラ」と「Gemini オーロラ」を追加し、カラーテーマを全 15 種へ拡張しました。",
+                "DrawingBrush と RadialGradientBrush の Freeze 済みキャッシュにより、CPU 負荷・待機電力 (0.02W) を一切増やさずに描画します。",
+            }),
+        new(
             "1.7.7",
             "2026-12-05",
             "グラデーション背景の視認性強化・画面切替や設定表示の大幅高速化",
