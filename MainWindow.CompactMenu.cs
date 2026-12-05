@@ -42,6 +42,7 @@ public partial class MainWindow
     private const uint MenuGestureTransfer = 430;
     private const uint MenuGesturePresentation = 431;
     private const uint MenuGestureMedia = 432;
+    private const uint MenuRestart = 900;
     private const uint MenuExit = 901;
 
     private static readonly CapsuleTheme[] s_menuThemes =
@@ -232,6 +233,7 @@ public partial class MainWindow
             folderAttached = AttachSubmenu(menu, folderMenu, "写真・保存フォルダ");
             settingsAttached = AttachSubmenu(menu, settingsMenu, "動作設定");
             NativeMethods.AppendMenu(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
+            AppendItem(menu, MenuRestart, "アプリを再起動", false);
             AppendItem(menu, MenuExit, "終了", false);
 
             // 前面にしてから出さないと、メニューの外をクリックしても閉じない (TrackPopupMenu の既知の動作)。
@@ -276,6 +278,34 @@ public partial class MainWindow
         {
             NativeMethods.DestroyMenu(menu);
         }
+    }
+
+    private void RestartApplicationFromMenu()
+    {
+        string? exePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            AppendEvent("[ WARN ] RESTART failed: executable path unavailable");
+            return;
+        }
+
+        AppendEvent("[ INFO ] RESTART (menu)");
+        App.ReleaseSingleInstanceMutexForRestart();
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = exePath,
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            AppendEvent("[ FAIL ] RESTART failed: " + ex.Message);
+            return;
+        }
+
+        Close();
     }
 
     /// <summary>
@@ -437,6 +467,9 @@ public partial class MainWindow
                 bool magnet = !_settings.Ui.OrbEdgeMagnet;
                 _settings.Ui.OrbEdgeMagnet = magnet;
                 SaveUiPreference("orb edge magnet " + (magnet ? "on" : "off"), () => _settings.Ui.OrbEdgeMagnet = !magnet);
+                return;
+            case MenuRestart:
+                RestartApplicationFromMenu();
                 return;
             case MenuExit:
                 AppendEvent("[ INFO ] EXIT (menu)");

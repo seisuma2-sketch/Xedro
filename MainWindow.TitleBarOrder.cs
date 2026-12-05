@@ -11,7 +11,7 @@ namespace _1210M14R10;
 /// </summary>
 public partial class MainWindow
 {
-    private const double TitleBarDragThresholdPx = 6.0;
+    private const double TitleBarDragThresholdPx = 14.0;
 
     internal static readonly string[] DefaultTitleBarButtonOrder =
     {
@@ -22,6 +22,7 @@ public partial class MainWindow
     private Button? _dragCandidateButton;
     private Point _dragStartPoint;
     private bool _isDraggingTitleBarButton;
+    private bool _titleBarOrderChanged;
     private bool _suppressNextTitleBarButtonClick;
 
     private void InitializeTitleBarButtonReordering()
@@ -106,6 +107,7 @@ public partial class MainWindow
         _dragCandidateButton = btn;
         _dragStartPoint = e.GetPosition(TitleBarButtonsPanel);
         _isDraggingTitleBarButton = false;
+        _titleBarOrderChanged = false;
         _suppressNextTitleBarButtonClick = false;
     }
 
@@ -131,7 +133,6 @@ public partial class MainWindow
             }
 
             _isDraggingTitleBarButton = true;
-            _suppressNextTitleBarButtonClick = true;
             _dragCandidateButton.Opacity = 0.65;
             _dragCandidateButton.CaptureMouse();
         }
@@ -146,9 +147,9 @@ public partial class MainWindow
             return;
         }
 
-        bool wasDragging = _isDraggingTitleBarButton;
-        EndTitleBarButtonDrag(commit: wasDragging);
-        if (wasDragging)
+        bool suppressClick = _isDraggingTitleBarButton && _titleBarOrderChanged;
+        EndTitleBarButtonDrag(commit: suppressClick);
+        if (suppressClick)
         {
             e.Handled = true;
         }
@@ -213,14 +214,17 @@ public partial class MainWindow
             TitleBarButtonsPanel.Children.RemoveAt(currentIndex);
             TitleBarButtonsPanel.Children.Insert(targetIndex, _dragCandidateButton);
             TitleBarButtonsPanel.UpdateLayout();
+            _titleBarOrderChanged = true;
         }
     }
 
     private void EndTitleBarButtonDrag(bool commit)
     {
         Button? dragged = _dragCandidateButton;
+        bool changed = _titleBarOrderChanged;
         _dragCandidateButton = null;
         _isDraggingTitleBarButton = false;
+        _titleBarOrderChanged = false;
 
         if (dragged != null)
         {
@@ -231,10 +235,12 @@ public partial class MainWindow
             }
         }
 
-        if (!commit)
+        if (!commit || !changed)
         {
             return;
         }
+
+        _suppressNextTitleBarButtonClick = true;
 
         List<string> newOrder = new();
         foreach (UIElement child in TitleBarButtonsPanel.Children)

@@ -85,6 +85,27 @@ public partial class App : Application
         }
     }
 
+    /// <summary>起動時の単一インスタンス Mutex を解放する (アプリ再起動時に新プロセスが即座に起動できるようにするため)。</summary>
+    public static void ReleaseSingleInstanceMutexForRestart()
+    {
+        if (s_singleInstanceMutex == null)
+        {
+            return;
+        }
+
+        try
+        {
+            s_singleInstanceMutex.ReleaseMutex();
+        }
+        catch (ApplicationException)
+        {
+            // 別スレッドからの呼び出し等は無視して破棄へ進む
+        }
+
+        s_singleInstanceMutex.Dispose();
+        s_singleInstanceMutex = null;
+    }
+
     /// <summary>--startup と、--send 以降のファイル パス (または外部連携の AUTO_SEND| 付きペイロード) を読む。</summary>
     private static void ParseArguments(string[] args)
     {
