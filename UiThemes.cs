@@ -112,6 +112,27 @@ public static class UiThemeBrushes
 
     private static readonly Dictionary<(string Theme, Color Accent), Brush> s_gradientCache = new();
     private static readonly object s_gradientGate = new();
+    private static readonly Brush s_fullSurfaceDark = CreateFrozenSolid(0xD8, 0x16, 0x1A, 0x20);
+    private static readonly Brush s_fullSurfaceSlate = CreateFrozenSolid(0xDC, 0x28, 0x2D, 0x35);
+    private static readonly Brush s_fullSurfaceLight = CreateFrozenSolid(0xE0, 0xFF, 0xFF, 0xFF);
+
+    /// <summary>
+    /// Full 画面のカード下地 (BrushSurface) 用のわずかに透ける Freeze 済みブラシ。
+    /// BlurEffect を使わない単純なアルファ合成のため GPU 1 パスで描画され、CPU / 消費電力の増加はゼロ。
+    /// </summary>
+    public static Brush GetFullCardSurface(string theme) => UiThemes.Normalize(theme) switch
+    {
+        UiThemes.Light => s_fullSurfaceLight,
+        UiThemes.MutedSlate => s_fullSurfaceSlate,
+        _ => s_fullSurfaceDark,
+    };
+
+    private static SolidColorBrush CreateFrozenSolid(byte a, byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
+    }
 
     /// <summary>
     /// 13 色カラーテーマ × UI テーマ (Dark / Light / MutedSlate) に合わせた超軽量な静止グラデーション背景を返す。
@@ -128,11 +149,11 @@ public static class UiThemeBrushes
                 return cached;
             }
 
-            (Color baseColor, double topStrength, double midStrength) = normalized switch
+            (Color baseColor, double topStrength, double midStrength, double lowStrength) = normalized switch
             {
-                UiThemes.Light => (Color.FromRgb(0xF3, 0xF4, 0xF6), 0.10, 0.03),
-                UiThemes.MutedSlate => (Color.FromRgb(0x23, 0x27, 0x2E), 0.13, 0.04),
-                _ => (Color.FromRgb(0x10, 0x12, 0x14), 0.12, 0.04),
+                UiThemes.Light => (Color.FromRgb(0xF3, 0xF4, 0xF6), 0.28, 0.13, 0.04),
+                UiThemes.MutedSlate => (Color.FromRgb(0x21, 0x25, 0x2C), 0.36, 0.18, 0.06),
+                _ => (Color.FromRgb(0x0D, 0x10, 0x13), 0.42, 0.21, 0.07),
             };
 
             var brush = new LinearGradientBrush
@@ -141,7 +162,8 @@ public static class UiThemeBrushes
                 EndPoint = new System.Windows.Point(1, 1),
             };
             brush.GradientStops.Add(new GradientStop(Blend(baseColor, accentColor, topStrength), 0.0));
-            brush.GradientStops.Add(new GradientStop(Blend(baseColor, accentColor, midStrength), 0.45));
+            brush.GradientStops.Add(new GradientStop(Blend(baseColor, accentColor, midStrength), 0.38));
+            brush.GradientStops.Add(new GradientStop(Blend(baseColor, accentColor, lowStrength), 0.74));
             brush.GradientStops.Add(new GradientStop(baseColor, 1.0));
             brush.Freeze();
 

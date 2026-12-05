@@ -224,7 +224,7 @@ public partial class MainWindow
     // 設定画面
     // ==================================================================
 
-    private async void SettingsButton_Click(object sender, RoutedEventArgs e)
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         CloseHelp();
         CloseReleaseNotes();
@@ -254,35 +254,48 @@ public partial class MainWindow
         _settingsToggleHotkey = (_settings.Ui.ToggleHotkey ?? "").Trim();
         _trustResetArmed = false;
         SettingsStatusText.Text = "";
-        UpdateSettingsVisionEnabledButtons();
-        UpdateSettingsWorkflowButtons();
-        UpdateSettingsSensitivityButtons();
-        UpdateSettingsSaveDirectoryText();
-        _settingsPhotoSubFolderUpdating = true;
-        SettingsPhotoSubFolderBox.Text = _settingsPhotoSubFolder;
-        _settingsPhotoSubFolderUpdating = false;
-        UpdateSettingsPhotoSection();
-        UpdateSettingsRouteButtons();
-        UpdateSettingsAllowLanButtons();
-        UpdateSettingsBroadcastButtons();
-        UpdateSettingsTransferBoostButtons();
-        UpdateSettingsPowerOverlayBoostButtons();
-        UpdateSettingsClipboardShareButtons();
-        UpdateSettingsSharedBoxSection();
-        UpdateSettingsTrustSection();
-        UpdateSettingsAlternateHudKeyButtons();
-        UpdateSettingsToggleHotkeyText();
-        UpdateSettingsIntegrationButtons();
-        UpdateSettingsUpdateSection();
-        UpdateSettingsAppearanceSection();
+
+        // 最初に現在表示中のカテゴリだけ反映し、即座に設定オーバーレイを表示して 0ms 応答にする。
+        // ディスク / レジストリ参照や他カテゴリの更新は初回フレーム描画後に回す。
         SelectSettingsCategory(_settingsCategory);
+        UpdateSettingsAppearanceSection();
         SettingsOverlay.Visibility = Visibility.Visible;
+
         int generation = ++_settingsGeneration;
-        _ = LoadSettingsFirewallAsync(generation);
-        if (AppEdition.IsGestureEdition)
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
         {
-            await LoadSettingsCamerasAsync(generation);
-        }
+            if (generation != _settingsGeneration || SettingsOverlay.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            UpdateSettingsWorkflowButtons();
+            UpdateSettingsSensitivityButtons();
+            UpdateSettingsSaveDirectoryText();
+            _settingsPhotoSubFolderUpdating = true;
+            SettingsPhotoSubFolderBox.Text = _settingsPhotoSubFolder;
+            _settingsPhotoSubFolderUpdating = false;
+            UpdateSettingsPhotoSection();
+            UpdateSettingsRouteButtons();
+            UpdateSettingsAllowLanButtons();
+            UpdateSettingsBroadcastButtons();
+            UpdateSettingsTransferBoostButtons();
+            UpdateSettingsPowerOverlayBoostButtons();
+            UpdateSettingsClipboardShareButtons();
+            UpdateSettingsSharedBoxSection();
+            UpdateSettingsTrustSection();
+            UpdateSettingsAlternateHudKeyButtons();
+            UpdateSettingsToggleHotkeyText();
+            UpdateSettingsUpdateSection();
+
+            _ = LoadSettingsIntegrationAsync(generation);
+            _ = LoadSettingsFirewallAsync(generation);
+            if (AppEdition.IsGestureEdition)
+            {
+                _ = LoadSettingsVisionRuntimeAsync(generation);
+                _ = LoadSettingsCamerasAsync(generation);
+            }
+        });
     }
 
     private void SettingsCloseButton_Click(object sender, RoutedEventArgs e)
@@ -961,7 +974,37 @@ public partial class MainWindow
         }
     }
 
+    private async Task LoadSettingsVisionRuntimeAsync(int generation)
+    {
+        string configuredPython = _settings.Vision.PythonExecutable;
+        (bool hasPython, bool hasBundled) = await Task.Run(() =>
+        {
+            bool found = PythonLocator.Find(configuredPython, out _) != null;
+            bool bundled = VisionRuntimeInstaller.IsBundledRuntimePresent();
+            return (found, bundled);
+        }).ConfigureAwait(true);
+
+        if (generation != _settingsGeneration || SettingsOverlay.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        ApplySettingsVisionEnabledButtons(hasPython, hasBundled);
+    }
+
     private void UpdateSettingsVisionEnabledButtons()
+    {
+        if (!AppEdition.IsGestureEdition)
+        {
+            return;
+        }
+
+        bool hasPython = PythonLocator.Find(_settings.Vision.PythonExecutable, out _) != null;
+        bool hasBundled = VisionRuntimeInstaller.IsBundledRuntimePresent();
+        ApplySettingsVisionEnabledButtons(hasPython, hasBundled);
+    }
+
+    private void ApplySettingsVisionEnabledButtons(bool hasPython, bool hasBundled)
     {
         if (!AppEdition.IsGestureEdition)
         {
@@ -973,8 +1016,6 @@ public partial class MainWindow
         SetSettingsChoice(SettingsVisionEnabledOff, !_settingsVisionEnabled);
         SetSettingsChoice(SettingsVisionEnabledOn, _settingsVisionEnabled);
 
-        bool hasPython = PythonLocator.Find(_settings.Vision.PythonExecutable, out _) != null;
-        bool hasBundled = VisionRuntimeInstaller.IsBundledRuntimePresent();
         // Gesture Edition ではランタイム同梱済みのため、通常はダウンロード導線を表示しない (欠損時のみ表示)。
         SettingsVisionRuntimeRow.Visibility = !hasPython ? Visibility.Visible : Visibility.Collapsed;
         SettingsVisionRuntimeStatusText.Text = hasPython
@@ -1275,12 +1316,27 @@ public partial class MainWindow
         UpdateSettingsIntegrationButtons();
     }
 
+    private async Task LoadSettingsIntegrationAsync(int generation)
+    {
+        (bool startup, bool sendTo) = await Task.Run(() =>
+            (WindowsIntegration.IsStartupRegistered, WindowsIntegration.IsSendToRegistered)).ConfigureAwait(true);
+        if (generation != _settingsGeneration || SettingsOverlay.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        ApplySettingsIntegrationButtons(startup, sendTo);
+    }
+
     private void UpdateSettingsIntegrationButtons()
     {
-        bool startup = WindowsIntegration.IsStartupRegistered;
+        ApplySettingsIntegrationButtons(WindowsIntegration.IsStartupRegistered, WindowsIntegration.IsSendToRegistered);
+    }
+
+    private void ApplySettingsIntegrationButtons(bool startup, bool sendTo)
+    {
         SettingsStartupButton.Content = startup ? "● 起動時に起動: ON" : "○ 起動時に起動: OFF";
         SetSettingsChoice(SettingsStartupButton, startup);
-        bool sendTo = WindowsIntegration.IsSendToRegistered;
         SettingsSendToButton.Content = sendTo ? "● 「送る」: 登録済み" : "○ 「送る」: 未登録";
         SetSettingsChoice(SettingsSendToButton, sendTo);
     }
@@ -1363,7 +1419,8 @@ public partial class MainWindow
 
         _settings.History.Enabled = _settingsHistoryEnabled;
         _settings.Ui.ToggleHotkey = _settingsToggleHotkey;
-        if (!_settings.TrySave(AppPaths.SettingsPath, out string? error))
+        (bool saved, string? error) = await _settings.SaveAsync(AppPaths.SettingsPath).ConfigureAwait(true);
+        if (!saved)
         {
             // 書き込めなかった: 実行中の値も元に戻す (画面と settings.json を食い違わせない)。
             vision.Enabled = oldVisionEnabled;

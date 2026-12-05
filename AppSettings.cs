@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 
 namespace _1210M14R10;
 
@@ -45,13 +46,32 @@ public sealed class AppSettings
     /// </summary>
     public bool TrySave(string path, out string? error)
     {
+        byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(this, AppSettingsJsonContext.Default.AppSettings);
         lock (s_saveGate)
         {
-            return TrySaveLocked(path, out error);
+            return TrySaveBytesLocked(path, utf8, out error);
         }
     }
 
-    private bool TrySaveLocked(string path, out string? error)
+    /// <summary>
+    /// 現在の設定スナップショットを呼び出し元スレッドで即座に UTF-8 JSON 化し、
+    /// 重いディスク書き込み (FlushFileBuffers / File.Replace) のみをバックグラウンドスレッドで実行する。
+    /// UI スレッドでの画面切替・テーマ変更時のラグを防ぐ。
+    /// </summary>
+    public Task<(bool Succeeded, string? Error)> SaveAsync(string path)
+    {
+        byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(this, AppSettingsJsonContext.Default.AppSettings);
+        return Task.Run(() =>
+        {
+            lock (s_saveGate)
+            {
+                bool ok = TrySaveBytesLocked(path, utf8, out string? error);
+                return (ok, error);
+            }
+        });
+    }
+
+    private static bool TrySaveBytesLocked(string path, byte[] utf8, out string? error)
     {
         string temp = path + ".tmp." + Guid.NewGuid().ToString("N");
         string backup = BackupPathFor(path);
@@ -59,7 +79,7 @@ public sealed class AppSettings
         {
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.None))
             {
-                JsonSerializer.Serialize(stream, this, AppSettingsJsonContext.Default.AppSettings);
+                stream.Write(utf8, 0, utf8.Length);
                 stream.Flush(flushToDisk: true);
             }
 
@@ -404,7 +424,7 @@ public sealed class AppSettings
 public sealed class ApplicationSettings
 {
     public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.7.6";
+    public string Version { get; set; } = "1.7.7";
     public string LogLevel { get; set; } = "INFO";
 }
 

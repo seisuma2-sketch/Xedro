@@ -116,7 +116,7 @@ public partial class MainWindow
 
         if (save)
         {
-            _settings.TrySave(AppPaths.SettingsPath, out _);
+            _ = _settings.SaveAsync(AppPaths.SettingsPath);
         }
     }
 
@@ -135,7 +135,7 @@ public partial class MainWindow
         {
             if (save)
             {
-                _settings.TrySave(AppPaths.SettingsPath, out _);
+                _ = _settings.SaveAsync(AppPaths.SettingsPath);
             }
 
             return;
@@ -165,7 +165,7 @@ public partial class MainWindow
 
         if (save)
         {
-            _settings.TrySave(AppPaths.SettingsPath, out _);
+            _ = _settings.SaveAsync(AppPaths.SettingsPath);
         }
     }
 

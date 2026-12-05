@@ -114,6 +114,7 @@ public partial class MainWindow
 
         Color gradientAccent = (palette ?? CapsuleThemePalette.Get(CapsuleTheme.LimeNeon)).Accent.Color;
         resources["BrushFullBackground"] = UiThemeBrushes.GetFullBackgroundGradient(theme, gradientAccent);
+        resources["BrushSurface"] = UiThemeBrushes.GetFullCardSurface(theme);
     }
 
     /// <summary>

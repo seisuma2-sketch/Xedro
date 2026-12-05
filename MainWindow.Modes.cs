@@ -331,7 +331,7 @@ public partial class MainWindow
     private void ScheduleWindowSizeReapply()
     {
         _reapplyWindowSizeAction ??= ReapplyWindowSize;
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, _reapplyWindowSizeAction);
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, _reapplyWindowSizeAction);
     }
 
     private void ReapplyWindowSize()

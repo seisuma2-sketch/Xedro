@@ -415,12 +415,12 @@ public partial class MainWindow
             return;
         }
 
-        // 1 回目のクリック: ダブルクリックの間隔だけ待ってからカプセルへ展開する (その間に 2 回目が来れば Full)。
+        // 1 回目のクリック: ダブルクリック判定の待ち時間を最大 220ms に抑え、シングルクリック展開時の体感ラグをなくす。
         if (_orbClickTimer == null)
         {
             _orbClickTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher)
             {
-                Interval = TimeSpan.FromMilliseconds(Math.Clamp(NativeMethods.GetDoubleClickTime(), 200u, 900u)),
+                Interval = TimeSpan.FromMilliseconds(Math.Clamp(NativeMethods.GetDoubleClickTime(), 180u, 220u)),
             };
             _orbClickTimer.Tick += OnOrbClickTimerTick;
         }

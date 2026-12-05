@@ -11,7 +11,7 @@
     <AssemblyName>1210M14R10</AssemblyName>
     <RootNamespace>_1210M14R10</RootNamespace>
     <StartupObject>_1210M14R10.App</StartupObject>
-    <Version>1.7.6</Version>
+    <Version>1.7.7</Version>
     <!-- ビルド対象エディション: Standard (既定・カメラなし軽量版) / Gesture (カメラ・ハンドジェスチャー同梱版) -->
     <AppEdition Condition="'$(AppEdition)' == ''">Standard</AppEdition>
     <DefineConstants Condition="'$(AppEdition)' == 'Gesture'">$(DefineConstants);GESTURE_EDITION</DefineConstants>

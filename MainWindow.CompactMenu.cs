@@ -101,10 +101,15 @@ public partial class MainWindow
         SaveUiPreference("theme " + ThemePalette.DisplayName, () => _settings.Ui.CapsuleTheme = previous);
     }
 
-    /// <summary>右クリック メニューで変えた表示の設定を settings.json へ保存する。書き込めなければ revert で値を戻す (画面と食い違わせない)。</summary>
-    private void SaveUiPreference(string what, Action revert)
+    /// <summary>
+    /// 右クリック メニューや設定画面で変えた表示の設定を settings.json へ非同期保存する。
+    /// ディスク I/O (FlushFileBuffers / File.Replace) を UI スレッドから分離してボタン切替のラグをなくし、
+    /// 書き込めなければ UI スレッドへ戻って revert で値を戻す (画面と食い違わせない)。
+    /// </summary>
+    private async void SaveUiPreference(string what, Action revert)
     {
-        if (_settings.TrySave(AppPaths.SettingsPath, out string? error))
+        (bool ok, string? error) = await _settings.SaveAsync(AppPaths.SettingsPath).ConfigureAwait(true);
+        if (ok)
         {
             AppendEvent("[ OK ] UI " + what + " (saved)");
         }

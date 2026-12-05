@@ -31,9 +31,10 @@
         <SolidColorBrush x:Key="BrushBackground" Color="{StaticResource ColorBackground}" po:Freeze="True" />
         <!-- Full 画面ルート専用の超軽量静止グラデーション背景 (テーマ切り替え時に MainWindow.UiAccent.cs が Freeze 済みブラシへ差し替える) -->
         <LinearGradientBrush x:Key="BrushFullBackground" StartPoint="0,0" EndPoint="1,1" po:Freeze="True">
-            <GradientStop Color="#FF1A2213" Offset="0.0" />
-            <GradientStop Color="#FF131616" Offset="0.45" />
-            <GradientStop Color="#FF101214" Offset="1.0" />
+            <GradientStop Color="#FF3E5F14" Offset="0.0" />
+            <GradientStop Color="#FF263714" Offset="0.38" />
+            <GradientStop Color="#FF151D13" Offset="0.74" />
+            <GradientStop Color="#FF0D1013" Offset="1.0" />
         </LinearGradientBrush>
         <SolidColorBrush x:Key="BrushSurface" Color="{StaticResource ColorSurface}" po:Freeze="True" />
         <SolidColorBrush x:Key="BrushSurfaceRaised" Color="{StaticResource ColorSurfaceRaised}" po:Freeze="True" />
