@@ -129,6 +129,8 @@ public partial class MainWindow
     private string? _xferRateFileName;
     private bool _xferRateOutgoing;
     private string _xferRateText = "";
+    private string _xferEtaText = "";
+    private string _xferEtaClockText = "";
 
     public UiMode CurrentUiMode => _uiMode;
 
@@ -1578,10 +1580,19 @@ public partial class MainWindow
         if (active)
         {
             string percent = ((int)(scale * 100)).ToString(CultureInfo.InvariantCulture);
-            CapsuleDeckText.Text = (_throwSending ? "送信 " : "受信 ") + percent + "%" + (_xferRateText.Length > 0 ? " (" + _xferRateText + ")" : "");
+            string rateAndEta = _xferRateText.Length > 0
+                ? (_xferEtaText.Length > 0 ? " (" + _xferRateText + "・" + _xferEtaText + ")" : " (" + _xferRateText + ")")
+                : (_xferEtaText.Length > 0 ? " (" + _xferEtaText + ")" : "");
+            CapsuleDeckText.Text = (_throwSending ? "送信 " : "受信 ") + percent + "%" + rateAndEta;
             CapsuleDeckText.Foreground = (Brush)FindResource("BrushLinked");
             CapsuleDeckIcon.Opacity = 1.0;
-            CapsuleDeckChip.ToolTip = (_throwSending ? "送信中: " : "受信中: ") + percent + "%" + (_xferRateText.Length > 0 ? "  " + _xferRateText : "");
+            string tipExtra = _xferRateText.Length > 0 ? "  " + _xferRateText : "";
+            if (_xferEtaText.Length > 0)
+            {
+                tipExtra += "  " + _xferEtaText + (_xferEtaClockText.Length > 0 ? " (" + _xferEtaClockText + ")" : "");
+            }
+
+            CapsuleDeckChip.ToolTip = (_throwSending ? "送信中: " : "受信中: ") + percent + "%" + tipExtra;
             CapsuleDeckChip.ClearValue(System.Windows.Controls.Border.BackgroundProperty);
             CapsuleDeckChip.ClearValue(System.Windows.Controls.Border.BorderBrushProperty);
         }
@@ -1635,6 +1646,20 @@ public partial class MainWindow
         long bytes = progress.Transferred - _xferRateBaseBytes;
         _xferBytesPerSecond = seconds >= 0.25 && bytes > 0 ? bytes / seconds : 0.0;
         _xferRateText = _xferBytesPerSecond > 0.0 ? FormatRate(_xferBytesPerSecond) : "";
+        long remaining = Math.Max(0, progress.Total - progress.Transferred);
+        if (seconds >= 0.5 && _xferBytesPerSecond > 0.0 && remaining > 0)
+        {
+            double etaSeconds = remaining / _xferBytesPerSecond;
+            _xferEtaText = FormatEtaRemaining(etaSeconds);
+            DateTime etaTime = DateTime.Now.AddSeconds(Math.Min(etaSeconds, 86400.0 * 7));
+            _xferEtaClockText = etaTime.ToString("HH:mm", CultureInfo.InvariantCulture) + " 頃完了";
+        }
+        else
+        {
+            _xferEtaText = "";
+            _xferEtaClockText = "";
+        }
+
         // カプセルのリキッド HUD に出す転送量 / 全体 / 経路。
         _xferTransferred = progress.Transferred;
         _xferTotal = progress.Total;
@@ -1643,7 +1668,40 @@ public partial class MainWindow
         {
             // 完了: 次の転送は新しく計測する。
             _xferRateFileName = null;
+            _xferEtaText = "";
+            _xferEtaClockText = "";
         }
+    }
+
+    /// <summary>残り予想時間を日本語の短い表記へ整形する (例: 残り 15秒 / 残り 2分10秒 / 残り 1時間05分)。</summary>
+    internal static string FormatEtaRemaining(double remainingSeconds)
+    {
+        if (double.IsNaN(remainingSeconds) || double.IsInfinity(remainingSeconds) || remainingSeconds < 0.0)
+        {
+            return "";
+        }
+
+        if (remainingSeconds < 1.0)
+        {
+            return "まもなく完了";
+        }
+
+        long totalSec = (long)Math.Ceiling(remainingSeconds);
+        if (totalSec < 60)
+        {
+            return "残り " + totalSec.ToString(CultureInfo.InvariantCulture) + "秒";
+        }
+
+        long totalMin = totalSec / 60;
+        long sec = totalSec % 60;
+        if (totalMin < 60)
+        {
+            return "残り " + totalMin.ToString(CultureInfo.InvariantCulture) + "分" + sec.ToString("00", CultureInfo.InvariantCulture) + "秒";
+        }
+
+        long hours = totalMin / 60;
+        long min = totalMin % 60;
+        return "残り " + hours.ToString(CultureInfo.InvariantCulture) + "時間" + min.ToString("00", CultureInfo.InvariantCulture) + "分";
     }
 
     private static string FormatRate(double bytesPerSecond)

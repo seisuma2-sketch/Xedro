@@ -73,9 +73,13 @@ public partial class MainWindow
         string name = Path.GetFileName(path);
         string info = P2PNetworkEngine.FormatBytes(args.Size) + "  " + args.PeerName + " から  -> " + ReceivedFolderLabelFor(path);
         string badge = "[ " + ExtensionLabel(path) + " ]";
+        bool isZip = IsZipFile(path);
+        Visibility extractVisibility = isZip ? Visibility.Visible : Visibility.Collapsed;
         _receivedCardPath = path;
         _receivedCardOpen = true;
         int generation = ++_receivedThumbGeneration;
+        HudReceivedExtractButton.Visibility = extractVisibility;
+        CapsuleReceivedExtractButton.Visibility = extractVisibility;
         if (_uiMode == UiMode.ThreeRingHud)
         {
             HudReceivedName.Text = name;
@@ -195,19 +199,42 @@ public partial class MainWindow
         }
     }
 
+    private static bool IsZipFile(string? path)
+    {
+        return !string.IsNullOrEmpty(path) &&
+               string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase);
+    }
+
     private void ReceivedOpenButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_receivedCardPath != null)
+        string? path = _receivedCardPath;
+        CloseReceivedCard(applyGeometry: true);
+        EvaluateAutoRetract();
+        if (path != null)
         {
-            _ = OpenReceivedFileAsync(_receivedCardPath);
+            _ = OpenReceivedFileAsync(path);
+        }
+    }
+
+    private void ReceivedExtractButton_Click(object sender, RoutedEventArgs e)
+    {
+        string? path = _receivedCardPath;
+        CloseReceivedCard(applyGeometry: true);
+        EvaluateAutoRetract();
+        if (path != null)
+        {
+            _ = ExtractAndOpenZipAsync(path);
         }
     }
 
     private void ReceivedShowButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_receivedCardPath != null)
+        string? path = _receivedCardPath;
+        CloseReceivedCard(applyGeometry: true);
+        EvaluateAutoRetract();
+        if (path != null)
         {
-            ShowInFolder(_receivedCardPath);
+            ShowInFolder(path);
         }
     }
 
@@ -219,19 +246,84 @@ public partial class MainWindow
 
     private void FileCardOpenButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_fileCardPath != null)
+        string? path = _fileCardPath;
+        CloseFileReceivedCard();
+        if (path != null)
         {
-            _ = OpenReceivedFileAsync(_fileCardPath);
+            _ = OpenReceivedFileAsync(path);
+        }
+    }
+
+    private void FileCardExtractButton_Click(object sender, RoutedEventArgs e)
+    {
+        string? path = _fileCardPath;
+        CloseFileReceivedCard();
+        if (path != null)
+        {
+            _ = ExtractAndOpenZipAsync(path);
         }
     }
 
     private void PhotoViewerOpenButton_Click(object sender, RoutedEventArgs e)
     {
         string path = PhotoViewerPathText.Text;
+        CloseReceivedPhoto();
         if (path.Length > 0)
         {
             _ = OpenReceivedFileAsync(path);
         }
+    }
+
+    /// <summary>
+    /// 受信した ZIP ファイルを安全に解凍し、展開先フォルダを WinRT Launcher で開く (外部プロセスは起動しない)。
+    /// </summary>
+    private async Task ExtractAndOpenZipAsync(string zipPath)
+    {
+        if (!File.Exists(zipPath))
+        {
+            AppendEvent("[ WARN ] EXTRACT " + Path.GetFileName(zipPath) + ": file no longer exists");
+            ShowInFolder(zipPath);
+            return;
+        }
+
+        string fileName = Path.GetFileName(zipPath);
+        StatusBarText.Text = "[ INFO ] 解凍中: " + fileName;
+        AppendEvent("[ INFO ] EXTRACT start: " + fileName);
+
+        SmartZipPolicy.ZipExtractResult result;
+        try
+        {
+            result = await Task.Run(() => SmartZipPolicy.ExtractZipSafely(zipPath)).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
+        {
+            StatusBarText.Text = "[ FAIL ] 解凍に失敗しました: " + fileName + " (" + ex.Message + ")";
+            AppendEvent("[ FAIL ] EXTRACT " + fileName + ": " + ex.Message);
+            ShowInFolder(zipPath);
+            return;
+        }
+
+        string folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(result.OutputDirectory));
+        string skippedNote = result.SkippedEntries > 0 ? " (skipped " + result.SkippedEntries + ")" : "";
+        StatusBarText.Text = "[ OK ] 解凍しました: " + folderName + " (" + result.ExtractedFiles + " ファイル)";
+        AppendEvent("[ OK ] EXTRACT " + fileName + " -> " + folderName + " (" + result.ExtractedFiles + " file(s))" + skippedNote);
+
+        try
+        {
+            bool opened = await Launcher.LaunchFolderPathAsync(result.OutputDirectory);
+            if (opened)
+            {
+                return;
+            }
+
+            AppendEvent("[ WARN ] EXTRACT open folder returned false, falling back to ShowInFolder");
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or FileNotFoundException or ArgumentException or InvalidOperationException)
+        {
+            AppendEvent("[ WARN ] EXTRACT open folder failed: " + ex.Message);
+        }
+
+        ShowInFolder(result.OutputDirectory);
     }
 
     /// <summary>

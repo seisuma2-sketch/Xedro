@@ -742,7 +742,7 @@ public partial class MainWindow
 
     /// <summary>
     /// THROW_RELEASE (またはボタン): 装填中の項目を接続中ピアへ即座に送信する。
-    /// 1 ファイルはそのまま (受信側は自動保存。.zip のみ承認)、フォルダ / 複数項目は一時 ZIP にまとめて送る (受信側で承認)。
+    /// ZIP 化するかそのまま送るかは SmartZipPolicy が自動で判断する (フォルダ / 大量ファイル / 圧縮効果の高いファイルは自動 ZIP)。
     /// forceBluetooth = true は送信失敗の診断カードの「Bluetooth で強制送信する」(利用者の明示の操作) で、Bluetooth RFCOMM で送る。
     /// </summary>
     private async Task ThrowDeckAsync(string trigger, bool forceBluetooth = false)
@@ -771,9 +771,7 @@ public partial class MainWindow
             return;
         }
 
-        string path = _deckPath;
         string[] items = _deckItems;
-        bool isFolder = _deckIsFolder;
         _throwSending = true;
         _throwDone = false;
         _throwFailed = false;
@@ -785,16 +783,7 @@ public partial class MainWindow
         bool sent;
         try
         {
-            if (items.Length > 1)
-            {
-                sent = await _p2p.SendBundleAsync(items, forceBluetooth: forceBluetooth);
-            }
-            else
-            {
-                sent = isFolder
-                    ? await _p2p.SendFolderAsync(path, forceBluetooth: forceBluetooth)
-                    : await _p2p.SendFileAsync(path, forceBluetooth: forceBluetooth);
-            }
+            sent = await _p2p.SendSmartAsync(items, forceBluetooth: forceBluetooth);
         }
         catch (ObjectDisposedException)
         {

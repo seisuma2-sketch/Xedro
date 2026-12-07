@@ -47,6 +47,7 @@ public partial class MainWindow
     private bool _settingsBroadcastMode;
     private bool _settingsTransferBoost;
     private bool _settingsPowerOverlayBoost;
+    private bool _settingsWlanSuspend;
     private bool _settingsClipboardShare;
     private bool _settingsSharedBoxEnabled;
     private string _settingsSharedBoxFolder = "";
@@ -246,6 +247,7 @@ public partial class MainWindow
         _settingsBroadcastMode = _settings.Network.BroadcastModeEnabled;
         _settingsTransferBoost = _settings.Network.TransferBoostEnabled;
         _settingsPowerOverlayBoost = _settings.Network.PowerOverlayBoostEnabled;
+        _settingsWlanSuspend = _settings.Network.WifiDirectAutoSuspendWlanEnabled;
         _settingsClipboardShare = _settings.Clipboard.Enabled;
         _settingsSharedBoxEnabled = _settings.SharedBox.Enabled;
         _settingsSharedBoxFolder = _settings.SharedBox.FolderPath ?? "";
@@ -281,6 +283,7 @@ public partial class MainWindow
             UpdateSettingsBroadcastButtons();
             UpdateSettingsTransferBoostButtons();
             UpdateSettingsPowerOverlayBoostButtons();
+            UpdateSettingsWlanSuspendButtons();
             UpdateSettingsClipboardShareButtons();
             UpdateSettingsSharedBoxSection();
             UpdateSettingsTrustSection();
@@ -1265,6 +1268,23 @@ public partial class MainWindow
         SetSettingsChoice(SettingsPowerOverlayBoostOff, !_settingsPowerOverlayBoost);
     }
 
+    private void SettingsWlanSuspendButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsWlanSuspend = value == "on";
+            UpdateSettingsWlanSuspendButtons();
+        }
+    }
+
+    private void UpdateSettingsWlanSuspendButtons()
+    {
+        SettingsWlanSuspendOn.Content = _settingsWlanSuspend ? "● ON" : "○ ON";
+        SetSettingsChoice(SettingsWlanSuspendOn, _settingsWlanSuspend);
+        SettingsWlanSuspendOff.Content = _settingsWlanSuspend ? "○ OFF" : "● OFF";
+        SetSettingsChoice(SettingsWlanSuspendOff, !_settingsWlanSuspend);
+    }
+
     private void SettingsAltKeysButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string value })
@@ -1376,6 +1396,7 @@ public partial class MainWindow
         bool oldBroadcastMode = network.BroadcastModeEnabled;
         bool oldTransferBoost = network.TransferBoostEnabled;
         bool oldPowerOverlayBoost = network.PowerOverlayBoostEnabled;
+        bool oldWlanSuspend = network.WifiDirectAutoSuspendWlanEnabled;
         bool oldClipboardShare = _settings.Clipboard.Enabled;
         bool oldSharedBoxEnabled = _settings.SharedBox.Enabled;
         string oldSharedBoxFolder = _settings.SharedBox.FolderPath;
@@ -1405,6 +1426,7 @@ public partial class MainWindow
         // 転送ブーストは P2P エンジンが転送を始めるたびにこの値を読むため、保存した時点で次の転送から反映される。
         network.TransferBoostEnabled = _settingsTransferBoost;
         network.PowerOverlayBoostEnabled = _settingsPowerOverlayBoost;
+        network.WifiDirectAutoSuspendWlanEnabled = _settingsWlanSuspend;
         _settings.Clipboard.Enabled = _settingsClipboardShare;
         _settings.SharedBox.Enabled = _settingsSharedBoxEnabled;
         _settings.SharedBox.FolderPath = _settingsSharedBoxFolder.Trim();
@@ -1440,6 +1462,7 @@ public partial class MainWindow
             network.BroadcastModeEnabled = oldBroadcastMode;
             network.TransferBoostEnabled = oldTransferBoost;
             network.PowerOverlayBoostEnabled = oldPowerOverlayBoost;
+            network.WifiDirectAutoSuspendWlanEnabled = oldWlanSuspend;
             _settings.Clipboard.Enabled = oldClipboardShare;
             _settings.SharedBox.Enabled = oldSharedBoxEnabled;
             _settings.SharedBox.FolderPath = oldSharedBoxFolder;
@@ -1481,6 +1504,7 @@ public partial class MainWindow
                     ", broadcast " + (_settingsBroadcastMode ? "on" : "off") +
                     ", transfer boost " + (_settingsTransferBoost ? "on" : "off") +
                     ", power overlay boost " + (_settingsPowerOverlayBoost ? "on" : "off") +
+                    ", wlan suspend " + (_settingsWlanSuspend ? "on" : "off") +
                     ", clipboard share " + (_settingsClipboardShare ? "on" : "off") +
                     ", UI hotkey " + (_settingsToggleHotkey.Length == 0 ? "off" : _settingsToggleHotkey) + ")");
         // クリップボード共有は再起動なしで反映する (ボタン表示 / ホットキー登録・解除 / エンジン側の送受信許可)。

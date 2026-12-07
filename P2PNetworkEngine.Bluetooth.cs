@@ -387,7 +387,10 @@ public sealed partial class P2PNetworkEngine
             }
 
             _rfcommClientReady = true;
-            AddPairedComputers();
+            // アプリが入っていない・未起動のペアリング済み PC を一覧へ出さないため、
+            // Windows のペアリング済み PC 無条件追加 (AddPairedComputers) は行わず、
+            // 本アプリ固有の BLE 広告 (Manufacturer ID 4624) を発信している相手だけを発見対象にする。
+            ReportDiagnostic("[ INFO ] BLUETOOTH discovery: app-only (BLE advertisement required; paired-only PCs hidden)");
             await StartRfcommServerAsync(address, token).ConfigureAwait(false);
             WarmUpKnownPeers();
         }

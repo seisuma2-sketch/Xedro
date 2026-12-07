@@ -3574,6 +3574,54 @@ public sealed partial class P2PNetworkEngine : IDisposable
         return await SendZipBundleAsync(existing, archiveName, cancellationToken, forceBluetooth).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// 送信対象の種類・件数・サイズ・圧縮効果から ZIP 化すべきかを自動判定して送信する。
+    /// - フォルダ含む / 4 件以上 / 圧縮効果が高いファイル: 一時 ZIP に圧縮して送信。
+    /// - 圧縮済み単一ファイル / 小ファイル / 圧縮不要な少数ファイル (2 - 3 件): ZIP にせずそのまま送信。
+    /// </summary>
+    public async Task<bool> SendSmartAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default, bool forceBluetooth = false)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var existing = new List<string>(paths.Count);
+        for (int i = 0; i < paths.Count; i++)
+        {
+            string path = paths[i];
+            if (File.Exists(path) || Directory.Exists(path))
+            {
+                existing.Add(Path.GetFullPath(path));
+            }
+            else
+            {
+                ReportDiagnostic($"[ WARN ] SEND item not found, skipped: {path}");
+            }
+        }
+
+        if (existing.Count == 0)
+        {
+            ReportDiagnostic("[ FAIL ] SEND has no existing items");
+            return false;
+        }
+
+        SmartZipPolicy.ZipDecision decision = await Task.Run(() => SmartZipPolicy.Decide(existing), cancellationToken).ConfigureAwait(false);
+        if (decision.ShouldZip)
+        {
+            ReportDiagnostic($"[ INFO ] SEND auto-zip ({decision.Reason}) -> {decision.SuggestedZipName}");
+            return await SendZipBundleAsync(existing, decision.SuggestedZipName, cancellationToken, forceBluetooth).ConfigureAwait(false);
+        }
+
+        ReportDiagnostic($"[ INFO ] SEND direct ({decision.Reason}, {existing.Count} file(s))");
+        for (int i = 0; i < existing.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await SendFileAsync(existing[i], cancellationToken, forceBluetooth).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>項目を一時 ZIP (%TEMP%\1210M14R10) に圧縮して archiveName として送信し、成否にかかわらず一時 ZIP を削除する。</summary>
     private async Task<bool> SendZipBundleAsync(IReadOnlyList<string> paths, string archiveName, CancellationToken cancellationToken, bool forceBluetooth)
     {
@@ -4285,7 +4333,13 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 return SendOutcome.PathBroken;
             }
 
-            using TcpClient? client = await TryConnectAsync(address, _dataPort, HandshakeTimeout, token, dataSocketBufferSize: CurrentSocketBufferSize).ConfigureAwait(false);
+            using TcpClient? client = await TryConnectAsync(
+                address,
+                _dataPort,
+                HandshakeTimeout,
+                token,
+                dataSocketBufferSize: CurrentDataSocketBufferSize(session.Link, streamCount: 1),
+                autoTuneReceive: session.Link == P2PLinkKind.WiFiDirect).ConfigureAwait(false);
             if (client == null)
             {
                 failure.Set(TransferFailureKind.DataPortUnreachable,
@@ -4303,7 +4357,13 @@ public sealed partial class P2PNetworkEngine : IDisposable
             }
 
             var stats = new TransferStats();
-            failure.WireDuration = await StreamFileAsync(client, path, wireName, size, session.Link, control, stats, token).ConfigureAwait(false);
+            // 受信側の完了応答 (FILE_DONE) が返るまで、送信側のカーネル送信バッファに残ったデータの送出と
+            // 制御チャネルの完了通知を守るため、EcoQoS 解除・電源モード昇格・BLE 休止を解除しない。
+            using EcoQos.TransferBoostScope? boost = BeginTransferBoostIfEnabled();
+            using TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(size);
+            using TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(size);
+            using TransferWlanGuard.TransferController? wlanGuard = BeginTransferWlanGuardIfEnabled(session.Link, size);
+            failure.WireDuration = await StreamFileAsync(client, path, wireName, size, session.Link, control, stats, wlanGuard, token).ConfigureAwait(false);
             failure.Stats = stats;
 
             // 受信側の検証 / 保存完了を待つ間もデータ接続は維持する。受信側は残りの受信・SHA-256 の検証・ファイルを閉じて移す処理を
@@ -4380,13 +4440,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// 純粋な送信時間 (wireDuration): 最初のフレーム (ソルト) をソケットへ書き始めてから、最後のフレーム (SHA-256) を書き終えて
     /// 送信方向を閉じるまで。昇格待ち / 相手の承認待ち / 相手の検証と保存の待ちは含まない。
     /// </returns>
-    private async Task<TimeSpan> StreamFileAsync(TcpClient client, string path, string wireName, long size, P2PLinkKind route, P2PControlChannel control, TransferStats stats, CancellationToken token)
+    private async Task<TimeSpan> StreamFileAsync(TcpClient client, string path, string wireName, long size, P2PLinkKind route, P2PControlChannel control, TransferStats stats, TransferWlanGuard.TransferController? wlanGuard, CancellationToken token)
     {
-        using EcoQos.TransferBoostScope? boost = BeginTransferBoostIfEnabled();
-        // 転送の間だけ OS のスリープ / モダンスタンバイ省電力移行を防ぎ、現在の電源モードを診断 (可能環境なら昇格) する。
-        using TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(size);
-        // 転送の間だけ BLE の発信と受信を休ませる (同じ無線チップの電波の時間を Wi-Fi に譲る。成功 / 失敗 / 取り消しのどの経路でも再開する)。
-        using TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(size);
         ReportDiagnostic("[ INFO ] XFER path: " + DescribeTransferPath(route, client.Client));
         NetworkStream network = client.GetStream();
         // E2EE: 転送ごとのソルトを先に送り、制御チャネルの鍵交換で得た親鍵から転送ごとの鍵を作る。
@@ -4454,6 +4509,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
                     sent += batchedPlainBytes;
                     stats.Sample(sent);
+                    wlanGuard?.EvaluateProgress(sent, Stopwatch.GetElapsedTime(wireStarted));
                     // 進捗の通知は UI へ投げるだけで待たない (1% 刻み)。
                     lastPercent = ReportProgress(wireName, sent, size, outgoing: true, route, lastPercent);
                 }
@@ -4549,7 +4605,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// 「読む -> 書く -> 次を読む」の直列待ちで電波側の受信が止まらないようにする。
     /// チャンクは ArrayPool から借り、書き終えたら (失敗時は残りもすべて) 返す。末尾の SHA-256 はここでは読まない。
     /// </summary>
-    private async Task ReceiveToFileAsync(BufferedFrameReader frameReader, FileStream target, IncrementalHash hash, IncomingTransfer incoming, P2PLinkKind route, E2ee.DataCipher cipher, TransferStats stats, CancellationToken token)
+    private async Task ReceiveToFileAsync(BufferedFrameReader frameReader, FileStream target, IncrementalHash hash, IncomingTransfer incoming, P2PLinkKind route, E2ee.DataCipher cipher, TransferStats stats, TransferWlanGuard.TransferController? wlanGuard, long wireStarted, CancellationToken token)
     {
         Channel<FileChunk> chunks = Channel.CreateBounded<FileChunk>(new BoundedChannelOptions(CurrentPipelineDepth)
         {
@@ -4589,6 +4645,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 await target.WriteAsync(batch.AsMemory(0, batched), pipeline.Token).ConfigureAwait(false);
                 stats.DiskWriteWaitTicks += Stopwatch.GetTimestamp() - writeStarted;
                 written += batched;
+                wlanGuard?.EvaluateProgress(written, Stopwatch.GetElapsedTime(wireStarted));
                 // 進捗の通知は UI へ投げるだけで待たない (1% 刻み)。
                 lastPercent = ReportProgress(incoming.Name, written, incoming.Size, outgoing: false, route, lastPercent);
             }
@@ -4739,6 +4796,25 @@ public sealed partial class P2PNetworkEngine : IDisposable
     }
 
     /// <summary>
+    /// Wi-Fi Direct 転送中、大容量 (既定 700 MiB 以上) または低速 (残り予測 10 分以上) の場合に既存 Wi-Fi を一時退避し、
+    /// 転送完了 (FILE_DONE) 後に自動再接続するコントローラーを作成する。LAN 経路では絶対に切断しない (null を返す)。
+    /// </summary>
+    private TransferWlanGuard.TransferController? BeginTransferWlanGuardIfEnabled(P2PLinkKind route, long size)
+    {
+        if (route != P2PLinkKind.WiFiDirect || !_networkSettings.WifiDirectAutoSuspendWlanEnabled || size <= 0)
+        {
+            return null;
+        }
+
+        return new TransferWlanGuard.TransferController(
+            enabled: true,
+            minFileBytes: _networkSettings.WifiDirectSuspendWlanMinFileBytes,
+            slowEtaMinutes: _networkSettings.WifiDirectSuspendWlanSlowEtaMinutes,
+            totalBytes: size,
+            log: ReportDiagnostic);
+    }
+
+    /// <summary>
     /// 超高速ターボか: Wi-Fi Direct を常時維持する経路 (IsFastRouteMode) で network.transfer_speed_mode = Turbo20M。
     /// 転送を始めるたびに読む (設定画面の [ 保存 ] で次の転送から反映)。
     /// </summary>
@@ -4756,10 +4832,26 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// <summary>今の転送速度モードのデータ接続のソケット バッファの大きさ。</summary>
     private int CurrentSocketBufferSize => IsTurboMode ? TurboSocketBufferSize : StableSocketBufferSize;
 
-    /// <summary>4 本並列転送時の 1 ストリームあたりのソケット バッファ (Stable 1 MiB / Turbo 2 MiB)。</summary>
+    /// <summary>4 本並列転送時の 1 ストリームあたりのソケット バッファ (LAN: Stable 1 MiB / Turbo 2 MiB)。</summary>
     private int CurrentParallelSocketBufferSize => IsTurboMode
         ? ParallelChunkTransferEngine.ParallelTurboSocketBufferBytes
         : ParallelChunkTransferEngine.ParallelStableSocketBufferBytes;
+
+    /// <summary>
+    /// 経路とストリーム本数に応じたデータ接続のソケットバッファサイズ。
+    /// Wi-Fi Direct では過剰な送信バッファによる Bufferbloat と終盤失速を抑えるため 512 KiB (Turbo 1 MiB) に抑える。
+    /// </summary>
+    private int CurrentDataSocketBufferSize(P2PLinkKind route, int streamCount)
+    {
+        if (route == P2PLinkKind.WiFiDirect)
+        {
+            return IsTurboMode
+                ? ParallelChunkTransferEngine.WifiDirectTurboSendBufferBytes
+                : ParallelChunkTransferEngine.WifiDirectStableSendBufferBytes;
+        }
+
+        return streamCount > 1 ? CurrentParallelSocketBufferSize : CurrentSocketBufferSize;
+    }
 
     /// <summary>経路と転送速度モードの表示 (ログ / カプセル): WFD (Stable) / WFD (Turbo) / LAN (Stable) / BT (Bluetooth)。</summary>
     public string DescribeRouteMode(P2PLinkKind route)
@@ -4873,10 +4965,9 @@ public sealed partial class P2PNetworkEngine : IDisposable
         var listener = new TcpListener(IPAddress.Any, _dataPort) { ExclusiveAddressUse = true };
         try
         {
-            // 受け付けたソケットへ引き継がれるよう、待ち受けの開始前に受信バッファを広げる (接続時の TCP ウィンドウ スケールに反映される)。
-            int bufferSize = CurrentSocketBufferSize;
-            listener.Server.ReceiveBufferSize = bufferSize;
-            listener.Server.SendBufferSize = bufferSize;
+            // Wi-Fi Direct では Windows の TCP Receive Window Auto-Tuning を有効維持するため、
+            // リスナー側で SO_RCVBUF を手動固定しない (SendBufferSize のみ既定より広げる)。
+            listener.Server.SendBufferSize = CurrentSocketBufferSize;
             listener.Start(DataListenBacklog);
             return listener;
         }
@@ -4934,7 +5025,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 IPAddress remote = NormalizeAddress(((IPEndPoint)client.Client.RemoteEndPoint!).Address);
                 if (remote.Equals(session.PeerAddress))
                 {
-                    ConfigureDataSocket(client, CurrentSocketBufferSize);
+                    ConfigureDataSocket(
+                        client,
+                        CurrentDataSocketBufferSize(session.Link, streamCount: 1),
+                        autoTuneReceive: session.Link == P2PLinkKind.WiFiDirect);
                     accepted = true;
                 }
                 else
@@ -5121,6 +5215,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(incoming.Size);
         // 受信の間だけ BLE の発信と受信を休ませる (同じ無線チップの電波の時間を Wi-Fi に譲る。finally で必ず再開する)。
         TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(incoming.Size);
+        TransferWlanGuard.TransferController? wlanGuard = BeginTransferWlanGuardIfEnabled(session.Link, incoming.Size);
         // 純粋な受信時間: 認証済みのデータ接続から本体を読み始めてから、末尾の SHA-256 のフレームを読み終えるまで (ディスクへの書き込みを含む)。
         TimeSpan wireDuration = TimeSpan.Zero;
         // 待ち時間の内訳 (socket_read_wait / disk_write_wait) と瞬間速度の最小 / 最大。
@@ -5144,7 +5239,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 // D-04: DisposeAsync の継続も UI スレッドへ戻さない。
                 await using (target.ConfigureAwait(false))
                 {
-                    await ReceiveToFileAsync(frameReader, target, hash, incoming, session.Link, cipher, stats, token).ConfigureAwait(false);
+                    await ReceiveToFileAsync(frameReader, target, hash, incoming, session.Link, cipher, stats, wlanGuard, wireStarted, token).ConfigureAwait(false);
                 }
 
                 // 末尾の SHA-256 も暗号化されたフレームで届く (認証タグの検証に加えた完全性の二重確認)。
@@ -5199,24 +5294,32 @@ public sealed partial class P2PNetworkEngine : IDisposable
         }
         finally
         {
-            radioFocus?.Dispose();
-            powerGuard?.Dispose();
-            boost?.Dispose();
             if (finalPath == null)
             {
                 P2PFileReceiver.TryDeleteFile(tempPath);
             }
         }
 
-        if (cancelled)
+        try
         {
-            return;
-        }
+            if (cancelled)
+            {
+                return;
+            }
 
-        P2PControlChannel? control = session.Control;
-        if (control != null)
+            P2PControlChannel? control = session.Control;
+            if (control != null)
+            {
+                await TryWriteLineAsync(control, finalPath != null ? CmdFileDone : CmdFileFail + ":" + failure, token).ConfigureAwait(false);
+            }
+        }
+        finally
         {
-            await TryWriteLineAsync(control, finalPath != null ? CmdFileDone : CmdFileFail + ":" + failure, token).ConfigureAwait(false);
+            // FILE_DONE / FILE_FAIL を相手へ送り終えてから、Wi-Fi 再接続・BLE 再開・電源モード復帰・EcoQoS 復帰を行う。
+            wlanGuard?.Dispose();
+            radioFocus?.Dispose();
+            powerGuard?.Dispose();
+            boost?.Dispose();
         }
 
         if (finalPath == null)
@@ -5584,7 +5687,13 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// TCP で接続する。dataSocket が true (TCP 50056 のデータ接続) なら、接続前に送受信バッファを広げる
     /// (SYN で通知する TCP ウィンドウ スケールに反映させるため)。
     /// </summary>
-    private static async Task<TcpClient?> TryConnectAsync(IPAddress address, int port, TimeSpan timeout, CancellationToken token, int dataSocketBufferSize = 0)
+    private static async Task<TcpClient?> TryConnectAsync(
+        IPAddress address,
+        int port,
+        TimeSpan timeout,
+        CancellationToken token,
+        int dataSocketBufferSize = 0,
+        bool autoTuneReceive = true)
     {
         var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -5593,7 +5702,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         {
             if (dataSocketBufferSize > 0)
             {
-                ConfigureDataSocket(client, dataSocketBufferSize);
+                ConfigureDataSocket(client, dataSocketBufferSize, autoTuneReceive);
             }
 
             await client.ConnectAsync(address, port, cts.Token).ConfigureAwait(false);
@@ -5616,11 +5725,18 @@ public sealed partial class P2PNetworkEngine : IDisposable
         }
     }
 
-    /// <summary>TCP 50056 のデータ接続の送受信バッファを広げ、Nagle を無効にする。</summary>
-    private static void ConfigureDataSocket(TcpClient client, int bufferSize)
+    /// <summary>
+    /// TCP 50056 のデータ接続のソケットバッファを設定し、Nagle を無効にする。
+    /// autoTuneReceive = true (Wi-Fi Direct 推奨) のときは SO_RCVBUF を手動固定せず、Windows の TCP Receive Window Auto-Tuning に任せる。
+    /// </summary>
+    private static void ConfigureDataSocket(TcpClient client, int bufferSize, bool autoTuneReceive = false)
     {
         client.SendBufferSize = bufferSize;
-        client.ReceiveBufferSize = bufferSize;
+        if (!autoTuneReceive)
+        {
+            client.ReceiveBufferSize = bufferSize;
+        }
+
         client.NoDelay = true;
     }
 
@@ -6149,6 +6265,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
     {
         BeginTcpTransfer(session);
         var clients = new List<TcpClient>(ParallelChunkTransferEngine.DefaultStreamCount);
+        EcoQos.TransferBoostScope? boost = null;
+        TransferPowerGuard.Scope? powerGuard = null;
+        TransferRadioFocusScope? radioFocus = null;
+        TransferWlanGuard.TransferController? wlanGuard = null;
         try
         {
             P2PControlChannel? control = session.Control;
@@ -6158,7 +6278,12 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 return SendOutcome.PathBroken;
             }
 
-            int requestedStreams = Math.Max(1, ParallelChunkTransferEngine.RecommendStreamCount(size, 0, ChunkSize));
+            int requestedStreams = Math.Max(1, ParallelChunkTransferEngine.RecommendStreamCountForLink(
+                size,
+                isWiFiDirect: session.Link == P2PLinkKind.WiFiDirect,
+                isTurbo: IsTurboMode,
+                resumeOffset: 0,
+                chunkSize: ChunkSize));
             string offerLine = CmdFileResume + P2PWireProtocol.FormatFileResumeOffer(transferId, requestedStreams, size, fileSha256, wireName);
 
             var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -6211,7 +6336,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
             var stats = new TransferStats();
             if (acceptedStreams > 0 && resumeOffset < size)
             {
-                int perStreamBuffer = acceptedStreams > 1 ? CurrentParallelSocketBufferSize : CurrentSocketBufferSize;
+                bool isWfd = session.Link == P2PLinkKind.WiFiDirect;
+                int perStreamBuffer = CurrentDataSocketBufferSize(session.Link, acceptedStreams);
                 var streamList = new List<(Stream Stream, byte[] Key, int StreamIndex)>(acceptedStreams);
                 byte[] authPlain = new byte[ParallelChunkTransferEngine.Data2AuthPlainSize];
                 byte[] authFrame = new byte[ParallelChunkTransferEngine.Data2AuthPlainSize + E2ee.FrameOverhead];
@@ -6219,14 +6345,23 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
                 try
                 {
-                    using EcoQos.TransferBoostScope? boost = BeginTransferBoostIfEnabled();
-                    using TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(size);
-                    using TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(size);
+                    // 受信側の完了応答 (FILE_DONE) が返るまで、カーネル送信バッファに残ったデータの送出と
+                    // 制御チャネルの完了通知を守るため、外側の finally で解放する。
+                    boost = BeginTransferBoostIfEnabled();
+                    powerGuard = BeginTransferPowerGuardIfEnabled(size);
+                    radioFocus = BeginTransferRadioFocus(size);
+                    wlanGuard = BeginTransferWlanGuardIfEnabled(session.Link, size);
 
                     long wireStarted = Stopwatch.GetTimestamp();
                     for (int s = 0; s < acceptedStreams; s++)
                     {
-                        TcpClient? client = await TryConnectAsync(address, _dataPort, HandshakeTimeout, token, dataSocketBufferSize: perStreamBuffer).ConfigureAwait(false);
+                        TcpClient? client = await TryConnectAsync(
+                            address,
+                            _dataPort,
+                            HandshakeTimeout,
+                            token,
+                            dataSocketBufferSize: perStreamBuffer,
+                            autoTuneReceive: isWfd).ConfigureAwait(false);
                         if (client == null)
                         {
                             failure.Set(TransferFailureKind.DataPortUnreachable,
@@ -6266,6 +6401,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                         streamList,
                         bytes =>
                         {
+                            wlanGuard?.EvaluateProgress(bytes, Stopwatch.GetElapsedTime(wireStarted));
                             lock (progressGate)
                             {
                                 lastPercent = ReportProgress(wireName, bytes, size, outgoing: true, activeRoute, lastPercent);
@@ -6359,6 +6495,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 clients[i].Dispose();
             }
 
+            wlanGuard?.Dispose();
+            radioFocus?.Dispose();
+            powerGuard?.Dispose();
+            boost?.Dispose();
             EndTcpTransfer(session);
         }
     }
@@ -6438,7 +6578,12 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 resumeOffset = 0;
             }
 
-            int recommended = ParallelChunkTransferEngine.RecommendStreamCount(size, resumeOffset, ChunkSize);
+            int recommended = ParallelChunkTransferEngine.RecommendStreamCountForLink(
+                size,
+                isWiFiDirect: session.Link == P2PLinkKind.WiFiDirect,
+                isTurbo: IsTurboMode,
+                resumeOffset: resumeOffset,
+                chunkSize: ChunkSize);
             int acceptedStreams = recommended == 0 ? 0 : Math.Clamp(Math.Min(requestedStreams, recommended), 1, ParallelChunkTransferEngine.DefaultStreamCount);
 
             if (acceptedStreams == 0)
@@ -6484,6 +6629,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         EcoQos.TransferBoostScope? boost = BeginTransferBoostIfEnabled();
         TransferPowerGuard.Scope? powerGuard = BeginTransferPowerGuardIfEnabled(incoming.Size);
         TransferRadioFocusScope? radioFocus = BeginTransferRadioFocus(incoming.Size);
+        TransferWlanGuard.TransferController? wlanGuard = BeginTransferWlanGuardIfEnabled(session.Link, incoming.Size);
         var streamEntries = new List<(Stream Stream, byte[] Key, int StreamIndex)>(incoming.AcceptedStreams);
         bool keepPartialForResume = false;
         try
@@ -6500,10 +6646,11 @@ public sealed partial class P2PNetworkEngine : IDisposable
             Interlocked.CompareExchange(ref session.PendingParallelIncoming, null, incoming);
 
             (TcpClient Client, byte[] Salt, int StreamIndex)[] accepted = incoming.GetAcceptedSnapshot();
-            int perStreamBuf = accepted.Length > 1 ? CurrentParallelSocketBufferSize : CurrentSocketBufferSize;
+            bool isWfd = session.Link == P2PLinkKind.WiFiDirect;
+            int perStreamBuf = CurrentDataSocketBufferSize(session.Link, accepted.Length);
             for (int i = 0; i < accepted.Length; i++)
             {
-                ConfigureDataSocket(accepted[i].Client, perStreamBuf);
+                ConfigureDataSocket(accepted[i].Client, perStreamBuf, autoTuneReceive: isWfd);
                 if (i == 0)
                 {
                     ReportDiagnostic("[ INFO ] XFER path: " + DescribeTransferPath(session.Link, accepted[i].Client.Client) + $" x{accepted.Length} stream(s)");
@@ -6528,6 +6675,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 DataStallTimeout,
                 bytes =>
                 {
+                    wlanGuard?.EvaluateProgress(bytes, Stopwatch.GetElapsedTime(wireStarted));
                     lock (progressGate)
                     {
                         lastPercent = ReportProgress(incoming.Name, bytes, incoming.Size, outgoing: false, activeRoute, lastPercent);
@@ -6574,6 +6722,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
             }
 
             incoming.DisposeClients();
+            wlanGuard?.Dispose();
             radioFocus?.Dispose();
             powerGuard?.Dispose();
             boost?.Dispose();

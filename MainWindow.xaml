@@ -386,7 +386,8 @@
                                 <TextBlock x:Name="FileCardNameText" Style="{StaticResource TextBase}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource BrushText}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock x:Name="FileCardInfoText" Style="{StaticResource TextDim}" Margin="0,2,0,0" />
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                                    <Button Content="開く" Style="{StaticResource PrimaryButton}" FontSize="13.5" Height="32" Padding="16,0" Click="FileCardOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
+                                    <Button x:Name="FileCardExtractButton" Content="解凍して開く" Style="{StaticResource PrimaryButton}" FontSize="13.5" Height="32" Padding="14,0" Visibility="Collapsed" Click="FileCardExtractButton_Click" ToolTip="受信した ZIP ファイルを同じフォルダへ解凍して開く" />
+                                    <Button x:Name="FileCardOpenButton" Content="開く" Style="{StaticResource PrimaryButton}" FontSize="13.5" Height="32" Padding="16,0" Click="FileCardOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
                                     <Button Content="保存先を表示" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="FileCardShowButton_Click" ToolTip="保存先のフォルダでこのファイルの位置をフォルダ表示で開く" />
                                     <Button Content="閉じる" Style="{StaticResource ChromeButton}" FontSize="13.5" Height="32" Padding="14,0" Click="FileCardCloseButton_Click" ToolTip="このカードを閉じる" />
                                 </StackPanel>
@@ -1195,6 +1196,20 @@
                                 <Border Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● 大容量転送時の Wi-Fi 一時退避 (自動再接続)" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で次の転送から反映" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsWlanSuspendOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsWlanSuspendButton_Click" ToolTip="ON: Wi-Fi Direct で 700 MB 以上の転送、または残り 10 分以上かかると予測される低速転送の間だけ通常の Wi-Fi 接続を一時切断して無線を専有し、転送完了後に元の Wi-Fi へ自動再接続します。" />
+                                            <Button x:Name="SettingsWlanSuspendOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsWlanSuspendButton_Click" ToolTip="OFF: 大容量・低速転送中でも通常の Wi-Fi 接続を維持します (Wi-Fi Direct と異バンド共存時は速度が落ちる場合があります)。" />
+                                        </UniformGrid>
+                                        <TextBlock Text="ON: Wi-Fi Direct で 700 MB 以上、または残り 10 分超と予測される転送の間だけ通常の Wi-Fi を一時切断して異バンド競合 (MCC) を回避し、完了後に自動で元の Wi-Fi へ再接続します (LAN 経路時は切断しません)。OFF: 通常の Wi-Fi を維持します。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● ブロードキャスト送信" Style="{StaticResource SettingsCardTitle}" />
                                             <TextBlock Text="「保存」 で反映" Style="{StaticResource SettingsCardHint}" />
                                         </StackPanel>
@@ -1587,6 +1602,7 @@
                         BorderThickness="1">
                     <DockPanel LastChildFill="True">
                         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,2,0,0">
+                            <Button x:Name="HudReceivedExtractButton" Content="解凍" Style="{StaticResource ChromeButton}" FontSize="11" Height="22" Padding="7,0" MinWidth="0" Margin="2,0" Foreground="{DynamicResource BrushLinked}" Visibility="Collapsed" Click="ReceivedExtractButton_Click" ToolTip="受信した ZIP ファイルを解凍してフォルダを開く" />
                             <Button Content="開く" Style="{StaticResource ChromeButton}" FontSize="11" Height="22" Padding="7,0" MinWidth="0" Margin="2,0" Foreground="{DynamicResource BrushLinked}" Click="ReceivedOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
                             <Button Content="フォルダ" Style="{StaticResource ChromeButton}" FontSize="11" Height="22" Padding="7,0" MinWidth="0" Margin="2,0" Click="ReceivedShowButton_Click" ToolTip="保存先のフォルダをエクスプローラーで表示 (このファイルを選択した状態)" />
                             <Button Content="閉じる" Style="{StaticResource ChromeButton}" FontSize="11" Height="22" Padding="7,0" MinWidth="0" Margin="2,0" Click="ReceivedCloseButton_Click" ToolTip="このカードを閉じる" />
@@ -1879,6 +1895,7 @@
                             </Grid>
                         </Border>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="CapsuleReceivedExtractButton" Content="解凍" Style="{StaticResource ChromeButton}" FontSize="11" Height="24" Padding="7,0" MinWidth="0" Margin="2,0" Foreground="{DynamicResource BrushLinked}" Visibility="Collapsed" Click="ReceivedExtractButton_Click" ToolTip="受信した ZIP ファイルを解凍してフォルダを開く" />
                             <Button Content="開く" Style="{StaticResource ChromeButton}" FontSize="11" Height="24" Padding="7,0" MinWidth="0" Margin="2,0" Foreground="{DynamicResource BrushLinked}" Click="ReceivedOpenButton_Click" ToolTip="受信したファイルを既定のアプリで開く" />
                             <Button Content="フォルダ" Style="{StaticResource ChromeButton}" FontSize="11" Height="24" Padding="7,0" MinWidth="0" Margin="2,0" Click="ReceivedShowButton_Click" ToolTip="保存先のフォルダをエクスプローラーで表示 (このファイルを選択した状態)" />
                             <Button Content="閉じる" Style="{StaticResource ChromeButton}" FontSize="11" Height="24" Padding="7,0" MinWidth="0" Margin="2,0" Click="ReceivedCloseButton_Click" ToolTip="このカードを閉じる" />

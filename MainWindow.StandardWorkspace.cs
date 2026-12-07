@@ -269,9 +269,12 @@ public partial class MainWindow
         LiveTransferFileText.Text = progress.FileName;
         LiveTransferSpeedText.Text = string.IsNullOrEmpty(_xferRateText) ? "-- MB/s" : _xferRateText;
         LiveTransferProgressBar.Value = pct;
+        string liveEta = !done && _xferEtaText.Length > 0
+            ? "   " + _xferEtaText + (_xferEtaClockText.Length > 0 ? " (" + _xferEtaClockText + ")" : "")
+            : "";
         LiveTransferDetailText.Text = done
             ? $"完了  {P2PNetworkEngine.FormatBytes(progress.Total)} (100 %)"
-            : $"{pct:0.0} %   {P2PNetworkEngine.FormatBytes(progress.Transferred)} / {P2PNetworkEngine.FormatBytes(progress.Total)}";
+            : $"{pct:0.0} %   {P2PNetworkEngine.FormatBytes(progress.Transferred)} / {P2PNetworkEngine.FormatBytes(progress.Total)}{liveEta}";
 
         WorkspaceLiveTransferPanel.Visibility = Visibility.Visible;
         WorkspaceContentGrid.Visibility = Visibility.Collapsed;

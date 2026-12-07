@@ -80,35 +80,60 @@ public partial class MainWindow
         string? tempZip = null;
         try
         {
-            string sourceToEncrypt;
-            if (items.Length > 1 || isFolder)
+            SmartZipPolicy.ZipDecision decision = await Task.Run(() => SmartZipPolicy.Decide(items)).ConfigureAwait(true);
+            long totalSize = 0;
+            string lastBoxName = "";
+            string displayLabel = "";
+
+            if (decision.ShouldZip)
             {
-                string baseName = items.Length > 1
-                    ? "1210_bundle_" + DateTime.Now.ToString("yyyyMMdd_HHmmss")
-                    : Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                tempZip = Path.Combine(Path.GetTempPath(), baseName + "_" + Guid.NewGuid().ToString("N")[..6] + ".zip");
+                string stem = Path.GetFileNameWithoutExtension(decision.SuggestedZipName);
+                if (string.IsNullOrWhiteSpace(stem))
+                {
+                    stem = "1210_bundle_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                }
+
+                tempZip = Path.Combine(Path.GetTempPath(), stem + "_" + Guid.NewGuid().ToString("N")[..6] + ".zip");
+                AppendEvent("[ INFO ] SHARED BOX auto-zip (" + decision.Reason + ") -> " + decision.SuggestedZipName);
                 await Task.Run(() => CreateZipArchive(items, path, isFolder, tempZip)).ConfigureAwait(true);
-                sourceToEncrypt = tempZip;
+
+                _throwProgress = 0.6;
+                UpdateDeckStatus();
+
+                string outBoxPath = await _sharedBox.SendFileAsync(tempZip).ConfigureAwait(true);
+                totalSize = new FileInfo(tempZip).Length;
+                lastBoxName = Path.GetFileName(outBoxPath);
+                displayLabel = Path.GetFileName(tempZip);
             }
             else
             {
-                sourceToEncrypt = path;
+                AppendEvent("[ INFO ] SHARED BOX direct (" + decision.Reason + ", " + items.Length + " file(s))");
+                for (int i = 0; i < items.Length; i++)
+                {
+                    string file = items[i];
+                    if (!File.Exists(file))
+                    {
+                        continue;
+                    }
+
+                    _throwProgress = 0.2 + (0.7 * (i + 1) / Math.Max(1, items.Length));
+                    UpdateDeckStatus();
+
+                    string outBoxPath = await _sharedBox.SendFileAsync(file).ConfigureAwait(true);
+                    totalSize += new FileInfo(file).Length;
+                    lastBoxName = Path.GetFileName(outBoxPath);
+                    displayLabel = items.Length == 1 ? Path.GetFileName(file) : items.Length + " ファイル";
+                }
             }
 
-            _throwProgress = 0.6;
-            UpdateDeckStatus();
-
-            string outBoxPath = await _sharedBox.SendFileAsync(sourceToEncrypt).ConfigureAwait(true);
-            long size = new FileInfo(sourceToEncrypt).Length;
-
             _lastSendRoute = RouteLabel(P2PLinkKind.SharedBox);
-            _lastSendSummary = Path.GetFileName(outBoxPath);
-            RecordHistoryFileSend(items, "共有フォルダ (BOX)", size, _lastSendRoute, succeeded: true);
+            _lastSendSummary = lastBoxName;
+            RecordHistoryFileSend(items, "共有フォルダ (BOX)", totalSize, _lastSendRoute, succeeded: true);
 
             _throwDone = true;
             _throwProgress = 1.0;
-            StatusBarText.Text = "[ OK ] 共有フォルダへ暗号化送信しました (" + Path.GetFileName(sourceToEncrypt) + ")";
-            AppendEvent("[ OK ] SHARED BOX sent: " + Path.GetFileName(outBoxPath));
+            StatusBarText.Text = "[ OK ] 共有フォルダへ暗号化送信しました (" + displayLabel + ")";
+            AppendEvent("[ OK ] SHARED BOX sent: " + lastBoxName);
         }
         catch (Exception ex)
         {

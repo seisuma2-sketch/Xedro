@@ -67,8 +67,9 @@ public partial class App : Application
             EcoQosStatus = EcoQos.ApplyToCurrentProcess();
             // 利用者の settings.json は AppPaths.DataDirectory に置く (Velopack の更新で消えないように。仕様書 8.2)。
             AppPaths.EnsureUserSettings();
-            // 前回の転送中に異常終了して、電源モードオーバーレイを最大パフォーマンスにしたまま残っていれば元へ戻す。
+            // 前回の転送中に異常終了して、電源モードオーバーレイや一時退避した Wi-Fi が残っていれば元へ戻す。
             PowerOverlayRestoreMessage = TransferPowerGuard.RestorePendingAtStartup();
+            _ = TransferWlanGuard.RestorePendingAtStartup();
             Settings = AppSettings.Load(AppPaths.SettingsPath);
             // 前の版の settings.json なら、版ごとの既定値の変更 (1.2.9: 受信の保存先をダウンロード フォルダへ) を 1 回だけ当てはめる。
             Settings.MigrateFromOlderVersion(AppPaths.SettingsPath, AppVersion.Current);

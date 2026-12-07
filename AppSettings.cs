@@ -274,6 +274,9 @@ public sealed class AppSettings
             n.WifiDirectIdleTeardownSeconds = Clamp(inn.WifiDirectIdleTeardownSeconds, 0.0, 86400.0, n.WifiDirectIdleTeardownSeconds);
             n.BluetoothEstimatedBytesPerSecond = Clamp(inn.BluetoothEstimatedBytesPerSecond, 1000.0, 10000000.0, n.BluetoothEstimatedBytesPerSecond);
             n.TransferBoostEnabled = inn.TransferBoostEnabled;
+            n.WifiDirectAutoSuspendWlanEnabled = inn.WifiDirectAutoSuspendWlanEnabled;
+            n.WifiDirectSuspendWlanMinFileBytes = (long)Clamp(inn.WifiDirectSuspendWlanMinFileBytes, 0.0, 1099511627776.0, n.WifiDirectSuspendWlanMinFileBytes);
+            n.WifiDirectSuspendWlanSlowEtaMinutes = Clamp(inn.WifiDirectSuspendWlanSlowEtaMinutes, 1.0, 1440.0, n.WifiDirectSuspendWlanSlowEtaMinutes);
         }
 
         // 電力の推定値とログの有無 / 間隔 (ログのファイル名と上限は取り込まない)。
@@ -533,6 +536,15 @@ public sealed class NetworkSettings
     /// 試みるか (既定 true)。OFF にするとオーバーレイの確認・昇格を行わない (システムの電源要求 PowerRequestSystemRequired のみ維持)。
     /// </summary>
     public bool PowerOverlayBoostEnabled { get; set; } = true;
+    /// <summary>
+    /// Wi-Fi Direct での大容量転送 (既定 700 MiB 以上) または低速により残り 10 分超と予測される転送時に、
+    /// 既存 Wi-Fi (AP 接続) を一時切断して異バンド時分割 (MCC) を回避し、転送完了後に自動再接続するか (既定 true)。
+    /// </summary>
+    public bool WifiDirectAutoSuspendWlanEnabled { get; set; } = true;
+    /// <summary>Wi-Fi Direct 転送開始と同時に既存 Wi-Fi を一時退避するファイルサイズの下限 (既定 700 MiB)。</summary>
+    public long WifiDirectSuspendWlanMinFileBytes { get; set; } = TransferWlanGuard.DefaultMinFileBytes;
+    /// <summary>Wi-Fi Direct 転送中に残り所要時間の予測がこの分数以上になったら既存 Wi-Fi を動的退避する (既定 10 分)。</summary>
+    public double WifiDirectSuspendWlanSlowEtaMinutes { get; set; } = TransferWlanGuard.DefaultSlowEtaMinutes;
     /// <summary>
     /// Wi-Fi Direct を常時維持する経路 (wifi_direct_enabled = true かつ wifi_direct_idle_teardown_seconds &lt;= 0) の転送速度モード
     /// (TransferSpeedModes。既定 Stable10M)。どちらのモードも Wi-Fi Direct / LAN に切り替えられなければファイルを送らない

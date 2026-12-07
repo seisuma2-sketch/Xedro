@@ -830,4 +830,55 @@ public sealed class SchoolWifiAndSecurityUpgradeTests : IDisposable
             BytesWritten += count;
         }
     }
+
+    [Fact]
+    public void RecommendStreamCountForLink_LimitsWifiDirectAndKeepsLanParallel()
+    {
+        const long size100MiB = 100L * 1024 * 1024;
+        const long size1MiB = 1L * 1024 * 1024;
+
+        Assert.Equal(1, ParallelChunkTransferEngine.RecommendStreamCountForLink(size100MiB, isWiFiDirect: true, isTurbo: false));
+        Assert.Equal(2, ParallelChunkTransferEngine.RecommendStreamCountForLink(size100MiB, isWiFiDirect: true, isTurbo: true));
+        Assert.Equal(4, ParallelChunkTransferEngine.RecommendStreamCountForLink(size100MiB, isWiFiDirect: false, isTurbo: false));
+        Assert.Equal(1, ParallelChunkTransferEngine.RecommendStreamCountForLink(size1MiB, isWiFiDirect: false, isTurbo: true));
+        Assert.Equal(0, ParallelChunkTransferEngine.RecommendStreamCountForLink(0, isWiFiDirect: true, isTurbo: false));
+    }
+
+    [Fact]
+    public void TransferWlanGuard_UpfrontThreshold_700MiB()
+    {
+        const long size699MiB = 699L * 1024 * 1024;
+        const long size700MiB = 700L * 1024 * 1024;
+
+        Assert.False(TransferWlanGuard.ShouldSuspendUpfront(size699MiB, enabled: true));
+        Assert.True(TransferWlanGuard.ShouldSuspendUpfront(size700MiB, enabled: true));
+        Assert.False(TransferWlanGuard.ShouldSuspendUpfront(size700MiB, enabled: false));
+    }
+
+    [Fact]
+    public void TransferWlanGuard_DynamicEtaThreshold_10Minutes()
+    {
+        const long total600MiB = 600L * 1024 * 1024;
+        const long sent5MiB = 5L * 1024 * 1024;
+        const long sent50MiB = 50L * 1024 * 1024;
+
+        // 8 秒未満は判定しない
+        Assert.False(TransferWlanGuard.ShouldSuspendDynamically(total600MiB, sent5MiB, TimeSpan.FromSeconds(5), enabled: true));
+        // 10 秒で 5 MiB (0.5 MiB/s) -> 残り 595 MiB ≒ 19.8 分 >= 10 分 -> 発動
+        Assert.True(TransferWlanGuard.ShouldSuspendDynamically(total600MiB, sent5MiB, TimeSpan.FromSeconds(10), enabled: true));
+        // 10 秒で 50 MiB (5.0 MiB/s) -> 残り 550 MiB ≒ 1.8 分 < 10 分 -> 発動しない
+        Assert.False(TransferWlanGuard.ShouldSuspendDynamically(total600MiB, sent50MiB, TimeSpan.FromSeconds(10), enabled: true));
+        // 無効時は発動しない
+        Assert.False(TransferWlanGuard.ShouldSuspendDynamically(total600MiB, sent5MiB, TimeSpan.FromSeconds(10), enabled: false));
+    }
+
+    [Fact]
+    public void FormatEtaRemaining_FormatsSecondsMinutesAndHours()
+    {
+        Assert.Equal("まもなく完了", MainWindow.FormatEtaRemaining(0.4));
+        Assert.Equal("残り 15秒", MainWindow.FormatEtaRemaining(14.2));
+        Assert.Equal("残り 2分10秒", MainWindow.FormatEtaRemaining(130.0));
+        Assert.Equal("残り 1時間05分", MainWindow.FormatEtaRemaining(3900.0));
+        Assert.Equal("", MainWindow.FormatEtaRemaining(-1.0));
+    }
 }

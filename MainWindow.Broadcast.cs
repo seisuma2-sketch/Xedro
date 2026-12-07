@@ -344,9 +344,7 @@ public partial class MainWindow
                 }
             }
 
-            bool sent = items.Length > 1
-                ? await _p2p.SendBundleAsync(items, token)
-                : isFolder ? await _p2p.SendFolderAsync(path, token) : await _p2p.SendFileAsync(path, token);
+            bool sent = await _p2p.SendSmartAsync(items, token);
             token.ThrowIfCancellationRequested();
             AppendEvent(sent
                 ? "[ OK ] BROADCAST sent to " + name + " (" + _broadcastIndex.ToString(CultureInfo.InvariantCulture) + "/" + _broadcastTotal.ToString(CultureInfo.InvariantCulture) + ")"

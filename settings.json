@@ -1,7 +1,7 @@
 {
   "application": {
     "name": "1210M14R10",
-    "version": "1.7.8",
+    "version": "1.7.9",
     "log_level": "INFO"
   },
   "update": {
@@ -30,6 +30,9 @@
     "broadcast_mode_enabled": false,
     "transfer_boost_enabled": true,
     "power_overlay_boost_enabled": true,
+    "wifi_direct_auto_suspend_wlan_enabled": true,
+    "wifi_direct_suspend_wlan_min_file_bytes": 734003200,
+    "wifi_direct_suspend_wlan_slow_eta_minutes": 10.0,
     "transfer_speed_mode": "Stable10M"
   },
   "vision": {

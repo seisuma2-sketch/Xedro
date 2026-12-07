@@ -284,10 +284,18 @@ internal sealed class SegmentTracker
 internal static class ParallelChunkTransferEngine
 {
     public const int DefaultStreamCount = 4;
+    /// <summary>Wi-Fi Direct (安定モード) での推奨ストリーム本数 (半二重無線・MCC 下での再送競合と Bufferbloat を防ぐため 1 本)。</summary>
+    public const int WifiDirectStableStreamCount = 1;
+    /// <summary>Wi-Fi Direct (ターボモード) での最大ストリーム本数 (最大 2 本に制限)。</summary>
+    public const int WifiDirectTurboStreamCount = 2;
     public const int DefaultChunkSize = 262144; // 256 KiB
-    public const long MinParallelFileBytes = 2L * 1024 * 1024; // 2 MiB 以上で 4 本並列
-    public const int ParallelStableSocketBufferBytes = 1024 * 1024; // 1 MiB / 本 (4 本合計 4 MiB)
-    public const int ParallelTurboSocketBufferBytes = 2 * 1024 * 1024; // 2 MiB / 本 (4 本合計 8 MiB)
+    public const long MinParallelFileBytes = 2L * 1024 * 1024; // 2 MiB 以上で並列化対象
+    public const int ParallelStableSocketBufferBytes = 1024 * 1024; // LAN 並列: 1 MiB / 本 (4 本合計 4 MiB)
+    public const int ParallelTurboSocketBufferBytes = 2 * 1024 * 1024; // LAN 並列 Turbo: 2 MiB / 本 (4 本合計 8 MiB)
+    /// <summary>Wi-Fi Direct (安定モード) の送信ソケットバッファ (512 KiB。過剰な滞留による Bufferbloat と終盤失速を抑える)。</summary>
+    public const int WifiDirectStableSendBufferBytes = 512 * 1024;
+    /// <summary>Wi-Fi Direct (ターボモード) の送信ソケットバッファ (1 MiB)。</summary>
+    public const int WifiDirectTurboSendBufferBytes = 1024 * 1024;
 
     /// <summary>セグメントヘッダー長: [8B BE fileOffset][4B BE plainLen] (そのまま AES-GCM の AAD として使用する)。</summary>
     public const int SegmentHeaderBytes = sizeof(ulong) + sizeof(int);
@@ -301,8 +309,18 @@ internal static class ParallelChunkTransferEngine
 
     private static readonly byte[] s_streamKeyInfoPrefix = Encoding.ASCII.GetBytes("1210M14R10 DATA2 stream v1:");
 
-    /// <summary>ファイルサイズと再開位置から最適なストリーム本数 (1 - 4) を決める。</summary>
+    /// <summary>ファイルサイズと再開位置から最適なストリーム本数 (1 - 4) を決める (LAN 向けの既定上限)。</summary>
     public static int RecommendStreamCount(long totalBytes, long resumeOffset = 0, int chunkSize = DefaultChunkSize)
+    {
+        return RecommendStreamCountForLink(totalBytes, isWiFiDirect: false, isTurbo: false, resumeOffset, chunkSize);
+    }
+
+    /// <summary>
+    /// 経路種別 (Wi-Fi Direct / LAN) と転送モードに応じた最適なストリーム本数を決める。
+    /// Wi-Fi Direct では半二重無線・MCC 時の再送競合と Bufferbloat を避けるため安定 1 本・ターボ最大 2 本に制限し、
+    /// LAN TCP では従来どおり最大 4 本まで並列化する。
+    /// </summary>
+    public static int RecommendStreamCountForLink(long totalBytes, bool isWiFiDirect, bool isTurbo, long resumeOffset = 0, int chunkSize = DefaultChunkSize)
     {
         long remaining = Math.Max(0, totalBytes - Math.Max(0, resumeOffset));
         if (remaining <= 0)
@@ -315,8 +333,11 @@ internal static class ParallelChunkTransferEngine
             return 1;
         }
 
+        int maxStreams = isWiFiDirect
+            ? (isTurbo ? WifiDirectTurboStreamCount : WifiDirectStableStreamCount)
+            : DefaultStreamCount;
         long segments = (remaining + chunkSize - 1) / chunkSize;
-        return (int)Math.Clamp(segments, 1, DefaultStreamCount);
+        return (int)Math.Clamp(segments, 1, maxStreams);
     }
 
     /// <summary>DATA2 認証フレームの平文 (33 バイト) を組み立てる。</summary>

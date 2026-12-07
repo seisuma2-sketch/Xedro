@@ -1102,9 +1102,10 @@ public partial class MainWindow : Window
         // 経路と転送速度モード (WFD (Stable) / WFD (Turbo) / BT (Bluetooth)) を明示する。
         string route = _p2p.DescribeRouteMode(progress.Route);
         bool done = progress.Transferred >= progress.Total;
+        string etaSegment = !done && _xferEtaText.Length > 0 ? "  " + _xferEtaText : "";
         TransferText.Text = done
             ? $"転送: [ OK ] {direction} via {route}  {progress.FileName}  {P2PNetworkEngine.FormatBytes(progress.Total)}"
-            : $"転送: ● {direction} via {route}  {progress.Transferred * 100 / progress.Total,3} %  {P2PNetworkEngine.FormatBytes(progress.Transferred)} / {P2PNetworkEngine.FormatBytes(progress.Total)}  {progress.FileName}";
+            : $"転送: ● {direction} via {route}  {progress.Transferred * 100 / progress.Total,3} %  {P2PNetworkEngine.FormatBytes(progress.Transferred)} / {P2PNetworkEngine.FormatBytes(progress.Total)}{etaSegment}  {progress.FileName}";
         if (!progress.Outgoing)
         {
             // 受信進捗も ThreeRingHud の THROW リングに表示する。
@@ -1246,6 +1247,9 @@ public partial class MainWindow : Window
         _fileCardPath = args.FilePath;
         FileCardNameText.Text = Path.GetFileName(args.FilePath);
         FileCardInfoText.Text = P2PNetworkEngine.FormatBytes(args.Size) + "  FROM " + args.PeerName + "  VIA " + RouteLabel(args.Route) + "  -> " + ReceivedFolderLabelFor(args.FilePath);
+        bool isZip = IsZipFile(args.FilePath);
+        FileCardExtractButton.Visibility = isZip ? Visibility.Visible : Visibility.Collapsed;
+        FileCardOpenButton.Style = (Style)FindResource(isZip ? "ChromeButton" : "PrimaryButton");
         // フォトビューアーは本体全面を覆うため、カードを見せるために閉じる。
         CloseReceivedPhoto();
         FileReceivedCard.Visibility = Visibility.Visible;
@@ -1253,18 +1257,25 @@ public partial class MainWindow : Window
         AppendEvent("[ OK ] FILE CARD " + FileCardNameText.Text + " <- " + args.PeerName);
     }
 
+    private void CloseFileReceivedCard()
+    {
+        FileReceivedCard.Visibility = Visibility.Collapsed;
+        _fileCardPath = null;
+    }
+
     private void FileCardShowButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_fileCardPath != null)
+        string? path = _fileCardPath;
+        CloseFileReceivedCard();
+        if (path != null)
         {
-            ShowInFolder(_fileCardPath);
+            ShowInFolder(path);
         }
     }
 
     private void FileCardCloseButton_Click(object sender, RoutedEventArgs e)
     {
-        FileReceivedCard.Visibility = Visibility.Collapsed;
-        _fileCardPath = null;
+        CloseFileReceivedCard();
     }
 
     /// <summary>カード上のクリックが下のレーダー (クリックでカメラ起床) へ伝わらないようにする (受信側ではカメラを起こさない)。</summary>
@@ -1276,6 +1287,7 @@ public partial class MainWindow : Window
     private void PhotoViewerShowButton_Click(object sender, RoutedEventArgs e)
     {
         string path = PhotoViewerPathText.Text;
+        CloseReceivedPhoto();
         if (path.Length > 0)
         {
             ShowInFolder(path);
@@ -1289,7 +1301,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowInFolder(string path)
     {
-        string target = File.Exists(path) ? path : _p2p.ReceivedDirectory;
+        string target = (File.Exists(path) || Directory.Exists(path)) ? path : _p2p.ReceivedDirectory;
         IntPtr pidl = NativeMethods.ILCreateFromPathW(target);
         if (pidl == IntPtr.Zero)
         {
