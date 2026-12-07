@@ -198,4 +198,67 @@ public sealed class SmartZipPolicyTests : IDisposable
         Assert.True(File.Exists(Path.Combine(result.OutputDirectory, "safe.txt")));
         Assert.False(File.Exists(escapedPath));
     }
+
+    [Fact]
+    public void ExtractZipSafely_ReportsProgressFromStartToCompletion()
+    {
+        string zipPath = Path.Combine(_tempDir, "progress.zip");
+        using (ZipArchive archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                ZipArchiveEntry e = archive.CreateEntry("file" + i + ".txt");
+                using var sw = new StreamWriter(e.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                sw.Write(new string('Z', 4096));
+            }
+        }
+
+        int calls = 0;
+        int lastExtracted = -1;
+        int lastTotal = -1;
+        long lastWritten = -1;
+        long lastTotalBytes = -1;
+
+        SmartZipPolicy.ZipExtractResult result = SmartZipPolicy.ExtractZipSafely(
+            zipPath,
+            onProgress: (extracted, total, written, totalBytes) =>
+            {
+                calls++;
+                lastExtracted = extracted;
+                lastTotal = total;
+                lastWritten = written;
+                lastTotalBytes = totalBytes;
+            });
+
+        Assert.Equal(3, result.ExtractedFiles);
+        Assert.True(calls >= 2);
+        Assert.Equal(3, lastExtracted);
+        Assert.Equal(3, lastTotal);
+        Assert.Equal(3 * 4096, lastWritten);
+        Assert.Equal(3 * 4096, lastTotalBytes);
+    }
+
+    [Fact]
+    public void UiSettings_ZipExtractLoadingEnabled_DefaultsTrueAndRoundTrips()
+    {
+        var defaults = new AppSettings();
+        Assert.True(defaults.Ui.ZipExtractLoadingEnabled);
+
+        defaults.Ui.ZipExtractLoadingEnabled = false;
+        string settingsPath = Path.Combine(_tempDir, "settings_test.json");
+        Assert.True(defaults.TrySave(settingsPath, out _));
+
+        AppSettings reloaded = AppSettings.Load(settingsPath);
+        Assert.False(reloaded.Ui.ZipExtractLoadingEnabled);
+    }
+
+    [Fact]
+    public void SettingsSearch_MatchesDirectAndHiraganaAliases()
+    {
+        const string card = "ZIP 解凍中のローディングアニメーションを表示 Wi-Fi Direct";
+        Assert.True(MainWindow.MatchesAllSearchTerms(card, new[] { "zip", "ローディング" }));
+        Assert.True(MainWindow.MatchesAllSearchTerms(card, new[] { "じっぷ" }));
+        Assert.True(MainWindow.MatchesAllSearchTerms(card, new[] { "わいふぁい" }));
+        Assert.False(MainWindow.MatchesAllSearchTerms(card, new[] { "カメラ" }));
+    }
 }

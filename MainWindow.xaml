@@ -862,9 +862,55 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- 左ペイン: カテゴリ一覧 -->
+                            <!-- 左ペイン: 検索 + カテゴリ一覧 -->
                             <Border Grid.Column="0" Style="{StaticResource MiniBlock}" Padding="10,10" Margin="0,4,0,0" VerticalAlignment="Top">
                                 <StackPanel>
+                                    <TextBlock Text="検索" Style="{StaticResource TextMetricLabel}" Margin="6,2,0,6" />
+                                    <Border CornerRadius="6" Background="{DynamicResource BrushBackground}" BorderBrush="{DynamicResource BrushLine}" BorderThickness="1" Margin="0,0,0,4">
+                                        <DockPanel LastChildFill="True">
+                                            <Button x:Name="SettingsSearchClearButton"
+                                                    DockPanel.Dock="Right"
+                                                    Content="x"
+                                                    Style="{StaticResource ChromeButton}"
+                                                    FontSize="11"
+                                                    Height="24"
+                                                    Width="24"
+                                                    Padding="0"
+                                                    MinWidth="0"
+                                                    Margin="0,2,2,2"
+                                                    Visibility="Collapsed"
+                                                    Click="SettingsSearchClearButton_Click"
+                                                    ToolTip="検索キーワードをクリア" />
+                                            <Grid>
+                                                <TextBlock x:Name="SettingsSearchPlaceholder"
+                                                           Text="キーワードで検索..."
+                                                           Style="{StaticResource TextDim}"
+                                                           FontSize="12"
+                                                           VerticalAlignment="Center"
+                                                           Margin="8,0,4,0"
+                                                           IsHitTestVisible="False" />
+                                                <TextBox x:Name="SettingsSearchBox"
+                                                         Background="Transparent"
+                                                         Foreground="{DynamicResource BrushText}"
+                                                         CaretBrush="{DynamicResource BrushAccentBright}"
+                                                         BorderThickness="0"
+                                                         FontSize="12.5"
+                                                         Padding="8,5,4,5"
+                                                         VerticalContentAlignment="Center"
+                                                         TextChanged="SettingsSearchBox_TextChanged"
+                                                         ToolTip="設定名や説明文をキーワードで絞り込みます (スペース区切りで AND 検索)" />
+                                            </Grid>
+                                        </DockPanel>
+                                    </Border>
+                                    <TextBlock x:Name="SettingsSearchStatusText" Style="{StaticResource TextDim}" FontSize="11" Margin="6,0,0,4" Visibility="Collapsed" />
+                                    <WrapPanel x:Name="SettingsSearchExamplesPanel" Margin="2,2,0,8">
+                                        <Button Content="ZIP" Tag="ZIP" Style="{StaticResource ChromeButton}" FontSize="10.5" Height="22" Padding="7,0" MinWidth="0" Margin="0,0,4,4" Click="SettingsSearchExampleButton_Click" ToolTip="ZIP や解凍に関する設定を検索" />
+                                        <Button Content="テーマ" Tag="テーマ" Style="{StaticResource ChromeButton}" FontSize="10.5" Height="22" Padding="7,0" MinWidth="0" Margin="0,0,4,4" Click="SettingsSearchExampleButton_Click" ToolTip="外観やカラーテーマの設定を検索" />
+                                        <Button Content="Wi-Fi" Tag="Wi-Fi" Style="{StaticResource ChromeButton}" FontSize="10.5" Height="22" Padding="7,0" MinWidth="0" Margin="0,0,4,4" Click="SettingsSearchExampleButton_Click" ToolTip="Wi-Fi Direct や通信経路の設定を検索" />
+                                        <Button Content="保存先" Tag="保存先" Style="{StaticResource ChromeButton}" FontSize="10.5" Height="22" Padding="7,0" MinWidth="0" Margin="0,0,4,4" Click="SettingsSearchExampleButton_Click" ToolTip="受信ファイルの保存先設定を検索" />
+                                        <Button Content="更新" Tag="更新" Style="{StaticResource ChromeButton}" FontSize="10.5" Height="22" Padding="7,0" MinWidth="0" Margin="0,0,4,4" Click="SettingsSearchExampleButton_Click" ToolTip="自動更新やファイアウォールの設定を検索" />
+                                    </WrapPanel>
+                                    <StackPanel x:Name="SettingsSearchSuggestionsPanel" Margin="0,0,0,8" Visibility="Collapsed" />
                                     <TextBlock Text="カテゴリ" Style="{StaticResource TextMetricLabel}" Margin="6,2,0,8" />
                                     <Button x:Name="SettingsCatBtnAppearance" Content="外観と表示" Style="{StaticResource SettingsChoiceButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,6" Tag="appearance" Click="SettingsCategoryButton_Click" />
                                     <Button x:Name="SettingsCatBtnNetwork" Content="通信と共有" Style="{StaticResource SettingsChoiceButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,6" Tag="network" Click="SettingsCategoryButton_Click" />
@@ -880,6 +926,12 @@
                             <!-- 右ペイン: 設定カード一覧 -->
                             <ScrollViewer x:Name="SettingsScrollViewer" Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                                 <StackPanel Margin="0,4,8,0">
+                                    <Border x:Name="SettingsSearchEmptyCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+                                        <StackPanel>
+                                            <TextBlock Text="● 該当する設定が見つかりませんでした" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock x:Name="SettingsSearchEmptyNote" Text="別のキーワードで試すか、左の「x」ボタンで検索を解除してください。" Style="{StaticResource SettingsCardNote}" Margin="0,6,0,0" />
+                                        </StackPanel>
+                                    </Border>
                                     <StackPanel x:Name="SettingsCatAppearance">
                                 <!-- 外観・カラーテーマ (押した時点で反映・保存)。10 色のボタンは設定画面を最初に開いた時に作る (BuildSettingsThemeButtons)。 -->
                                 <Border Style="{StaticResource SettingsCard}">
@@ -912,6 +964,14 @@
                                             <TextBlock Text="Google 4色オーロラ背景 (青・赤・黄・緑のメッシュ)" Style="{StaticResource SettingsToggleLabel}" />
                                         </DockPanel>
                                         <TextBlock Text="ON にすると、どのカラーテーマを選んでいても背景に Google 4色 (青・赤・黄・緑) が四隅から柔らかく広がります。静止ブラシ描画のため重くならず消費電力も増えません。" Style="{StaticResource SettingsCardNote}" />
+                                        <DockPanel Margin="0,10,0,0">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SettingsZipLoadingOn" Style="{StaticResource SettingsChoiceButton}" Tag="ziploading:on" Click="SettingsAppearanceToggle_Click" ToolTip="受信した ZIP ファイルを解凍している間、回転リングと進捗バーのローディングアニメーションを表示する" />
+                                                <Button x:Name="SettingsZipLoadingOff" Style="{StaticResource SettingsChoiceButton}" Margin="0" Tag="ziploading:off" Click="SettingsAppearanceToggle_Click" ToolTip="ZIP 解凍中のローディングアニメーションを表示せず、ステータス欄のみで静かに処理する" />
+                                            </StackPanel>
+                                            <TextBlock Text="ZIP 解凍中のローディングアニメーションを表示" Style="{StaticResource SettingsToggleLabel}" />
+                                        </DockPanel>
+                                        <TextBlock Text="ON にすると、ZIP の解凍中に回転リングと進捗バーを表示します。解凍が終わると自動で閉じ、待機時の消費電力は増えません。" Style="{StaticResource SettingsCardNote}" />
                                     </StackPanel>
                                 </Border>
 

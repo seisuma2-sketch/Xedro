@@ -148,6 +148,7 @@ public partial class MainWindow
         UpdateSettingsThemeButtons();
         SetToggleChoice(SettingsSyncUiOn, SettingsSyncUiOff, _settings.Ui.SyncUiWithOrbColor);
         SetToggleChoice(SettingsGoogleAuroraOn, SettingsGoogleAuroraOff, _settings.Ui.GoogleAuroraBackground);
+        SetToggleChoice(SettingsZipLoadingOn, SettingsZipLoadingOff, _settings.Ui.ZipExtractLoadingEnabled);
         string uiTheme = UiThemes.Normalize(_settings.Ui.UiTheme);
         SetThemeChoice(SettingsUiThemeDark, "ダーク", uiTheme == UiThemes.Dark);
         SetThemeChoice(SettingsUiThemeLight, "ライト", uiTheme == UiThemes.Light);
@@ -384,6 +385,18 @@ public partial class MainWindow
                     {
                         ui.GoogleAuroraBackground = !on;
                         ApplyUiAccent();
+                        UpdateSettingsAppearanceSection();
+                    });
+                }
+
+                break;
+            case "ziploading":
+                if (ui.ZipExtractLoadingEnabled != on)
+                {
+                    ui.ZipExtractLoadingEnabled = on;
+                    SaveUiPreference("zip extract loading " + value, () =>
+                    {
+                        ui.ZipExtractLoadingEnabled = !on;
                         UpdateSettingsAppearanceSection();
                     });
                 }

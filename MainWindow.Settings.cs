@@ -306,11 +306,423 @@ public partial class MainWindow
         CloseSettings();
     }
 
+    private readonly HashSet<Border> _settingsSearchHiddenCards = new();
+    private readonly Dictionary<Border, string> _settingsSearchIndex = new();
+    private readonly Dictionary<Border, string> _settingsCardTitles = new();
+    private bool _suppressSettingsSearchChanged;
+
+    /// <summary>ひらがな・カタカナ・英字などの表記ゆれを吸収するための簡易エイリアス辞書。</summary>
+    private static readonly (string Alias, string[] Targets)[] s_settingsSearchAliases =
+    {
+        ("じっぷ", new[] { "ZIP", "解凍", "ローディング" }),
+        ("ジップ", new[] { "ZIP", "解凍", "ローディング" }),
+        ("かいとう", new[] { "解凍", "ZIP" }),
+        ("ろーでぃんぐ", new[] { "ローディング", "解凍" }),
+        ("てーま", new[] { "テーマ", "カラー", "オーロラ" }),
+        ("いろ", new[] { "カラー", "テーマ", "色" }),
+        ("おーろら", new[] { "オーロラ", "Google", "テーマ" }),
+        ("わいふぁい", new[] { "Wi-Fi", "通信", "経路" }),
+        ("wifi", new[] { "Wi-Fi", "通信", "経路" }),
+        ("つうしん", new[] { "通信", "Wi-Fi", "転送" }),
+        ("ほぞん", new[] { "保存先", "フォルダ", "写真" }),
+        ("ふぉるだ", new[] { "フォルダ", "保存先", "共有" }),
+        ("しゃしん", new[] { "写真", "画像", "ピクチャ" }),
+        ("こうしん", new[] { "更新", "アップデート" }),
+        ("あっぷでーと", new[] { "更新", "アップデート" }),
+        ("かめら", new[] { "カメラ", "ジェスチャー" }),
+        ("じぇすちゃー", new[] { "ジェスチャー", "カメラ" }),
+        ("ほっときー", new[] { "キー", "ショートカット", "呼び出し" }),
+        ("しょーとかっと", new[] { "キー", "ショートカット" }),
+        ("おーぶ", new[] { "オーブ", "カプセル" }),
+        ("かぷせる", new[] { "カプセル", "オーブ", "リング" }),
+        ("きょうゆう", new[] { "共有", "クリップボード", "Google" }),
+        ("ふぁいあうぉーる", new[] { "ファイアウォール" }),
+    };
+
     private void SettingsCategoryButton_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button { Tag: string cat })
         {
+            ClearSettingsSearchBox();
             SelectSettingsCategory(cat);
+        }
+    }
+
+    private void SettingsSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressSettingsSearchChanged)
+        {
+            return;
+        }
+
+        ApplySettingsSearchFilter(SettingsSearchBox.Text);
+    }
+
+    private void SettingsSearchClearButton_Click(object sender, RoutedEventArgs e)
+    {
+        ClearSettingsSearchBox();
+        SelectSettingsCategory(_settingsCategory);
+        SettingsSearchBox.Focus();
+    }
+
+    private void SettingsSearchExampleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string keyword })
+        {
+            SettingsSearchBox.Text = keyword;
+            SettingsSearchBox.CaretIndex = keyword.Length;
+            SettingsSearchBox.Focus();
+        }
+    }
+
+    private void SettingsSearchSuggestionButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: Border targetCard })
+        {
+            return;
+        }
+
+        string title = GetOrBuildCardTitle(targetCard);
+        _suppressSettingsSearchChanged = true;
+        try
+        {
+            SettingsSearchBox.Text = title;
+            SettingsSearchBox.CaretIndex = title.Length;
+        }
+        finally
+        {
+            _suppressSettingsSearchChanged = false;
+        }
+
+        ShowSingleSearchCard(targetCard, title);
+    }
+
+    /// <summary>検索ボックスを空にし、検索で隠していたカードを元の表示状態へ戻す。</summary>
+    private void ClearSettingsSearchBox()
+    {
+        if (SettingsSearchBox.Text.Length > 0)
+        {
+            _suppressSettingsSearchChanged = true;
+            try
+            {
+                SettingsSearchBox.Text = "";
+            }
+            finally
+            {
+                _suppressSettingsSearchChanged = false;
+            }
+        }
+
+        RestoreSearchHiddenCards();
+        SettingsSearchPlaceholder.Visibility = Visibility.Visible;
+        SettingsSearchClearButton.Visibility = Visibility.Collapsed;
+        SettingsSearchStatusText.Visibility = Visibility.Collapsed;
+        SettingsSearchExamplesPanel.Visibility = Visibility.Visible;
+        SettingsSearchSuggestionsPanel.Children.Clear();
+        SettingsSearchSuggestionsPanel.Visibility = Visibility.Collapsed;
+        SettingsSearchEmptyCard.Visibility = Visibility.Collapsed;
+    }
+
+    private void RestoreSearchHiddenCards()
+    {
+        foreach (Border card in _settingsSearchHiddenCards)
+        {
+            card.Visibility = Visibility.Visible;
+        }
+
+        _settingsSearchHiddenCards.Clear();
+    }
+
+    private void ShowSingleSearchCard(Border targetCard, string title)
+    {
+        RestoreSearchHiddenCards();
+        SettingsSearchPlaceholder.Visibility = Visibility.Collapsed;
+        SettingsSearchClearButton.Visibility = Visibility.Visible;
+        SettingsSearchExamplesPanel.Visibility = Visibility.Collapsed;
+        SettingsSearchSuggestionsPanel.Children.Clear();
+        SettingsSearchSuggestionsPanel.Visibility = Visibility.Collapsed;
+
+        StackPanel[] categories = GetSearchableCategoryPanels();
+        for (int c = 0; c < categories.Length; c++)
+        {
+            StackPanel catPanel = categories[c];
+            if (ReferenceEquals(catPanel, SettingsCatGesture) && !AppEdition.IsGestureEdition)
+            {
+                catPanel.Visibility = Visibility.Collapsed;
+                continue;
+            }
+
+            bool foundInCategory = false;
+            for (int i = 0; i < catPanel.Children.Count; i++)
+            {
+                if (catPanel.Children[i] is not Border card || card.Visibility == Visibility.Collapsed)
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(card, targetCard))
+                {
+                    foundInCategory = true;
+                }
+                else
+                {
+                    card.Visibility = Visibility.Collapsed;
+                    _settingsSearchHiddenCards.Add(card);
+                }
+            }
+
+            catPanel.Visibility = foundInCategory ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        SettingsSearchStatusText.Text = "表示中: " + title;
+        SettingsSearchStatusText.Visibility = Visibility.Visible;
+        SettingsSearchEmptyCard.Visibility = Visibility.Collapsed;
+        SettingsScrollViewer.ScrollToTop();
+    }
+
+    private StackPanel[] GetSearchableCategoryPanels() => new[]
+    {
+        SettingsCatAppearance,
+        SettingsCatNetwork,
+        SettingsCatStorage,
+        SettingsCatGesture,
+        SettingsCatIntegration,
+        SettingsCatSystem,
+    };
+
+    /// <summary>
+    /// 検索キーワード (空白区切りで AND 検索・ひらがな/英字エイリアス対応) で全カテゴリの設定カードを横断絞り込みし、
+    /// 一致した設定カードの候補を最大 4 件まで左ペインに表示する。
+    /// </summary>
+    private void ApplySettingsSearchFilter(string? rawQuery)
+    {
+        string query = (rawQuery ?? "").Trim();
+        bool hasQuery = query.Length > 0;
+        SettingsSearchPlaceholder.Visibility = hasQuery ? Visibility.Collapsed : Visibility.Visible;
+        SettingsSearchClearButton.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
+        SettingsSearchExamplesPanel.Visibility = hasQuery ? Visibility.Collapsed : Visibility.Visible;
+
+        RestoreSearchHiddenCards();
+
+        if (!hasQuery)
+        {
+            SettingsSearchStatusText.Visibility = Visibility.Collapsed;
+            SettingsSearchSuggestionsPanel.Children.Clear();
+            SettingsSearchSuggestionsPanel.Visibility = Visibility.Collapsed;
+            SettingsSearchEmptyCard.Visibility = Visibility.Collapsed;
+            SelectSettingsCategory(_settingsCategory);
+            return;
+        }
+
+        string[] terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        StackPanel[] categories = GetSearchableCategoryPanels();
+
+        int matchedCards = 0;
+        var suggestions = new List<(Border Card, string Title)>(4);
+        for (int c = 0; c < categories.Length; c++)
+        {
+            StackPanel catPanel = categories[c];
+            if (ReferenceEquals(catPanel, SettingsCatGesture) && !AppEdition.IsGestureEdition)
+            {
+                catPanel.Visibility = Visibility.Collapsed;
+                continue;
+            }
+
+            int catMatches = 0;
+            for (int i = 0; i < catPanel.Children.Count; i++)
+            {
+                if (catPanel.Children[i] is not Border card)
+                {
+                    continue;
+                }
+
+                // 元々非表示のカード (エディション限定等) は検索対象外にする。
+                if (card.Visibility == Visibility.Collapsed)
+                {
+                    continue;
+                }
+
+                string haystack = GetOrBuildCardSearchText(card);
+                if (MatchesAllSearchTerms(haystack, terms))
+                {
+                    catMatches++;
+                    matchedCards++;
+                    if (suggestions.Count < 4)
+                    {
+                        suggestions.Add((card, GetOrBuildCardTitle(card)));
+                    }
+                }
+                else
+                {
+                    card.Visibility = Visibility.Collapsed;
+                    _settingsSearchHiddenCards.Add(card);
+                }
+            }
+
+            catPanel.Visibility = catMatches > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        RebuildSearchSuggestions(suggestions);
+
+        SettingsSearchStatusText.Text = matchedCards.ToString(CultureInfo.InvariantCulture) + " 件の設定が一致";
+        SettingsSearchStatusText.Visibility = Visibility.Visible;
+        SettingsSearchEmptyCard.Visibility = matchedCards == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (matchedCards == 0)
+        {
+            SettingsSearchEmptyNote.Text = "「" + query + "」に一致する設定が見つかりませんでした。別のキーワードで試すか、左の「x」ボタンで検索を解除してください。";
+        }
+
+        SettingsScrollViewer.ScrollToTop();
+    }
+
+    private void RebuildSearchSuggestions(List<(Border Card, string Title)> suggestions)
+    {
+        SettingsSearchSuggestionsPanel.Children.Clear();
+        if (suggestions.Count == 0)
+        {
+            SettingsSearchSuggestionsPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        Style? btnStyle = TryFindResource("ChromeButton") as Style;
+        for (int i = 0; i < suggestions.Count; i++)
+        {
+            (Border card, string title) = suggestions[i];
+            var btn = new Button
+            {
+                Content = "-> " + title,
+                Tag = card,
+                Style = btnStyle,
+                FontSize = 11,
+                Height = 24,
+                Padding = new Thickness(7, 0, 7, 0),
+                MinWidth = 0,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 4),
+                ToolTip = "「" + title + "」のみを表示します",
+            };
+            btn.Click += SettingsSearchSuggestionButton_Click;
+            SettingsSearchSuggestionsPanel.Children.Add(btn);
+        }
+
+        SettingsSearchSuggestionsPanel.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>検索語すべてが haystack に一致するか判定する (ひらがな・英字の表記ゆれエイリアスを含む)。</summary>
+    internal static bool MatchesAllSearchTerms(string haystack, string[] terms)
+    {
+        for (int t = 0; t < terms.Length; t++)
+        {
+            string term = terms[t];
+            if (haystack.Contains(term, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            bool aliasMatched = false;
+            for (int a = 0; a < s_settingsSearchAliases.Length; a++)
+            {
+                (string alias, string[] targets) = s_settingsSearchAliases[a];
+                if (alias.StartsWith(term, StringComparison.OrdinalIgnoreCase) ||
+                    term.Contains(alias, StringComparison.OrdinalIgnoreCase))
+                {
+                    for (int k = 0; k < targets.Length; k++)
+                    {
+                        if (haystack.Contains(targets[k], StringComparison.OrdinalIgnoreCase))
+                        {
+                            aliasMatched = true;
+                            break;
+                        }
+                    }
+
+                    if (aliasMatched)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (!aliasMatched)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private string GetOrBuildCardTitle(Border card)
+    {
+        if (_settingsCardTitles.TryGetValue(card, out string? cached))
+        {
+            return cached;
+        }
+
+        string? found = FindFirstCardTitle(card);
+        string title = string.IsNullOrWhiteSpace(found) ? "設定項目" : found.TrimStart('●', '○', ' ');
+        _settingsCardTitles[card] = title;
+        return title;
+    }
+
+    private static string? FindFirstCardTitle(DependencyObject node)
+    {
+        if (node is TextBlock tb && !string.IsNullOrWhiteSpace(tb.Text))
+        {
+            return tb.Text.Trim();
+        }
+
+        foreach (object child in LogicalTreeHelper.GetChildren(node))
+        {
+            if (child is DependencyObject dep)
+            {
+                string? result = FindFirstCardTitle(dep);
+                if (result != null)
+                {
+                    return result;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private string GetOrBuildCardSearchText(Border card)
+    {
+        if (_settingsSearchIndex.TryGetValue(card, out string? cached))
+        {
+            return cached;
+        }
+
+        var sb = new System.Text.StringBuilder(256);
+        CollectSearchText(card, sb);
+        string text = sb.ToString();
+        _settingsSearchIndex[card] = text;
+        return text;
+    }
+
+    private static void CollectSearchText(DependencyObject node, System.Text.StringBuilder sb)
+    {
+        if (node is TextBlock tb && !string.IsNullOrWhiteSpace(tb.Text))
+        {
+            sb.Append(tb.Text).Append(' ');
+        }
+        else if (node is ContentControl cc && cc.Content is string contentStr && !string.IsNullOrWhiteSpace(contentStr))
+        {
+            sb.Append(contentStr).Append(' ');
+        }
+
+        if (node is FrameworkElement fe && fe.ToolTip is string tip && !string.IsNullOrWhiteSpace(tip))
+        {
+            sb.Append(tip).Append(' ');
+        }
+
+        foreach (object child in LogicalTreeHelper.GetChildren(node))
+        {
+            if (child is DependencyObject dep)
+            {
+                CollectSearchText(dep, sb);
+            }
         }
     }
 
@@ -358,6 +770,7 @@ public partial class MainWindow
             return false;
         }
 
+        ClearSettingsSearchBox();
         _settingsGeneration++;
         SettingsOverlay.Visibility = Visibility.Collapsed;
         SettingsCameraPanel.Children.Clear();

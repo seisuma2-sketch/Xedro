@@ -619,6 +619,15 @@ public partial class MainWindow
             return;
         }
 
+        // Ctrl + F: 設定画面を開いている時は設定検索ボックスへフォーカスを移す。
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && SettingsOverlay.Visibility == Visibility.Visible)
+        {
+            SettingsSearchBox.Focus();
+            SettingsSearchBox.SelectAll();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key != Key.Escape)
         {
             return;

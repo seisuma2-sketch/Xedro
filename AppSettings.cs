@@ -656,6 +656,13 @@ public sealed class UiSettings
     public bool GoogleAuroraBackground { get; set; } = false;
 
     /// <summary>
+    /// ZIP ファイル解凍中にローディングアニメーションを表示するか (既定 true)。
+    /// 解凍中のみ動作し、完了後は即座に停止するため待機電力には影響しない。
+    /// </summary>
+    [JsonPropertyName("zip_extract_loading_enabled")]
+    public bool ZipExtractLoadingEnabled { get; set; } = true;
+
+    /// <summary>
     /// オーブ / カプセルの状態連動カラー (既定 true)。ON: 接続中はライム、装填中はシアンのシグナル色を重ねる。
     /// OFF: 状態シグナル色を使わず、常に選んだテーマの色で表示する (バッテリー低下の赤色巨星は orb_vitals で別に切り替える)。
     /// </summary>

@@ -1,7 +1,7 @@
 {
   "application": {
     "name": "1210M14R10",
-    "version": "1.7.9",
+    "version": "1.8.0",
     "log_level": "INFO"
   },
   "update": {
@@ -98,6 +98,7 @@
     "orb_y": null,
     "z_order_mode": "Topmost",
     "orb_vitals": true,
+    "zip_extract_loading_enabled": true,
     "auto_load_screenshot": false,
     "cpu_ambient_aura": false,
     "recent_clipboard": true,

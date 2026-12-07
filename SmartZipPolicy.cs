@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
@@ -231,7 +232,10 @@ internal static class SmartZipPolicy
     }
 
     /// <summary>ZIP ファイルを同じフォルダ配下へ安全に展開する (Zip Slip 対策・上限検証・Mark of the Web 付与)。</summary>
-    public static ZipExtractResult ExtractZipSafely(string zipPath, CancellationToken cancellationToken = default)
+    public static ZipExtractResult ExtractZipSafely(
+        string zipPath,
+        CancellationToken cancellationToken = default,
+        Action<int, int, long, long>? onProgress = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(zipPath);
         if (!File.Exists(zipPath))
@@ -249,9 +253,16 @@ internal static class SmartZipPolicy
         }
 
         long declaredTotal = 0;
+        int totalFiles = 0;
         for (int i = 0; i < archive.Entries.Count; i++)
         {
-            long len = archive.Entries[i].Length;
+            ZipArchiveEntry e = archive.Entries[i];
+            if (!e.FullName.EndsWith('/') && !e.FullName.EndsWith('\\'))
+            {
+                totalFiles++;
+            }
+
+            long len = e.Length;
             if (len > 0)
             {
                 declaredTotal += len;
@@ -266,6 +277,8 @@ internal static class SmartZipPolicy
         {
             throw new IOException("保存先ドライブの空き容量が不足しています。");
         }
+
+        onProgress?.Invoke(0, totalFiles, 0, declaredTotal);
 
         // 全エントリが単一のトップレベル フォルダに収まっている場合は二重フォルダを避ける。
         string? singleRoot = DetectSingleRootFolder(archive);
@@ -288,6 +301,7 @@ internal static class SmartZipPolicy
         int extractedFiles = 0;
         int skippedEntries = 0;
         long writtenTotal = 0;
+        long lastReportTick = Stopwatch.GetTimestamp();
         byte[] buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
         try
         {
@@ -370,6 +384,11 @@ internal static class SmartZipPolicy
                         }
 
                         dst.Write(buffer, 0, read);
+                        if (onProgress != null && Stopwatch.GetElapsedTime(lastReportTick).TotalMilliseconds >= 50.0)
+                        {
+                            lastReportTick = Stopwatch.GetTimestamp();
+                            onProgress(extractedFiles, totalFiles, writtenTotal, declaredTotal);
+                        }
                     }
                 }
 
@@ -385,6 +404,11 @@ internal static class SmartZipPolicy
                 // 外部由来の ZIP から展開されたファイルにも Mark of the Web を継承する。
                 MarkOfTheWeb.Apply(destPath);
                 extractedFiles++;
+                if (onProgress != null && (extractedFiles == totalFiles || Stopwatch.GetElapsedTime(lastReportTick).TotalMilliseconds >= 50.0))
+                {
+                    lastReportTick = Stopwatch.GetTimestamp();
+                    onProgress(extractedFiles, totalFiles, writtenTotal, declaredTotal);
+                }
             }
         }
         finally
@@ -392,6 +416,7 @@ internal static class SmartZipPolicy
             ArrayPool<byte>.Shared.Return(buffer);
         }
 
+        onProgress?.Invoke(extractedFiles, totalFiles, writtenTotal, declaredTotal);
         return new ZipExtractResult(outputDir, extractedFiles, skippedEntries);
     }
 

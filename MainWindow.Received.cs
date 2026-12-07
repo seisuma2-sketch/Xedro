@@ -290,10 +290,26 @@ public partial class MainWindow
         StatusBarText.Text = "[ INFO ] 解凍中: " + fileName;
         AppendEvent("[ INFO ] EXTRACT start: " + fileName);
 
+        ZipExtractLoadingWindow? loadingWindow = null;
+        if (_settings.Ui.ZipExtractLoadingEnabled)
+        {
+            loadingWindow = new ZipExtractLoadingWindow();
+            loadingWindow.ShowForFile(fileName);
+        }
+
         SmartZipPolicy.ZipExtractResult result;
         try
         {
-            result = await Task.Run(() => SmartZipPolicy.ExtractZipSafely(zipPath)).ConfigureAwait(true);
+            Action<int, int, long, long>? progressCallback = loadingWindow == null
+                ? null
+                : (extracted, total, written, totalBytes) =>
+                {
+                    _ = Dispatcher.BeginInvoke(
+                        DispatcherPriority.Render,
+                        new Action(() => loadingWindow.UpdateProgress(extracted, total, written, totalBytes)));
+                };
+
+            result = await Task.Run(() => SmartZipPolicy.ExtractZipSafely(zipPath, onProgress: progressCallback)).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
         {
@@ -301,6 +317,10 @@ public partial class MainWindow
             AppendEvent("[ FAIL ] EXTRACT " + fileName + ": " + ex.Message);
             ShowInFolder(zipPath);
             return;
+        }
+        finally
+        {
+            loadingWindow?.Dismiss();
         }
 
         string folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(result.OutputDirectory));
