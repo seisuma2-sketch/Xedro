@@ -153,6 +153,10 @@ public partial class MainWindow
         SetThemeChoice(SettingsUiThemeDark, "ダーク", uiTheme == UiThemes.Dark);
         SetThemeChoice(SettingsUiThemeLight, "ライト", uiTheme == UiThemes.Light);
         SetThemeChoice(SettingsUiThemeSlate, "ミュートスレート", uiTheme == UiThemes.MutedSlate);
+        string detailLang = DetailDisplayLanguages.Normalize(_settings.Ui.DetailDisplayLanguage);
+        SetThemeChoice(SettingsDetailLangJa, "日本語", detailLang == DetailDisplayLanguages.Japanese);
+        SetThemeChoice(SettingsDetailLangHybrid, "ハイブリッド (日英)", detailLang == DetailDisplayLanguages.Hybrid);
+        SetThemeChoice(SettingsDetailLangEn, "英語 (詳細)", detailLang == DetailDisplayLanguages.English);
         SetToggleChoice(SettingsOrbStateOn, SettingsOrbStateOff, _settings.Ui.OrbStateColorSync);
         SetToggleChoice(SettingsVitalsOn, SettingsVitalsOff, _settings.Ui.OrbVitals);
         SetToggleChoice(SettingsAuraOn, SettingsAuraOff, _settings.Ui.CpuAmbientAura);
@@ -451,6 +455,23 @@ public partial class MainWindow
                 {
                     ui.UiTheme = next;
                     SaveUiPreference("ui theme " + next, () => ui.UiTheme = previous);
+                }
+
+                break;
+            case "detaillang":
+                string prevLang = DetailDisplayLanguages.Normalize(ui.DetailDisplayLanguage);
+                string nextLang = DetailDisplayLanguages.Normalize(value);
+                if (!string.Equals(prevLang, nextLang, StringComparison.Ordinal))
+                {
+                    ui.DetailDisplayLanguage = nextLang;
+                    SaveUiPreference("detail display language " + nextLang, () =>
+                    {
+                        ui.DetailDisplayLanguage = prevLang;
+                        RefreshDetailLanguageUi();
+                        UpdateSettingsAppearanceSection();
+                    });
+                    RefreshDetailLanguageUi();
+                    SettingsStatusText.Text = "[ OK ] 詳細・ログの表示言語: " + DetailDisplayLanguages.ToDisplayLabel(nextLang);
                 }
 
                 break;

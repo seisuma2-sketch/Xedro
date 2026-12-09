@@ -713,10 +713,53 @@ public sealed class UiSettings
     public bool ShowTitleBarMaximize { get; set; }
 
     /// <summary>
+    /// 送信デッキ・イベントログ・システム稼働ステータスの表示言語 (DetailDisplayLanguages):
+    /// "Japanese" (日本語・既定) / "Hybrid" (日本語＋英語) / "English" (英語)。
+    /// 設定画面の「外観と表示」で切り替えると即座に反映して保存する。
+    /// </summary>
+    public string DetailDisplayLanguage { get; set; } = DetailDisplayLanguages.Japanese;
+
+    /// <summary>
     /// タイトルバー右上のボタンの並び順 (キー: "shelf", "history", "help", "hud", "orb", "maximize", "settings", "capsule", "close")。
     /// 空の場合は既定の並び順を使用する。HotSync では同期しない。
     /// </summary>
     public System.Collections.Generic.List<string> TitleBarButtonOrder { get; set; } = new();
+}
+
+/// <summary>ui.detail_display_language の値 (送信デッキ・イベント・システム稼働ステータスの表示言語)。</summary>
+public static class DetailDisplayLanguages
+{
+    public const string Japanese = "Japanese";
+    public const string Hybrid = "Hybrid";
+    public const string English = "English";
+
+    /// <summary>大文字小文字を吸収して正規のモード名を返す (不明な値は Japanese)。</summary>
+    public static string Normalize(string? value)
+    {
+        string? trimmed = value?.Trim();
+        if (string.Equals(trimmed, Hybrid, StringComparison.OrdinalIgnoreCase))
+        {
+            return Hybrid;
+        }
+
+        if (string.Equals(trimmed, English, StringComparison.OrdinalIgnoreCase))
+        {
+            return English;
+        }
+
+        return Japanese;
+    }
+
+    /// <summary>設定画面やステータス表示用の日本語ラベル。</summary>
+    public static string ToDisplayLabel(string? value)
+    {
+        return Normalize(value) switch
+        {
+            Hybrid => "ハイブリッド (日英)",
+            English => "英語 (詳細)",
+            _ => "日本語",
+        };
+    }
 }
 
 /// <summary>ui.gesture_full_view_mode の値 (Gesture Edition のフル画面上段 UI 切替)。</summary>

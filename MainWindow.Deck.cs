@@ -682,11 +682,12 @@ public partial class MainWindow
     {
         bool connected = _p2p.State == P2PConnectionState.Connected;
         bool stabilizing = connected && _p2p.IsLinkStabilizing;
+        string lang = DetailLanguageMode;
         if (_deckPath == null)
         {
             DeckStatusText.Text = stabilizing
                 ? "● 高速経路 (Wi-Fi Direct) へ昇格中... 接続が安定するまでお待ちください"
-                : "○ EMPTY  DROP A FILE / FOLDER OR OPEN A PHOTO";
+                : DetailLanguageFormatter.FormatDeckEmpty(lang);
         }
         else if (stabilizing && !_throwSending)
         {
@@ -695,27 +696,27 @@ public partial class MainWindow
         else if (_throwSending && _routeSwitchDetail != null)
         {
             // 大きなファイル: Bluetooth では長くかかるため、送る前に Wi-Fi Direct への切り替えを待っている。
-            DeckStatusText.Text = "● SWITCHING TO WIFI-DIRECT  (" + _routeSwitchDetail + ")";
+            DeckStatusText.Text = DetailLanguageFormatter.FormatDeckSwitching(lang, _routeSwitchDetail);
         }
         else if (_throwSending)
         {
-            DeckStatusText.Text = "● SENDING via " + RouteLabel(_p2p.Link) + "  " + ((int)(_throwProgress * 100)).ToString(CultureInfo.InvariantCulture) + " %";
+            DeckStatusText.Text = DetailLanguageFormatter.FormatDeckSending(lang, RouteLabel(_p2p.Link), (int)(_throwProgress * 100));
         }
         else if (_throwDone)
         {
-            DeckStatusText.Text = "[ OK ] SENT via " + _lastSendRoute + "  (" + _lastSendSummary + ")";
+            DeckStatusText.Text = DetailLanguageFormatter.FormatDeckSent(lang, _lastSendRoute, _lastSendSummary);
         }
         else if (_throwFailed)
         {
-            DeckStatusText.Text = "[ FAIL ] NOT SENT via " + _lastSendRoute + "  (" + _lastSendSummary + ")";
+            DeckStatusText.Text = DetailLanguageFormatter.FormatDeckFailed(lang, _lastSendRoute, _lastSendSummary);
         }
         else if (connected)
         {
-            DeckStatusText.Text = "● READY  THROW TO SEND -> " + (_p2p.SessionPeerName ?? "PEER") + " via " + RouteLabel(_p2p.Link);
+            DeckStatusText.Text = DetailLanguageFormatter.FormatDeckReady(lang, _p2p.SessionPeerName ?? "PEER", RouteLabel(_p2p.Link));
         }
         else
         {
-            DeckStatusText.Text = "● LOADED  LINK A PEER TO THROW";
+            DeckStatusText.Text = DetailLanguageFormatter.FormatDeckLoaded(lang);
         }
 
         DeckSendButton.Content = stabilizing ? "昇格中..." : "今すぐ送信";

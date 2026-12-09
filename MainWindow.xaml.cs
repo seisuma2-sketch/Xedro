@@ -76,11 +76,11 @@ public partial class MainWindow : Window
         RadarStatusText.Text = RadarSleepText;
         LinkText.Text = "状態: " + FormatState(_p2p.State);
         TransferText.Text = TransferIdleText;
-        BtText.Text = "BT      [ WAIT ]";
-        TcpText.Text = "TCP     [ WAIT ]";
-        UdpText.Text = "UDP     [ WAIT ]";
-        BleText.Text = "BLE     [ WAIT ]";
-        NicText.Text = "NIC     [ WAIT ]";
+        BtText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "BT", "Bluetooth");
+        TcpText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "TCP", "通信ポート");
+        UdpText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "UDP", "LAN探索");
+        BleText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "BLE", "近接探索");
+        NicText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "NIC", "ネットワーク");
         StatusBarText.Text = "[ WAIT ] Initializing";
         FpsText.Text = "--";
         FpsTargetText.Text = FormatFpsTarget();
@@ -192,19 +192,13 @@ public partial class MainWindow : Window
         // スクショ即装填: ON の間だけコピーの通知を受ける (Start の前に購読と監視の要否を決める)。
         InitializeScreenshotWatch();
         _hookWatcher.Start();
-        HookText.Text = string.Concat(
-            "HOOK    ",
-            _hookWatcher.IsForegroundHookActive ? "● FG " : "○ FG ",
-            FeatureFlags.EnableClipboardAutoSync
-                ? _hookWatcher.IsClipboardListenerActive ? "● CLIP " : "○ CLIP "
-                : "- CLIP (ON DEMAND) ",
-            _hookWatcher.IsKeyboardHookActive ? "● KB" : "○ KB");
+        UpdateHookStatusText();
         _p2p.ClipboardShareEnabled = IsClipboardShareEnabled;
         _hookWatcher.ClipboardShareEnabled = IsClipboardShareEnabled;
         ApplyClipboardShareAvailability();
 
         _p2p.PreferredNicChanged += nic => Dispatcher.InvokeAsync(() => ShowNic(nic));
-        _p2p.BleStatusChanged += status => Dispatcher.InvokeAsync(() => BleText.Text = "BLE     " + status);
+        _p2p.BleStatusChanged += status => Dispatcher.InvokeAsync(() => UpdateBleStatusText(status));
         _p2p.PeerUpdated += peer => Dispatcher.InvokeAsync(() => UpsertPeer(peer));
         _p2p.PeerLost += peer => Dispatcher.InvokeAsync(() => RemovePeer(peer));
         _p2p.DiagnosticMessage += message => Dispatcher.InvokeAsync(() => AppendEvent(message));
@@ -218,7 +212,7 @@ public partial class MainWindow : Window
 
         _p2p.HotSyncCompared += differences => Dispatcher.InvokeAsync(() => OnHotSyncCompared(differences));
         _p2p.HotSyncApplied += fileName => Dispatcher.InvokeAsync(() => OnHotSyncApplied(fileName));
-        _p2p.BluetoothStatusChanged += status => Dispatcher.InvokeAsync(() => BtText.Text = "BT      " + status);
+        _p2p.BluetoothStatusChanged += status => Dispatcher.InvokeAsync(() => UpdateBtStatusText(status));
         _p2p.DataPathChanged += path => Dispatcher.InvokeAsync(() => ShowDataPath(path));
         // Wi-Fi Direct への昇格の開始 / 終了: カプセルの接続チップに「WFD 昇格中...」を出す / 戻す (状態が変わった時だけ)。
         _p2p.DataPathUpgradingChanged += _ => Dispatcher.InvokeAsync(UpdateCapsule);
@@ -237,17 +231,10 @@ public partial class MainWindow : Window
         // ブロードキャスト送信モードなら、エンジンの開始 (最初の発見での自動リンク) より前に自動リンクを止める。
         InitializeBroadcastMode();
         _p2p.Start();
-        BleText.Text = "BLE     " + _p2p.BleStatus;
-        BtText.Text = "BT      " + _p2p.BluetoothStatus;
+        UpdateBleStatusText(_p2p.BleStatus);
+        UpdateBtStatusText(_p2p.BluetoothStatus);
         ShowDataPath(_p2p.DataPathStatus);
-        UdpText.Text = !_p2p.IsLanPathAllowed
-            ? "UDP     ○ OFF  (allow_lan_path = false: Bluetooth + Wi-Fi Direct only)"
-            : _p2p.IsUdpDiscoveryActive
-                ? $"UDP     [ OK ] :{P2PNetworkEngine.DiscoveryPort}"
-                : $"UDP     [ FAIL ] :{P2PNetworkEngine.DiscoveryPort}";
-        TcpText.Text = _p2p.IsControlListenerActive
-            ? $"TCP     [ OK ] :{_p2p.ControlPort} CTRL  :{_p2p.DataPort} DATA"
-            : $"TCP     [ FAIL ] :{_p2p.ControlPort} CTRL";
+        UpdateUdpTcpStatusText();
 
         _vision.FrameReceived += OnVisionFrame;
         _vision.GestureTriggered += OnVisionGesture;
@@ -295,27 +282,84 @@ public partial class MainWindow : Window
     }
 
     // ==================================================================
+    // 詳細表示言語 (送信デッキ / イベント / システム稼働ステータス)
+    // ==================================================================
+
+    private LocalNic? _lastPreferredNic;
+    private string _lastBleStatus = string.Empty;
+    private string _lastBtStatus = string.Empty;
+
+    private string DetailLanguageMode => DetailDisplayLanguages.Normalize(_settings.Ui.DetailDisplayLanguage);
+
+    private void UpdateHookStatusText()
+    {
+        HookText.Text = DetailLanguageFormatter.FormatHook(
+            DetailLanguageMode,
+            _hookWatcher.IsForegroundHookActive,
+            FeatureFlags.EnableClipboardAutoSync,
+            _hookWatcher.IsClipboardListenerActive,
+            _hookWatcher.IsKeyboardHookActive);
+    }
+
+    private void UpdateBleStatusText(string status)
+    {
+        _lastBleStatus = status ?? string.Empty;
+        BleText.Text = DetailLanguageFormatter.FormatBle(DetailLanguageMode, _lastBleStatus);
+    }
+
+    private void UpdateBtStatusText(string status)
+    {
+        _lastBtStatus = status ?? string.Empty;
+        BtText.Text = DetailLanguageFormatter.FormatBt(DetailLanguageMode, _lastBtStatus);
+    }
+
+    private void UpdateUdpTcpStatusText()
+    {
+        UdpText.Text = DetailLanguageFormatter.FormatUdp(
+            DetailLanguageMode,
+            _p2p.IsLanPathAllowed,
+            _p2p.IsUdpDiscoveryActive,
+            P2PNetworkEngine.DiscoveryPort);
+        TcpText.Text = DetailLanguageFormatter.FormatTcp(
+            DetailLanguageMode,
+            _p2p.IsControlListenerActive,
+            _p2p.ControlPort,
+            _p2p.DataPort);
+    }
+
+    /// <summary>表示言語設定の変更時に、送信デッキ・イベントログ・システム稼働ステータスを一括で再描画する。</summary>
+    private void RefreshDetailLanguageUi()
+    {
+        ShowEcoQosStatus(App.EcoQosStatus);
+        if (_servicesStarted)
+        {
+            UpdateHookStatusText();
+            ShowNic(_lastPreferredNic);
+            UpdateBleStatusText(_lastBleStatus);
+            UpdateBtStatusText(_lastBtStatus);
+            UpdateUdpTcpStatusText();
+        }
+        else
+        {
+            BtText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "BT", "Bluetooth");
+            TcpText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "TCP", "通信ポート");
+            UdpText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "UDP", "LAN探索");
+            BleText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "BLE", "近接探索");
+            NicText.Text = DetailLanguageFormatter.FormatStatusWait(DetailLanguageMode, "NIC", "ネットワーク");
+        }
+
+        UpdateDeckStatus();
+        FlushEventLog();
+    }
+
+    // ==================================================================
     // EcoQoS / Power
     // ==================================================================
 
     private void ShowEcoQosStatus(EcoQosResult status)
     {
-        bool ecoOk = status.PriorityApplied && status.ThrottlingApplied;
-        EcoQosText.Text = ecoOk
-            ? "ECOQOS  [ OK ] IDLE_PRIORITY + EXEC_SPEED"
-            : $"ECOQOS  [ FAIL ] PRIORITY={(status.PriorityApplied ? "OK" : "NG")} THROTTLE={(status.ThrottlingApplied ? "OK" : "NG")}";
-
-        if (status.AffinityApplied)
-        {
-            string mode = status.HybridCpuDetected ? "E-CORE" : "UPPER-HALF";
-            AffinityText.Text = $"AFFIN   [ OK ] 0x{status.AffinityMask:X} {mode}";
-        }
-        else
-        {
-            AffinityText.Text = status.AffinityMask == 0
-                ? "AFFIN   [ INFO ] UNCHANGED (< 4 CPUS)"
-                : $"AFFIN   [ FAIL ] 0x{status.AffinityMask:X}";
-        }
+        EcoQosText.Text = DetailLanguageFormatter.FormatEcoQos(DetailLanguageMode, status);
+        AffinityText.Text = DetailLanguageFormatter.FormatAffinity(DetailLanguageMode, status);
     }
 
     private void UpdatePowerPolling()
@@ -439,22 +483,8 @@ public partial class MainWindow : Window
     /// <summary>物理 LAN (Wi-Fi / Ethernet) の IPv4 を主表示し、Wi-Fi Direct が有効なら併記する。</summary>
     private void ShowNic(LocalNic? preferred)
     {
-        LocalNic? lan = _p2p.LanNic;
-        if (lan == null && preferred == null)
-        {
-            NicText.Text = "NIC     [ WAIT ] NO PHYSICAL IPV4";
-            return;
-        }
-
-        string text = lan != null
-            ? $"NIC     [ OK ] {FormatNicKind(lan.Kind)} {lan.Address}"
-            : $"NIC     [ WARN ] NO LAN  {FormatNicKind(preferred!.Kind)} {preferred.Address}";
-        if (lan != null && preferred != null && preferred.Kind == NicKind.WiFiDirect)
-        {
-            text += $"  + WFD {preferred.Address}";
-        }
-
-        NicText.Text = text;
+        _lastPreferredNic = preferred;
+        NicText.Text = DetailLanguageFormatter.FormatNic(DetailLanguageMode, _p2p.LanNic, preferred, FormatNicKind);
     }
 
     private void UpsertPeer(PeerInfo peer)
@@ -1842,6 +1872,7 @@ public partial class MainWindow : Window
     {
         _eventLogFlushPosted = false;
         _eventBuilder.Clear();
+        string lang = DetailLanguageMode;
         foreach (string line in _eventLines)
         {
             if (_eventBuilder.Length > 0)
@@ -1849,7 +1880,7 @@ public partial class MainWindow : Window
                 _eventBuilder.Append('\n');
             }
 
-            _eventBuilder.Append(line);
+            _eventBuilder.Append(DetailLanguageFormatter.FormatEventLine(line, lang));
         }
 
         EventLogText.Text = _eventBuilder.ToString();

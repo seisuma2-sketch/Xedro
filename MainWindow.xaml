@@ -946,6 +946,12 @@
                                             <Button x:Name="SettingsUiThemeLight" Style="{StaticResource SettingsChoiceButton}" Tag="uitheme:Light" Click="SettingsAppearanceToggle_Click" ToolTip="白基調の明るい下地 (ui.ui_theme = Light。3連リング / カプセル / オーブは暗いまま)" />
                                             <Button x:Name="SettingsUiThemeSlate" Style="{StaticResource SettingsChoiceButton}" Tag="uitheme:MutedSlate" Click="SettingsAppearanceToggle_Click" ToolTip="コントラストを抑えたスレート (ui.ui_theme = MutedSlate)" />
                                         </StackPanel>
+                                        <TextBlock Text="詳細・ログの表示言語 (送信デッキ / イベント / システム稼働ステータス)" Style="{StaticResource SettingsToggleLabel}" Margin="0,0,0,6" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                            <Button x:Name="SettingsDetailLangJa" Style="{StaticResource SettingsChoiceButton}" Tag="detaillang:Japanese" Click="SettingsAppearanceToggle_Click" ToolTip="分かりやすい日本語で表示 (既定)" />
+                                            <Button x:Name="SettingsDetailLangHybrid" Style="{StaticResource SettingsChoiceButton}" Tag="detaillang:Hybrid" Click="SettingsAppearanceToggle_Click" ToolTip="日本語に英語の技術用語を併記するハイブリッド表示" />
+                                            <Button x:Name="SettingsDetailLangEn" Style="{StaticResource SettingsChoiceButton}" Tag="detaillang:English" Click="SettingsAppearanceToggle_Click" ToolTip="従来の英語表記 (開発・トラブル調査向け)" />
+                                        </StackPanel>
                                         <TextBlock Text="カラーテーマ (オーブ / カプセルの色)" Style="{StaticResource SettingsToggleLabel}" Margin="0,0,0,6" />
                                         <WrapPanel x:Name="SettingsThemePanel" Margin="0,0,0,2" />
                                         <DockPanel Margin="0,4,0,0">
