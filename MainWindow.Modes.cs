@@ -1440,7 +1440,7 @@ public partial class MainWindow
                 ? "未接続  -  周辺に " + _peers.Count.ToString(CultureInfo.InvariantCulture) + " 台の PC があります。押すと一覧から接続できます"
                 : "未接続  -  押すと周辺の PC を一覧表示して接続できます",
         };
-        if (connected && _p2p.IsDataPathUpgrading)
+        if (connected && (_p2p.IsDataPathUpgrading || _p2p.IsLinkStabilizing))
         {
             // 接続中に Wi-Fi Direct へ昇格している間 (接続直後 / 装填時の事前昇格 / 送信前): 高速リンクの準備中であることを出す。
             CapsuleLinkText.Text = "WFD 昇格中...";

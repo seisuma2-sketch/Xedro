@@ -681,9 +681,16 @@ public partial class MainWindow
     private void UpdateDeckStatus()
     {
         bool connected = _p2p.State == P2PConnectionState.Connected;
+        bool stabilizing = connected && _p2p.IsLinkStabilizing;
         if (_deckPath == null)
         {
-            DeckStatusText.Text = "○ EMPTY  DROP A FILE / FOLDER OR OPEN A PHOTO";
+            DeckStatusText.Text = stabilizing
+                ? "● 高速経路 (Wi-Fi Direct) へ昇格中... 接続が安定するまでお待ちください"
+                : "○ EMPTY  DROP A FILE / FOLDER OR OPEN A PHOTO";
+        }
+        else if (stabilizing && !_throwSending)
+        {
+            DeckStatusText.Text = "● 高速経路 (Wi-Fi Direct) へ昇格中... 接続が安定するまで送信できません";
         }
         else if (_throwSending && _routeSwitchDetail != null)
         {
@@ -711,7 +718,8 @@ public partial class MainWindow
             DeckStatusText.Text = "● LOADED  LINK A PEER TO THROW";
         }
 
-        DeckSendButton.IsEnabled = _deckPath != null && connected && !_throwSending;
+        DeckSendButton.Content = stabilizing ? "昇格中..." : "今すぐ送信";
+        DeckSendButton.IsEnabled = _deckPath != null && connected && !_throwSending && !stabilizing;
         UpdateSharedBoxUiState();
     }
 
@@ -772,6 +780,15 @@ public partial class MainWindow
         if (_p2p.State != P2PConnectionState.Connected)
         {
             AppendEvent("[ WARN ] THROW (" + trigger + ") NO LINKED PEER");
+            return;
+        }
+
+        if (!forceBluetooth && (_p2p.IsLinkStabilizing || _p2p.IsPeerSwitching))
+        {
+            StatusBarText.Text = _p2p.IsPeerSwitching
+                ? "[ WAIT ] 接続先を切り替えています。完了までお待ちください"
+                : "[ WAIT ] Wi-Fi Direct へ昇格中です。接続が安定するまでお待ちください";
+            AppendEvent("[ WAIT ] THROW (" + trigger + ") blocked while link is stabilizing/switching");
             return;
         }
 

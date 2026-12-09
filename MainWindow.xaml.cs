@@ -133,6 +133,7 @@ public partial class MainWindow : Window
         _powerMonitor.SampleTaken -= OnPowerSampleTaken;
         _powerMonitor.Dispose();
         StopClipboardApplyRetry();
+        DismissLinkStabilizingWindow();
         RemovePowerNotifications();
         RemoveClipboardHotkey();
         DisposeHandoff();
@@ -221,6 +222,8 @@ public partial class MainWindow : Window
         _p2p.DataPathChanged += path => Dispatcher.InvokeAsync(() => ShowDataPath(path));
         // Wi-Fi Direct への昇格の開始 / 終了: カプセルの接続チップに「WFD 昇格中...」を出す / 戻す (状態が変わった時だけ)。
         _p2p.DataPathUpgradingChanged += _ => Dispatcher.InvokeAsync(UpdateCapsule);
+        _p2p.LinkStabilizingChanged += _ => Dispatcher.InvokeAsync(SyncLinkStabilizingUi);
+        _p2p.PeerSwitchingChanged += (_, _) => Dispatcher.InvokeAsync(SyncLinkStabilizingUi);
         _p2p.TransferFinished += result => Dispatcher.InvokeAsync(() => OnTransferFinished(result));
         _p2p.LargeTransferSwitching += detail => Dispatcher.InvokeAsync(() =>
         {
@@ -265,6 +268,7 @@ public partial class MainWindow : Window
         }
 
         UpdateEdgeWarpHookState();
+        SyncLinkStabilizingUi();
 
         _powerMonitor.SampleTaken += OnPowerSampleTaken;
         UpdateAppPowerState();
@@ -628,6 +632,7 @@ public partial class MainWindow : Window
     private void OnLinkStateChanged(P2PConnectionState state, string? peer)
     {
         UpdateEdgeWarpHookState();
+        SyncLinkStabilizingUi();
         // 接続中は経路 (LAN / BT) を併記する。
         string route = state == P2PConnectionState.Connected
             ? _p2p.Link switch
@@ -695,6 +700,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        // 既に別の相手へ切り替え中の連打を防止する。
+        if (_p2p.IsPeerSwitching)
+        {
+            StatusBarText.Text = "[ WAIT ] 接続先を切り替えています。完了までお待ちください";
+            return;
+        }
+
         // 既にこの相手と要求中 / 接続中ならボタンは状態表示のみ。
         string? sessionPeer = _p2p.SessionPeerName;
         if (_p2p.State != P2PConnectionState.Idle && sessionPeer != null && P2PNetworkEngine.IsSamePeerName(sessionPeer, name))
@@ -719,7 +731,7 @@ public partial class MainWindow : Window
 
         try
         {
-            await _p2p.RequestConnectionAsync(peer);
+            await _p2p.SwitchOrConnectAsync(peer);
         }
         catch (ObjectDisposedException)
         {
@@ -1185,6 +1197,46 @@ public partial class MainWindow : Window
         PathText.ToolTip = idle ? null : path;
         // 経路が変わった (Bluetooth <-> Wi-Fi Direct / LAN): カプセルの縁の色 (エメラルド / シアン) を合わせる。
         UpdateCapsuleFrame();
+        SyncLinkStabilizingUi();
+    }
+
+    private void SyncLinkStabilizingUi()
+    {
+        if (_p2p.IsPeerSwitching)
+        {
+            if (_linkStabilizingWindow == null)
+            {
+                _linkStabilizingWindow = new LinkStabilizingWindow();
+            }
+
+            _linkStabilizingWindow.ShowForSwitching(_p2p.SwitchingTargetPeer ?? "接続先 PC");
+        }
+        else if (_p2p.State == P2PConnectionState.Connected && _p2p.IsLinkStabilizing)
+        {
+            if (_linkStabilizingWindow == null)
+            {
+                _linkStabilizingWindow = new LinkStabilizingWindow();
+            }
+
+            _linkStabilizingWindow.ShowForPeer(_p2p.SessionPeerName ?? "接続先 PC");
+        }
+        else
+        {
+            DismissLinkStabilizingWindow();
+        }
+
+        UpdateDeckStatus();
+        UpdateCapsule();
+        UpdateHudThrow();
+    }
+
+    private void DismissLinkStabilizingWindow()
+    {
+        if (_linkStabilizingWindow != null)
+        {
+            _linkStabilizingWindow.Dismiss();
+            _linkStabilizingWindow = null;
+        }
     }
 
     /// <summary>送信 1 件の結果を THROW DECK とステータスバーに出す (経路・サイズ・所要時間)。</summary>
@@ -1241,6 +1293,7 @@ public partial class MainWindow : Window
     // ==================================================================
 
     private string? _fileCardPath;
+    private LinkStabilizingWindow? _linkStabilizingWindow;
 
     private void ShowFileReceivedCard(FileReceivedEventArgs args)
     {

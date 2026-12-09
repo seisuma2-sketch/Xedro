@@ -688,6 +688,7 @@ public sealed partial class P2PNetworkEngine
             }
 
             session.Link = P2PLinkKind.Bluetooth;
+            session.InitialUpgradeSettled = !ShouldWaitForInitialUpgrade();
             session.PeerBluetoothAddress = remoteAddress;
             // RFCOMM セッション トークン (V-02。旧版の相手とは null = アドレスの照合だけ)。
             session.RfcommToken = rfcommToken;

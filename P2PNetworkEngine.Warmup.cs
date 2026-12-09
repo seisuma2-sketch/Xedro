@@ -31,12 +31,77 @@ public sealed partial class P2PNetworkEngine
 
     // Wi-Fi Direct への昇格を実行中の件数 (接続直後 / 再試行 / 承認側 / 装填時 / 送信前)。UI の「WFD 昇格中...」の表示に使う。
     private int _upgradingCount;
+    // 直近で通知した IsLinkStabilizing の状態 (0 = false / 1 = true)。状態が変わった時だけイベントを発火する。
+    private int _lastLinkStabilizing;
 
     /// <summary>Wi-Fi Direct への昇格の実行中かどうかが変わった (true = 始まった / false = 終わった)。スレッドプールから届く。</summary>
     public event Action<bool>? DataPathUpgradingChanged;
 
+    /// <summary>接続直後の高速経路昇格・安定化待ちの状態が変わった (true = 昇格待機中で送信不可 / false = 送信可能または未接続)。スレッドプールから届く。</summary>
+    public event Action<bool>? LinkStabilizingChanged;
+
     /// <summary>Wi-Fi Direct への昇格を実行中か (接続チップの「WFD 昇格中...」用)。</summary>
     public bool IsDataPathUpgrading => Volatile.Read(ref _upgradingCount) > 0;
+
+    /// <summary>
+    /// 接続済みだが Wi-Fi Direct / LAN への昇格および安定化が進行中のため、ファイル送信を待つべき状態か。
+    /// 高速経路が確立するか、初回昇格フェーズが完了 (または切断) すると false になる。
+    /// </summary>
+    public bool IsLinkStabilizing
+    {
+        get
+        {
+            lock (_sessionGate)
+            {
+                Session? session = _session;
+                if (session == null || State != P2PConnectionState.Connected)
+                {
+                    return false;
+                }
+
+                if (session.Link is P2PLinkKind.WiFiDirect or P2PLinkKind.Lan)
+                {
+                    return false;
+                }
+
+                return Volatile.Read(ref _upgradingCount) > 0 ||
+                       session.WfdUpgradePending ||
+                       session.LanUpgradePending ||
+                       !session.InitialUpgradeSettled;
+            }
+        }
+    }
+
+    /// <summary>接続直後に高速経路 (Wi-Fi Direct / LAN) への自動昇格を待つべき設定か。</summary>
+    private bool ShouldWaitForInitialUpgrade()
+    {
+        bool autoWfd = _wifiDirectEnabled && _wfdIdleTeardown <= TimeSpan.Zero && IsWiFiDirectAvailable;
+        return autoWfd || CanUseLanUpgrade;
+    }
+
+    /// <summary>このセッションの初回昇格フェーズが完了したことを記録し、安定化待ち状態を更新する。</summary>
+    private void MarkInitialUpgradeSettled(Session session)
+    {
+        lock (_sessionGate)
+        {
+            if (ReferenceEquals(_session, session) && _session.SessionId == session.SessionId)
+            {
+                session.InitialUpgradeSettled = true;
+            }
+        }
+
+        RefreshLinkStabilizingState();
+    }
+
+    /// <summary>IsLinkStabilizing の現在値を評価し、前回通知から変化があれば LinkStabilizingChanged を発火する。</summary>
+    private void RefreshLinkStabilizingState()
+    {
+        int current = IsLinkStabilizing ? 1 : 0;
+        if (Interlocked.Exchange(ref _lastLinkStabilizing, current) != current)
+        {
+            LinkStabilizingChanged?.Invoke(current != 0);
+        }
+    }
 
     private void NotifyUpgradeStarted()
     {
@@ -44,6 +109,8 @@ public sealed partial class P2PNetworkEngine
         {
             DataPathUpgradingChanged?.Invoke(true);
         }
+
+        RefreshLinkStabilizingState();
     }
 
     private void NotifyUpgradeEnded()
@@ -59,6 +126,8 @@ public sealed partial class P2PNetworkEngine
         {
             DataPathUpgradingChanged?.Invoke(false);
         }
+
+        RefreshLinkStabilizingState();
     }
 
     /// <summary>
@@ -94,6 +163,10 @@ public sealed partial class P2PNetworkEngine
         {
             // セッション終了。
         }
+        finally
+        {
+            MarkInitialUpgradeSettled(session);
+        }
     }
 
     /// <summary>接続直後の昇格を再試行するべきか: 常時高速モードで、まだ Bluetooth のまま、切り替えが進行中でなく、一時的な失敗だった。</summary>
@@ -116,6 +189,7 @@ public sealed partial class P2PNetworkEngine
     {
         if (!_wifiDirectEnabled || _wfdIdleTeardown > TimeSpan.Zero)
         {
+            MarkInitialUpgradeSettled(session);
             return;
         }
 
@@ -125,6 +199,7 @@ public sealed partial class P2PNetworkEngine
         }
         catch (OperationCanceledException)
         {
+            MarkInitialUpgradeSettled(session);
             return;
         }
 
@@ -136,11 +211,19 @@ public sealed partial class P2PNetworkEngine
 
         if (requestSeen || !IsWiFiDirectAvailable || !IsBluetoothConnected(session) || IsDataPathSwitching(session))
         {
+            MarkInitialUpgradeSettled(session);
             return;
         }
 
-        ReportDiagnostic($"[ INFO ] DATA PATH no Wi-Fi Direct request from {session.PeerName} within {FormatDuration(GroupOwnerSelfUpgradeDelay)}, upgrading from this side");
-        await RunWiFiDirectUpgradeAsync(session, "group owner self upgrade").ConfigureAwait(false);
+        try
+        {
+            ReportDiagnostic($"[ INFO ] DATA PATH no Wi-Fi Direct request from {session.PeerName} within {FormatDuration(GroupOwnerSelfUpgradeDelay)}, upgrading from this side");
+            await RunWiFiDirectUpgradeAsync(session, "group owner self upgrade").ConfigureAwait(false);
+        }
+        finally
+        {
+            MarkInitialUpgradeSettled(session);
+        }
     }
 
     /// <summary>

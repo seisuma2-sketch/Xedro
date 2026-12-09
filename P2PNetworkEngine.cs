@@ -426,6 +426,23 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private const double CompletionAllowanceBytesPerSecond = 8.0 * 1024 * 1024;
     private static readonly TimeSpan CompletionTimeoutMax = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan DisconnectNotifyTimeout = TimeSpan.FromSeconds(1);
+    /// <summary>相手を切り替える時、前の相手への RFCOMM 切断通知の完了を待つ最大時間。</summary>
+    private static readonly TimeSpan SwitchRfcommDisconnectWait = TimeSpan.FromMilliseconds(1500);
+    /// <summary>前の相手を切断してから次の相手へ接続を始めるまでの整定時間 (Bluetooth / WFD スタックの競合を避ける)。</summary>
+    private static readonly TimeSpan PeerSwitchSettleDelay = TimeSpan.FromMilliseconds(500);
+    private readonly SemaphoreSlim _peerSwitchGate = new(1, 1);
+    private long _nextSessionId;
+    private int _peerSwitchingCount;
+    private volatile string? _switchingTargetPeer;
+
+    /// <summary>別の相手への接続切り替えを実行中か (UI の連打防止・ローディング表示用)。</summary>
+    public bool IsPeerSwitching => Volatile.Read(ref _peerSwitchingCount) > 0;
+
+    /// <summary>切り替え先の相手 PC 名 (切り替え中でなければ null)。</summary>
+    public string? SwitchingTargetPeer => _switchingTargetPeer;
+
+    /// <summary>接続相手の切り替え開始 / 終了通知 (true = 切替中 / false = 終了)。スレッドプールから届く。</summary>
+    public event Action<bool, string?>? PeerSwitchingChanged;
     private static readonly TimeSpan HotSyncClockTolerance = TimeSpan.FromSeconds(2);
 
     /// <summary>HotSync 対象 (仕様書 5.5)。このホワイトリスト以外は上書きしない。</summary>
@@ -2120,6 +2137,91 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// 指定ピアへ接続を要求する (自分 = Client 固定、手動の [ 接続 ])。
     /// 手動で要求した相手は自動再接続の一時停止を解除する (切断ボタンで止めた自動リンクを再開する)。
     /// </summary>
+    /// <summary>
+    /// 指定した相手へ接続する。既に別の相手と接続中 / 要求中 / 承認待ちの場合は、
+    /// 先に前の相手を完全に切断・整定してから次の相手へ接続する (直列化ロックで連打や競合を防ぐ)。
+    /// </summary>
+    public async Task<bool> SwitchOrConnectAsync(PeerInfo peer, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(peer);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _peerSwitchGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        bool markedSwitching = false;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            bool needsDisconnect;
+            lock (_sessionGate)
+            {
+                if (_session != null && State != P2PConnectionState.Idle &&
+                    IsSamePeerName(_session.PeerName, peer.MachineName))
+                {
+                    return State == P2PConnectionState.Connected;
+                }
+
+                needsDisconnect = _session != null || State != P2PConnectionState.Idle;
+            }
+
+            // 新しい相手への手動切替時は、過去の拒否クールダウンをクリアして状態を引きずらないようにする。
+            lock (_rejectGate)
+            {
+                if (_rejectTarget != null && IsSamePeerName(_rejectTarget, peer.MachineName))
+                {
+                    _rejectTarget = null;
+                    _rejectCooldownUntil = DateTime.MinValue;
+                }
+            }
+
+            ResumeAutoLink(peer.MachineName, peer.BluetoothAddress);
+
+            if (needsDisconnect)
+            {
+                markedSwitching = true;
+                BeginPeerSwitching(peer.MachineName);
+                ReportDiagnostic($"[ INFO ] LINK switching peer -> {peer.MachineName} (disconnecting previous session cleanly)");
+                await DisconnectCoreAsync(awaitRfcommNotify: true, cancellationToken).ConfigureAwait(false);
+                // 前の相手の Bluetooth / Wi-Fi Direct 解放直後のスタック競合を避けるための短い整定待ち。
+                await Task.Delay(PeerSwitchSettleDelay, cancellationToken).ConfigureAwait(false);
+            }
+
+            return await RequestConnectionCoreAsync(peer, automatic: false, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (markedSwitching)
+            {
+                EndPeerSwitching();
+            }
+
+            _peerSwitchGate.Release();
+        }
+    }
+
+    private void BeginPeerSwitching(string targetPeer)
+    {
+        _switchingTargetPeer = targetPeer;
+        if (Interlocked.Increment(ref _peerSwitchingCount) == 1)
+        {
+            PeerSwitchingChanged?.Invoke(true, targetPeer);
+        }
+    }
+
+    private void EndPeerSwitching()
+    {
+        int remaining = Interlocked.Decrement(ref _peerSwitchingCount);
+        if (remaining <= 0)
+        {
+            Interlocked.Exchange(ref _peerSwitchingCount, 0);
+            _switchingTargetPeer = null;
+            PeerSwitchingChanged?.Invoke(false, null);
+        }
+    }
+
     public Task<bool> RequestConnectionAsync(PeerInfo peer, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(peer);
@@ -2683,6 +2785,19 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// <remarks>ユーザー操作による切断のため、この相手への自動再接続 (AUTO_CONNECT / 自動承認) を一時停止する。</remarks>
     public async Task DisconnectAsync()
     {
+        await _peerSwitchGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await DisconnectCoreAsync(awaitRfcommNotify: false, CancellationToken.None).ConfigureAwait(false);
+        }
+        finally
+        {
+            _peerSwitchGate.Release();
+        }
+    }
+
+    private async Task DisconnectCoreAsync(bool awaitRfcommNotify, CancellationToken cancellationToken)
+    {
         Session? session;
         lock (_sessionGate)
         {
@@ -2697,7 +2812,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
         P2PControlChannel? control = session.Control;
         if (control != null && State == P2PConnectionState.Connected)
         {
-            using var cts = new CancellationTokenSource(DisconnectNotifyTimeout);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts.CancelAfter(DisconnectNotifyTimeout);
             try
             {
                 await control.WriteLineAsync(CmdDisconnect, cts.Token).ConfigureAwait(false);
@@ -2729,7 +2845,23 @@ public sealed partial class P2PNetworkEngine : IDisposable
         CloseSession(session, "[ INFO ] LINK disconnected");
         if (bluetoothPeer != 0)
         {
-            Observe(NotifyRfcommDisconnectAsync(peerName, bluetoothPeer, rfcommToken, rfcommCipher));
+            Task notifyTask = NotifyRfcommDisconnectAsync(peerName, bluetoothPeer, rfcommToken, rfcommCipher);
+            if (awaitRfcommNotify)
+            {
+                // 相手切り替え時は、前の相手への RFCOMM 切断通知が Bluetooth スタック上で完了するのを短時間待つ。
+                using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                Task delay = Task.Delay(SwitchRfcommDisconnectWait, waitCts.Token);
+                Task finished = await Task.WhenAny(notifyTask, delay).ConfigureAwait(false);
+                waitCts.Cancel();
+                if (finished != notifyTask)
+                {
+                    Observe(notifyTask);
+                }
+            }
+            else
+            {
+                Observe(notifyTask);
+            }
         }
         else
         {
@@ -3010,13 +3142,22 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 return null;
             }
 
-            session = new Session(peerName, role, link);
+            session = new Session(Interlocked.Increment(ref _nextSessionId), peerName, role, link);
             _session = session;
             State = initialState;
         }
 
         OnStateChanged(initialState, peerName);
         return session;
+    }
+
+    /// <summary>指定セッションが現在アクティブな最新世代のセッションか判定する (旧セッションの遅延要求を遮断)。</summary>
+    private bool IsCurrentSession(Session session)
+    {
+        lock (_sessionGate)
+        {
+            return ReferenceEquals(_session, session) && _session.SessionId == session.SessionId;
+        }
     }
 
     private bool TrySetState(Session session, P2PConnectionState state)
@@ -3132,6 +3273,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
             }
 
             SetDataPath("-");
+            RefreshLinkStabilizingState();
         }
         finally
         {
@@ -5363,6 +5505,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     {
         DataPathStatus = text;
         DataPathChanged?.Invoke(text);
+        RefreshLinkStabilizingState();
     }
 
     // クリップボード同期 / ワンアクション・ハンドオフは P2PNetworkEngine.ClipboardAndHandoff.cs へ分離。
@@ -5862,9 +6005,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
     private readonly record struct DiscoveryTarget(IPEndPoint EndPoint, byte[] Packet);
 
-    /// <summary>1 回の接続試行 / 接続の状態。CloseSession 後の古い非同期処理は参照比較で無効化される。</summary>
+    /// <summary>1 回の接続試行 / 接続の状態。CloseSession 後の古い非同期処理は参照と世代番号 (SessionId) で無効化される。</summary>
     private sealed class Session
     {
+        public readonly long SessionId;
         // タイマーを持たない CTS のため Dispose は不要 (閉じた後も登録解除や Token 参照が安全に行えるよう破棄しない)。
         public readonly CancellationTokenSource Cts = new();
         public readonly SemaphoreSlim OutgoingGate = new(1, 1);
@@ -5888,6 +6032,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
         public bool WfdRequestSent;
         /// <summary>承認側: RFCOMM の LAN_REQ を受けて TCP 50055 での LAN への切り替えを受付中。_sessionGate で保護する。</summary>
         public bool LanUpgradePending;
+        /// <summary>接続直後の初回昇格フェーズ (Wi-Fi Direct / LAN 確立、または最終的な Bluetooth 確定) が終わったか。_sessionGate で保護する。</summary>
+        public bool InitialUpgradeSettled;
         /// <summary>
         /// 要求側: このセッションで相手の LAN の IPv4 へ TCP 50055 が届かなかった (AP 隔離 / ファイアウォール / 別のネットワーク)。
         /// 以後の再昇格 (送信前 / 装填時) では LAN を試さず、すぐ Wi-Fi Direct へ進む。自分の LAN の IPv4 が変わったら戻す (RefreshNics)。
@@ -5956,8 +6102,9 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
         public bool IsDataTransferActive => Volatile.Read(ref _dataTransfers) > 0;
 
-        public Session(string peerName, P2PRole role, P2PLinkKind link)
+        public Session(long sessionId, string peerName, P2PRole role, P2PLinkKind link)
         {
+            SessionId = sessionId;
             PeerName = peerName;
             Role = role;
             Link = link;
