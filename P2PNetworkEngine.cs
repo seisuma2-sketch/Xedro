@@ -367,6 +367,16 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private const long MaxHotSyncFileBytes = P2PWireProtocol.MaxHotSyncFileBytes;
 
     private static readonly TimeSpan DiscoveryInterval = TimeSpan.FromMilliseconds(500);
+    // UDP 探索の段階的バックオフ間隔 (500ms -> 2s -> 5s -> 10s)。
+    private static readonly TimeSpan[] DiscoveryBackoffSteps =
+    [
+        TimeSpan.FromMilliseconds(500),
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(10),
+    ];
+    // 画面OFF / モダンスタンバイ中に送信をスキップして復帰を待つ間隔。
+    private static readonly TimeSpan DiscoverySuspendedWait = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan PeerTimeout = TimeSpan.FromSeconds(10);
     /// <summary>
     /// Bluetooth 経路で接続中の相手は、BLE が途絶えても RFCOMM の転送中、またはこの時間以内に RFCOMM で通信できていれば消去しない。
@@ -505,11 +515,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private LocalNic? _lanNic;
     private uint _lanAddressValue;
 
-    private readonly object _bleGate = new();
-    private BluetoothLEAdvertisementPublisher? _publisher;
-    private BluetoothLEAdvertisementWatcher? _watcher;
-    private string _publisherStatus = "OFF";
-    private string _watcherStatus = "OFF";
+    private readonly BleDiscoveryService _bleDiscovery;
 
     private readonly object _sessionGate = new();
     private Session? _session;
@@ -566,6 +572,17 @@ public sealed partial class P2PNetworkEngine : IDisposable
             ? settings.BluetoothEstimatedBytesPerSecond
             : DefaultBluetoothRate;
         _bluetoothRate = rate;
+        _bleDiscovery = new BleDiscoveryService(
+            _companyId,
+            BleScanPausedForWfdStatus,
+            BleAdvertisePausedForTransferStatus,
+            () => IsWfdRadioFocused,
+            () => IsTransferRadioFocused,
+            () => Volatile.Read(ref _discoveryPaused),
+            BuildBlePayload,
+            OnAdvertisementReceived,
+            ReportDiagnostic,
+            status => BleStatusChanged?.Invoke(status));
     }
 
     /// <summary>通常の LAN (アイドル時の UDP 探索) を使う設定か (settings.json の allow_lan_path)。</summary>
@@ -640,16 +657,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
     public P2PConnectionState State { get; private set; } = P2PConnectionState.Idle;
 
-    public string BleStatus
-    {
-        get
-        {
-            lock (_bleGate)
-            {
-                return $"ADV {_publisherStatus} / SCAN {_watcherStatus}";
-            }
-        }
-    }
+    public string BleStatus => _bleDiscovery.Status;
 
     public bool IsUdpDiscoveryActive => _discoverySocket != null;
 
@@ -839,7 +847,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         StopControlListener();
         StopWiFiDirectListening();
         StopBluetooth();
-        StopBle();
+        _bleDiscovery.Dispose();
         StopUdpDiscovery();
         DeleteAllTcpPartials();
         lock (_peerGate)
@@ -1136,11 +1144,19 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
     private async Task BroadcastLoopAsync(Socket socket, CancellationToken token)
     {
-        using var timer = new PeriodicTimer(DiscoveryInterval);
+        int backoffIndex = 0;
         try
         {
-            do
+            while (!token.IsCancellationRequested && _allowLanPath)
             {
+                // 画面OFF・モダンスタンバイ中は転送セッションを切らずに UDP 送信のみスキップする。
+                if (Volatile.Read(ref _displayOff) != 0 || Volatile.Read(ref _systemSuspended) != 0)
+                {
+                    backoffIndex = 0;
+                    await Task.Delay(DiscoverySuspendedWait, token).ConfigureAwait(false);
+                    continue;
+                }
+
                 DiscoveryTarget[] targets;
                 lock (_nicGate)
                 {
@@ -1161,8 +1177,24 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 }
 
                 PruneExpiredPeers();
+
+                // LAN UDP ピア発見済みの Idle 中は PeerTimeout (10s) による誤タイムアウトを防ぐため上限を 5s に留める。
+                int maxIndex = (State == P2PConnectionState.Idle && HasDiscoveredUdpPeer())
+                    ? 2
+                    : DiscoveryBackoffSteps.Length - 1;
+                if (backoffIndex > maxIndex)
+                {
+                    backoffIndex = maxIndex;
+                }
+
+                TimeSpan delay = DiscoveryBackoffSteps[backoffIndex];
+                if (backoffIndex < maxIndex)
+                {
+                    backoffIndex++;
+                }
+
+                await Task.Delay(delay, token).ConfigureAwait(false);
             }
-            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
         }
         catch (OperationCanceledException)
         {
@@ -1172,6 +1204,22 @@ public sealed partial class P2PNetworkEngine : IDisposable
         {
             // ソケット破棄による停止。
         }
+    }
+
+    private bool HasDiscoveredUdpPeer()
+    {
+        lock (_peerGate)
+        {
+            foreach (PeerInfo peer in _peers.Values)
+            {
+                if ((peer.Sources & PeerSource.Udp) != 0)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private async Task ReceiveLoopAsync(Socket socket, CancellationToken token)
@@ -1532,88 +1580,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     // BLE Advertisement (仕様書 5.1)
     // ==================================================================
 
-    private void StartBle()
-    {
-        lock (_bleGate)
-        {
-            StartBleWatcherLocked();
-        }
-
-        RestartPublisher();
-    }
-
-    /// <summary>
-    /// BLE の受信 (Watcher) を作って開始する。_bleGate を保持した状態で呼ぶこと。既に動いていれば何もしない。
-    /// Wi-Fi Direct の探索 / 接続中 (IsWfdRadioFocused) は無線を Wi-Fi Direct に譲るため開始せず、終わった時に EndWfdRadioFocus から開始する。
-    /// </summary>
-    private void StartBleWatcherLocked()
-    {
-        if (_watcher != null)
-        {
-            return;
-        }
-
-        if (IsWfdRadioFocused)
-        {
-            _watcherStatus = BleScanPausedForWfdStatus;
-            return;
-        }
-
-        try
-        {
-            _watcher = new BluetoothLEAdvertisementWatcher
-            {
-                // Passive: スキャン要求を送信しない (送信電力を使わない)。
-                ScanningMode = BluetoothLEScanningMode.Passive,
-            };
-            _watcher.AdvertisementFilter.Advertisement.ManufacturerData.Add(
-                new BluetoothLEManufacturerData { CompanyId = _companyId });
-            _watcher.Received += OnAdvertisementReceived;
-            _watcher.Stopped += OnWatcherStopped;
-            _watcher.Start();
-            // Start() 直後の Status は非同期の遷移前で Created のままのことがある。例外が出なければ受信は開始済みとして表示する
-            // (以前は "SCAN CREATED" と表示され、BLE の受信が止まっているように見えていた)。
-            BluetoothLEAdvertisementWatcherStatus watcherStatus = _watcher.Status;
-            _watcherStatus = watcherStatus == BluetoothLEAdvertisementWatcherStatus.Created
-                ? "STARTED"
-                : watcherStatus.ToString().ToUpperInvariant();
-        }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            if (_watcher != null)
-            {
-                _watcher.Received -= OnAdvertisementReceived;
-                _watcher.Stopped -= OnWatcherStopped;
-                _watcher = null;
-            }
-
-            _watcherStatus = "UNAVAILABLE";
-            ReportDiagnostic($"[ FAIL ] BLE watcher: {ex.Message}");
-        }
-    }
-
-    /// <summary>BLE の受信 (Watcher) だけを止める (Publisher は止めない)。_bleGate を保持した状態で呼ぶこと。止めた場合 true。</summary>
-    private bool StopBleWatcherLocked()
-    {
-        if (_watcher == null)
-        {
-            return false;
-        }
-
-        _watcher.Received -= OnAdvertisementReceived;
-        _watcher.Stopped -= OnWatcherStopped;
-        try
-        {
-            _watcher.Stop();
-        }
-        catch (COMException)
-        {
-            // 既に停止済み / アダプタ消失。
-        }
-
-        _watcher = null;
-        return true;
-    }
+    private void StartBle() => _bleDiscovery.Start();
 
     /// <summary>
     /// Wi-Fi Direct の探索 / 接続の間、BLE の受信 (Watcher) を止める (BeginWfdRadioFocus から呼ぶ)。
@@ -1624,14 +1591,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         bool stopped;
         lock (_discoveryPauseGate)
         {
-            lock (_bleGate)
-            {
-                stopped = StopBleWatcherLocked();
-                if (stopped)
-                {
-                    _watcherStatus = BleScanPausedForWfdStatus;
-                }
-            }
+            stopped = _bleDiscovery.PauseScanForWiFiDirect();
         }
 
         if (stopped)
@@ -1648,7 +1608,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// </summary>
     private bool ResumeBleScanAfterWiFiDirect()
     {
-        bool started = false;
+        bool started;
         lock (_discoveryPauseGate)
         {
             if (_disposed || !_started || _discoveryPaused)
@@ -1656,21 +1616,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                 return false;
             }
 
-            lock (_bleGate)
-            {
-                // 集中の間に無線チップの切り替えで止まった (Stopped / Aborted) Watcher は作り直す。
-                if (_watcher != null &&
-                    _watcher.Status is BluetoothLEAdvertisementWatcherStatus.Stopped or BluetoothLEAdvertisementWatcherStatus.Aborted)
-                {
-                    StopBleWatcherLocked();
-                }
-
-                if (_watcher == null)
-                {
-                    StartBleWatcherLocked();
-                    started = _watcher != null;
-                }
-            }
+            started = _bleDiscovery.ResumeScanAfterWiFiDirect();
         }
 
         if (started)
@@ -1692,70 +1638,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
             return false;
         }
 
-        bool restart;
-        lock (_bleGate)
-        {
-            restart = _publisher == null ||
-                      _publisher.Status is BluetoothLEAdvertisementPublisherStatus.Stopped or BluetoothLEAdvertisementPublisherStatus.Aborted;
-        }
-
-        if (restart)
-        {
-            RestartPublisher();
-        }
-
-        return restart;
+        return _bleDiscovery.EnsurePublisherAfterWiFiDirect();
     }
 
-    private void RestartPublisher()
-    {
-        if (Volatile.Read(ref _discoveryPaused))
-        {
-            // 画面 OFF で発信を止めている間は、状態 nibble の更新でも再開しない (再開時に最新の状態で発信する)。
-            return;
-        }
-
-        if (IsTransferRadioFocused)
-        {
-            // TCP のデータ転送で発信を止めている間も再開しない (EndTransferRadioFocus が最新の状態で発信し直す)。
-            return;
-        }
-
-        lock (_bleGate)
-        {
-            if (_publisher != null)
-            {
-                _publisher.StatusChanged -= OnPublisherStatusChanged;
-                if (_publisher.Status is BluetoothLEAdvertisementPublisherStatus.Started or BluetoothLEAdvertisementPublisherStatus.Waiting)
-                {
-                    _publisher.Stop();
-                }
-
-                _publisher = null;
-            }
-
-            try
-            {
-                var advertisement = new BluetoothLEAdvertisement();
-                advertisement.ManufacturerData.Add(new BluetoothLEManufacturerData
-                {
-                    CompanyId = _companyId,
-                    Data = BuildBlePayload(),
-                });
-                _publisher = new BluetoothLEAdvertisementPublisher(advertisement);
-                _publisher.StatusChanged += OnPublisherStatusChanged;
-                _publisher.Start();
-                _publisherStatus = _publisher.Status.ToString().ToUpperInvariant();
-            }
-            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
-            {
-                _publisherStatus = "UNAVAILABLE";
-                ReportDiagnostic($"[ FAIL ] BLE publisher: {ex.Message}");
-            }
-        }
-
-        BleStatusChanged?.Invoke(BleStatus);
-    }
+    private void RestartPublisher() => _bleDiscovery.RestartPublisher();
 
     /// <summary>
     /// 画面 OFF / カバー閉じ / スリープ移行 (true) と復帰 (false) を伝える。画面 OFF の間、未接続なら BLE の発信と受信
@@ -1904,30 +1790,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         BleStatusChanged?.Invoke(BleStatus);
     }
 
-    private void StopBle()
-    {
-        lock (_bleGate)
-        {
-            if (_publisher != null)
-            {
-                _publisher.StatusChanged -= OnPublisherStatusChanged;
-                try
-                {
-                    _publisher.Stop();
-                }
-                catch (COMException)
-                {
-                    // 既に停止済み / アダプタ消失。
-                }
-
-                _publisher = null;
-            }
-
-            StopBleWatcherLocked();
-            _publisherStatus = "OFF";
-            _watcherStatus = "OFF";
-        }
-    }
+    private void StopBle() => _bleDiscovery.Stop();
 
     /// <summary>
     /// Manufacturer Data ペイロード (カンパニー ID = ble_manufacturer_id (0x1210)、20 バイト以内 / 仕様書 5.1)。
@@ -2105,30 +1968,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
         }
     }
 
-    private void OnWatcherStopped(BluetoothLEAdvertisementWatcher sender, BluetoothLEAdvertisementWatcherStoppedEventArgs args)
-    {
-        lock (_bleGate)
-        {
-            _watcherStatus = args.Error == Windows.Devices.Bluetooth.BluetoothError.Success
-                ? "STOPPED"
-                : "ERR:" + args.Error.ToString().ToUpperInvariant();
-        }
-
-        BleStatusChanged?.Invoke(BleStatus);
-    }
-
-    private void OnPublisherStatusChanged(BluetoothLEAdvertisementPublisher sender, BluetoothLEAdvertisementPublisherStatusChangedEventArgs args)
-    {
-        lock (_bleGate)
-        {
-            _publisherStatus = args.Error == Windows.Devices.Bluetooth.BluetoothError.Success
-                ? args.Status.ToString().ToUpperInvariant()
-                : "ERR:" + args.Error.ToString().ToUpperInvariant();
-        }
-
-        BleStatusChanged?.Invoke(BleStatus);
-    }
-
     // ==================================================================
     // 接続ステートマシン & 役割固定 (仕様書 5.3)
     // ==================================================================
@@ -2284,9 +2123,13 @@ public sealed partial class P2PNetworkEngine : IDisposable
             };
             switch (result)
             {
-                case RfcommRequestResult.Approved:
-                case RfcommRequestResult.ApprovedWithToken:
                 case RfcommRequestResult.ApprovedSecure:
+                    if (reply.Cipher == null)
+                    {
+                        CloseSession(session, $"[ FAIL ] LINK {peer.MachineName}: 暗号化に失敗したため接続を拒否しました (E2EE 鍵なし)");
+                        return false;
+                    }
+
                     if (EstablishBluetoothSession(session, bluetoothAddress, sessionToken, reply.Cipher, reply.PeerAuthHash))
                     {
                         ReportDiagnostic($"[ OK ] LINK approved via BLUETOOTH RFCOMM ({ElapsedMs(started)} ms)");
@@ -2296,6 +2139,12 @@ public sealed partial class P2PNetworkEngine : IDisposable
                     // D-01: セッションに渡せなかった RFCOMM の鍵は消す。
                     reply.Cipher?.Dispose();
                     return IsSessionConnected(session);
+                case RfcommRequestResult.Approved:
+                case RfcommRequestResult.ApprovedWithToken:
+                case RfcommRequestResult.EncryptionRequired:
+                    reply.Cipher?.Dispose();
+                    CloseSession(session, $"[ FAIL ] LINK {peer.MachineName}: 暗号化に失敗したため接続を拒否しました (E2EE 非対応またはダウングレード要求を検知)");
+                    return false;
                 case RfcommRequestResult.Rejected:
                     CloseSession(session, $"[ INFO ] LINK rejected by {peer.MachineName}");
                     return false;
@@ -2303,7 +2152,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
                     CloseSession(session, $"[ WARN ] LINK {peer.MachineName} is busy");
                     return false;
                 case RfcommRequestResult.Unreachable:
-                    CloseSession(session, $"[ FAIL ] LINK {peer.MachineName}: BLUETOOTH RFCOMM unreachable (out of range, Bluetooth off, or 1210M14R10 not running)");
+                    CloseSession(session, $"[ FAIL ] LINK {peer.MachineName}: BLUETOOTH RFCOMM unreachable (out of range, Bluetooth off, or Xedro not running)");
                     return false;
                 default:
                     CloseSession(session, $"[ FAIL ] LINK no approval from {peer.MachineName} (timeout)");
@@ -2921,7 +2770,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
             {
                 if (ex.FirstPlainLine != null && ex.FirstPlainLine.StartsWith(CmdConnectReq, StringComparison.Ordinal))
                 {
-                    ReportDiagnostic($"[ WARN ] LINK TCP from {channel.RemoteAddress} refused: the peer does not support end-to-end encryption (update 1210M14R10 on the peer to 1.4.7 or later)");
+                    ReportDiagnostic($"[ WARN ] LINK TCP from {channel.RemoteAddress} refused: the peer does not support end-to-end encryption (update Xedro on the peer to 1.4.7 or later)");
                     await channel.WriteLineAsync(CmdConnectBusy, listenerToken).ConfigureAwait(false);
                 }
                 else
@@ -3711,7 +3560,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
             return false;
         }
 
-        string archiveName = "1210M14R10_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + "_" +
+        string archiveName = "Xedro_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + "_" +
                              existing.Count.ToString(CultureInfo.InvariantCulture) + "items.zip";
         return await SendZipBundleAsync(existing, archiveName, cancellationToken, forceBluetooth).ConfigureAwait(false);
     }
@@ -3774,7 +3623,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         }
 
         string wireName = P2PFileReceiver.SanitizeFileName(archiveName);
-        string tempDirectory = Path.Combine(Path.GetTempPath(), "1210M14R10");
+        string tempDirectory = Path.Combine(Path.GetTempPath(), "Xedro");
         string zipPath = Path.Combine(tempDirectory, Guid.NewGuid().ToString("N") + ".zip");
         try
         {

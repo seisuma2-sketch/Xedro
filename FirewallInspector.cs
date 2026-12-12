@@ -38,13 +38,19 @@ internal static class FirewallInspector
     private const int ProfilePublic = 0x4;
     private const int ProfileAll = 0x7FFFFFFF;
     private const int ProtocolTcp = 6;
+    private const int ProtocolUdp = 17;
     private const int ProtocolAny = 256;
     private const int DirectionIn = 1;
+    private const int DirectionOut = 2;
     private const int ActionBlock = 0;
     private const int ActionAllow = 1;
     private const int EnumOk = 0;
-    private const string RuleNameP2P = "1210M14R10 P2P";
-    private const string RuleNameApp = "1210M14R10 App";
+    private const string RuleNameP2P = "Xedro P2P";
+    private const string RuleNameP2POut = "Xedro P2P Out";
+    private const string RuleNameDiscovery = "Xedro Discovery";
+    private const string RuleNameApp = "Xedro App";
+    private const string LegacyRuleNameP2P = "1210M14R10 P2P";
+    private const string LegacyRuleNameApp = "1210M14R10 App";
 
     /// <summary>HNetCfg.FwPolicy2 (coclass NetFwPolicy2)。</summary>
     private static readonly Guid NetFwPolicy2Clsid = new("E2B3C97F-6AE1-41AC-817A-F6F92166D7DD");
@@ -114,7 +120,7 @@ internal static class FirewallInspector
     }
 
     /// <summary>
-    /// 1210M14R10 用の受信許可規則 ("1210M14R10 P2P" / "1210M14R10 App") を全プロファイル (パブリック含む) に登録する。
+    /// Xedro 用の送受信許可規則 (TCP 制御/データ "Xedro P2P" / "Xedro P2P Out" + UDP 探索 "Xedro Discovery") を全プロファイル (パブリック含む) に登録する。
     /// 既存の同名規則および同一実行ファイルに対する受信規則 (Windows 確認ダイアログのキャンセルで作られた Block 規則を含む) を
     /// 先に削除してから登録する。管理者権限が必要 (COM の INetFwPolicy2 を直接操作し、netsh 等の外部プロセスは起動しない)。
     /// </summary>
@@ -151,8 +157,10 @@ internal static class FirewallInspector
             RemoveExistingInboundRules(rules, application);
 
             string ports = controlPort.ToString(CultureInfo.InvariantCulture) + "," + dataPort.ToString(CultureInfo.InvariantCulture);
-            AddAllowRule(rules, ruleType, RuleNameP2P, application, ProtocolTcp, ports);
-            AddAllowRule(rules, ruleType, RuleNameApp, application, ProtocolAny, null);
+            AddAllowRule(rules, ruleType, RuleNameP2P, application, DirectionIn, ProtocolTcp, ports);
+            AddAllowRule(rules, ruleType, RuleNameP2POut, application, DirectionOut, ProtocolTcp, ports);
+            // UDP 探索ポートのみを許可し、全ポート・全プロトコル開放は行わない。
+            AddAllowRule(rules, ruleType, RuleNameDiscovery, application, DirectionIn, ProtocolUdp, P2PNetworkEngine.DiscoveryPort.ToString(CultureInfo.InvariantCulture));
             return true;
         }
         catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidCastException or InvalidComObjectException)
@@ -172,7 +180,11 @@ internal static class FirewallInspector
         var namesToRemove = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             RuleNameP2P,
+            RuleNameP2POut,
+            RuleNameDiscovery,
             RuleNameApp,
+            LegacyRuleNameP2P,
+            LegacyRuleNameApp,
         };
 
         object? enumerator = null;
@@ -234,7 +246,7 @@ internal static class FirewallInspector
         }
     }
 
-    private static void AddAllowRule(INetFwRules rules, Type ruleType, string name, string application, int protocol, string? localPorts)
+    private static void AddAllowRule(INetFwRules rules, Type ruleType, string name, string application, int direction, int protocol, string? localPorts)
     {
         INetFwRule? rule = null;
         try
@@ -242,9 +254,11 @@ internal static class FirewallInspector
             rule = Activator.CreateInstance(ruleType) as INetFwRule
                 ?? throw new InvalidCastException("firewall rule object is unavailable");
             rule.SetName(name);
-            rule.SetDescription("1210M14R10 P2P Wi-Fi Direct inbound allow rule");
+            rule.SetDescription(direction == DirectionOut
+                ? "Xedro P2P Wi-Fi Direct outbound allow rule"
+                : "Xedro P2P Wi-Fi Direct inbound allow rule");
             rule.SetApplicationName(application);
-            rule.SetDirection(DirectionIn);
+            rule.SetDirection(direction);
             rule.SetAction(ActionAllow);
             rule.SetProfiles(ProfileAll);
             rule.SetProtocol(protocol);

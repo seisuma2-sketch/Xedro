@@ -29,8 +29,8 @@ namespace _1210M14R10;
 ///   RFCOMM セッション トークン (16 バイト) を導出する (RfcommCipher)。以後の RFCOMM の要求のヘッダーの機密 (セッション トークン /
 ///   昇格トークン / 昇格の IPv4 / ファイル名など) と WFD_READY の応答 (SSID / パスフレーズ)、TEXT / IMAGE の本体を
 ///   AES-256-GCM で封じる ([連番 8][暗号文][タグ 16]。連番が Nonce、用途が AAD。受け取る側は連番の再利用 = 再送を断る)。
-///   旧版の相手 (KeyExchange を送らない / "APPROVED:SECURE" で答えない) とは従来どおり平文のまま。RFCOMM の FILE の本体は対象外
-///   (Bluetooth のリンク層の暗号化のまま。ファイル名と大きさは封じたヘッダーで運ぶ)。
+///   E2EE は必須であり、鍵交換 (KeyExchange) を送らない / "APPROVED:SECURE" で答えない相手への平文フォールバックは拒否して接続しない。
+///   RFCOMM の FILE 本体も暗号化対象として保護される。
 /// </summary>
 internal static class E2ee
 {
