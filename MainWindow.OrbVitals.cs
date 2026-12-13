@@ -30,7 +30,7 @@ public partial class MainWindow
     private int _vitalsPercent = -1;
     private bool _vitalsHasBattery;
     private bool _orbTwinkling;
-    private DispatcherTimer? _orbTwinkleTimer;
+    private const string OrbTwinkleTimerId = "orb.twinkle";
 
     /// <summary>PC バイタル連動が ON か (ui.orb_vitals)。</summary>
     private bool IsOrbVitalsEnabled => _settings.Ui.OrbVitals;
@@ -127,21 +127,15 @@ public partial class MainWindow
     /// <summary>1 等星の光条を 1.2 秒だけキラッと瞬かせる (ワンショット。動いている間に重ねて呼ばれたら出し直す)。</summary>
     private void StartOrbTwinkle(string reason)
     {
-        if (_orbTwinkleTimer == null)
-        {
-            _orbTwinkleTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = s_twinkleDuration };
-            _orbTwinkleTimer.Tick += OnOrbTwinkleTimerTick;
-        }
-
-        _orbTwinkleTimer.Stop();
+        TickScheduler.Cancel(OrbTwinkleTimerId);
         _orbTwinkling = true;
         UpdateOrbVisuals();
         OrbStar.BeginAnimation(OpacityProperty, s_twinkleAnimation);
-        _orbTwinkleTimer.Start();
+        TickScheduler.Schedule(OrbTwinkleTimerId, s_twinkleDuration, OnOrbTwinkleTimerTick, repeating: false, pauseOnSuspend: true);
         AppendEvent("[ INFO ] ORB VITALS twinkle (" + reason + ")");
     }
 
-    private void OnOrbTwinkleTimerTick(object? sender, EventArgs e)
+    private void OnOrbTwinkleTimerTick()
     {
         StopOrbTwinkle();
         if (_uiMode == UiMode.FloatingOrb)
@@ -153,7 +147,7 @@ public partial class MainWindow
     /// <summary>キラリを止めて、光条の不透明度のアニメーションを外す (タイマーも止める)。</summary>
     private void StopOrbTwinkle()
     {
-        _orbTwinkleTimer?.Stop();
+        TickScheduler.Cancel(OrbTwinkleTimerId);
         if (!_orbTwinkling)
         {
             return;
@@ -184,10 +178,5 @@ public partial class MainWindow
     private void DisposeOrbVitals()
     {
         StopOrbTwinkle();
-        if (_orbTwinkleTimer != null)
-        {
-            _orbTwinkleTimer.Tick -= OnOrbTwinkleTimerTick;
-            _orbTwinkleTimer = null;
-        }
     }
 }

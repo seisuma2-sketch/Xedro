@@ -33,7 +33,7 @@ internal sealed class EdgeWarpWindow : Window
     {
         _onWarpDrop = onWarpDrop ?? throw new ArgumentNullException(nameof(onWarpDrop));
 
-        Title = "1210M14R10 Edge Warp";
+        Title = "Xedro Edge Warp";
         Width = 96;
         Height = 190;
         ResizeMode = ResizeMode.NoResize;

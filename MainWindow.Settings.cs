@@ -91,28 +91,56 @@ public partial class MainWindow
     // ==================================================================
 
     /// <summary>
-    /// コンストラクタから呼ぶ。Windows の起動時 (--startup) は、フォーカスを奪わずに MiniCapsule で出す準備をする
-    /// (中央に Full を一瞬出さない)。
+    /// コンストラクタから呼ぶ。Windows の起動時 (--startup)、初回起動 (前回終了モード未記録)、
+    /// または前回オーブ / カプセルで終了していた場合は、中央に Full を一瞬出さないよう手動配置にする。
     /// </summary>
     private void PrepareStartupLaunch()
     {
-        if (!App.LaunchedAtStartup)
+        bool isFirstRun = !_uiState.HasLastExitMode;
+        bool restoreCompact = _uiState.HasLastExitMode && _uiState.LastExitMode is UiMode.MiniCapsule or UiMode.FloatingOrb;
+        if (!App.LaunchedAtStartup && !restoreCompact && !isFirstRun)
         {
             return;
         }
 
         WindowStartupLocation = WindowStartupLocation.Manual;
-        ShowActivated = false;
+        if (App.LaunchedAtStartup)
+        {
+            ShowActivated = false;
+        }
     }
 
-    /// <summary>OnSourceInitialized (表示の直前) から呼ぶ: スタートアップ起動なら MiniCapsule にし、「送る」の受け口を開く。</summary>
+    /// <summary>OnSourceInitialized (表示の直前) から呼ぶ: 前回終了時の形 (オーブ / カプセル) を引き継ぎ、「送る」の受け口を開く。</summary>
     private void StartWindowsIntegration()
     {
         WindowsIntegration.RefreshStartupPath();
         if (App.LaunchedAtStartup)
         {
+            UiMode startupMode = _uiState.HasLastExitMode && _uiState.LastExitMode == UiMode.FloatingOrb
+                ? UiMode.FloatingOrb
+                : UiMode.MiniCapsule;
+            SetUiMode(startupMode);
+            AppendEvent(startupMode == UiMode.FloatingOrb
+                ? "[ OK ] STARTUP launch: floating orb (restored)"
+                : "[ OK ] STARTUP launch: mini capsule (silent)");
+        }
+        else if (_uiState.HasLastExitMode && _uiState.LastExitMode is UiMode.FloatingOrb or UiMode.MiniCapsule)
+        {
+            UiMode restoredMode = _uiState.LastExitMode;
+            SetUiMode(restoredMode);
+            AppendEvent(restoredMode == UiMode.FloatingOrb
+                ? "[ OK ] LAUNCH: floating orb (restored)"
+                : "[ OK ] LAUNCH: mini capsule (restored)");
+        }
+        else if (!_uiState.HasLastExitMode)
+        {
+            // 初回起動: 認知負荷を下げるため MiniCapsule 単一モードで起動し、最小限の 1 ステップヒントを提示する。
             SetUiMode(UiMode.MiniCapsule);
-            AppendEvent("[ OK ] STARTUP launch: mini capsule (silent)");
+            AppendEvent("[ OK ] FIRST RUN launch: mini capsule (simple mode)");
+            if (!_settings.Ui.FirstRunHintDismissed)
+            {
+                StatusBarText.Text = "ファイルをドラッグ＆ドロップ、または相手PCを選択";
+            }
         }
 
         _sendToServer = new SendToPipeServer(Dispatcher);
@@ -1057,7 +1085,7 @@ public partial class MainWindow
         string current = AppPaths.ResolveReceiveDirectory(_settingsSaveDirectory, _p2p.DefaultReceivedDirectory, out _);
         var dialog = new OpenFolderDialog
         {
-            Title = "1210M14R10 - 受信ファイルの保存先",
+            Title = "Xedro - 受信ファイルの保存先",
             Multiselect = false,
             InitialDirectory = Directory.Exists(current) ? current : "",
         };
@@ -1100,7 +1128,7 @@ public partial class MainWindow
             : AppPaths.GetPicturesFolder();
         var dialog = new OpenFolderDialog
         {
-            Title = "1210M14R10 - 受信した写真・画像の保存先",
+            Title = "Xedro - 受信した写真・画像の保存先",
             Multiselect = false,
             InitialDirectory = current != null && Directory.Exists(current) ? current : "",
         };
@@ -1617,7 +1645,7 @@ public partial class MainWindow
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "1210M14R10 - 共有フォルダの選択 (Google ドライブ等)",
+            Title = "Xedro - 共有フォルダの選択 (Google ドライブ等)",
             Multiselect = false,
             InitialDirectory = !string.IsNullOrWhiteSpace(_settingsSharedBoxFolder) && Directory.Exists(_settingsSharedBoxFolder)
                 ? _settingsSharedBoxFolder

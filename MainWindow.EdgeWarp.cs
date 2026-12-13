@@ -13,7 +13,7 @@ public partial class MainWindow
 {
     private EdgeWarpHook? _edgeWarpHook;
     private EdgeWarpWindow? _edgeWarpWindow;
-    private DispatcherTimer? _edgeWarpDwellTimer;
+    private const string EdgeWarpDwellTimerId = "edgeWarp.dwell";
     private IntPtr _pendingWarpMonitor;
     private bool _pendingWarpIsRight;
     private int _pendingWarpCursorY;
@@ -49,7 +49,7 @@ public partial class MainWindow
         bool shouldRun = side != EdgeWarpSide.None && _p2p.State == P2PConnectionState.Connected && !_displayOff;
         if (!shouldRun)
         {
-            _edgeWarpDwellTimer?.Stop();
+            TickScheduler.Cancel(EdgeWarpDwellTimerId);
             _edgeWarpWindow?.Dismiss();
             _edgeWarpHook?.Stop();
             return;
@@ -94,7 +94,7 @@ public partial class MainWindow
     {
         if (monitor == IntPtr.Zero || _p2p.State != P2PConnectionState.Connected)
         {
-            _edgeWarpDwellTimer?.Stop();
+            TickScheduler.Cancel(EdgeWarpDwellTimerId);
             return;
         }
 
@@ -102,20 +102,12 @@ public partial class MainWindow
         _pendingWarpIsRight = isRight;
         _pendingWarpCursorY = cursorY;
         int dwellMs = Math.Clamp(_settings.EdgeWarp.DwellMs, 50, 1000);
-        if (_edgeWarpDwellTimer == null)
-        {
-            _edgeWarpDwellTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher);
-            _edgeWarpDwellTimer.Tick += OnEdgeWarpDwellTick;
-        }
-
-        _edgeWarpDwellTimer.Stop();
-        _edgeWarpDwellTimer.Interval = TimeSpan.FromMilliseconds(dwellMs);
-        _edgeWarpDwellTimer.Start();
+        TickScheduler.Schedule(EdgeWarpDwellTimerId, TimeSpan.FromMilliseconds(dwellMs), () => OnEdgeWarpDwellTick(null, EventArgs.Empty), repeating: false, pauseOnSuspend: true);
     }
 
     private void OnEdgeWarpDwellTick(object? sender, EventArgs e)
     {
-        _edgeWarpDwellTimer?.Stop();
+        TickScheduler.Cancel(EdgeWarpDwellTimerId);
         if (_p2p.State != P2PConnectionState.Connected || _pendingWarpMonitor == IntPtr.Zero)
         {
             return;
@@ -147,12 +139,7 @@ public partial class MainWindow
 
     private void DisposeEdgeWarp()
     {
-        if (_edgeWarpDwellTimer != null)
-        {
-            _edgeWarpDwellTimer.Stop();
-            _edgeWarpDwellTimer.Tick -= OnEdgeWarpDwellTick;
-            _edgeWarpDwellTimer = null;
-        }
+        TickScheduler.Cancel(EdgeWarpDwellTimerId);
 
         _edgeWarpHook?.Dispose();
         _edgeWarpHook = null;

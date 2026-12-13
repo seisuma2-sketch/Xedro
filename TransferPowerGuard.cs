@@ -70,7 +70,7 @@ internal static class TransferPowerGuard
         {
             Version = NativeMethods.POWER_REQUEST_CONTEXT_VERSION,
             Flags = NativeMethods.POWER_REQUEST_CONTEXT_SIMPLE_STRING,
-            SimpleReasonString = "1210M14R10 P2P file transfer in progress",
+            SimpleReasonString = "Xedro P2P file transfer in progress",
         };
         IntPtr handle = NativeMethods.PowerCreateRequest(ref context);
         if (handle != IntPtr.Zero && handle != InvalidHandle)

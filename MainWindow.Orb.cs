@@ -71,7 +71,7 @@ public partial class MainWindow
     private int _orbLastMovedX;
     private int _orbLastMovedY;
     // クリックとダブルクリックを分けるワンショット タイマー (1 回目のクリックの後、ダブルクリックの間隔だけ動かす)。
-    private DispatcherTimer? _orbClickTimer;
+    private const string OrbClickTimerId = "orb.click";
     private bool _orbHover;
     private bool _orbDragOver;
     private bool _orbDragging;
@@ -293,7 +293,7 @@ public partial class MainWindow
         if (e.ClickCount >= 2)
         {
             // ダブルクリック: 待っていた 1 回目のクリック (カプセルへの展開) を取り消して Full へ。
-            _orbClickTimer?.Stop();
+            TickScheduler.Cancel(OrbClickTimerId);
             _orbPressed = false;
             _orbDragging = false;
             OrbRoot.ReleaseMouseCapture();
@@ -370,7 +370,7 @@ public partial class MainWindow
 
             _orbPressed = false;
             _orbDragging = true;
-            _orbClickTimer?.Stop();
+            TickScheduler.Cancel(OrbClickTimerId);
         }
 
         int targetX = _orbDragOriginX + dx;
@@ -416,17 +416,12 @@ public partial class MainWindow
         }
 
         // 1 回目のクリック: ダブルクリック判定の待ち時間を最大 220ms に抑え、シングルクリック展開時の体感ラグをなくす。
-        if (_orbClickTimer == null)
-        {
-            _orbClickTimer = new DispatcherTimer(DispatcherPriority.Input, Dispatcher)
-            {
-                Interval = TimeSpan.FromMilliseconds(Math.Clamp(NativeMethods.GetDoubleClickTime(), 180u, 220u)),
-            };
-            _orbClickTimer.Tick += OnOrbClickTimerTick;
-        }
-
-        _orbClickTimer.Stop();
-        _orbClickTimer.Start();
+        TickScheduler.Schedule(
+            OrbClickTimerId,
+            TimeSpan.FromMilliseconds(Math.Clamp(NativeMethods.GetDoubleClickTime(), 180u, 220u)),
+            () => OnOrbClickTimerTick(null, EventArgs.Empty),
+            repeating: false,
+            pauseOnSuspend: true);
     }
 
     private void Orb_LostMouseCapture(object sender, MouseEventArgs e)
@@ -464,7 +459,7 @@ public partial class MainWindow
     /// </summary>
     private async void OnOrbClickTimerTick(object? sender, EventArgs e)
     {
-        _orbClickTimer?.Stop();
+        TickScheduler.Cancel(OrbClickTimerId);
         if (_uiMode != UiMode.FloatingOrb)
         {
             return;
@@ -783,12 +778,7 @@ public partial class MainWindow
     {
         OrbLiquid.FrameRendered -= OrbStar.RenderBreath;
         Deactivated -= OnDeactivatedSendToBottom;
-        if (_orbClickTimer != null)
-        {
-            _orbClickTimer.Stop();
-            _orbClickTimer.Tick -= OnOrbClickTimerTick;
-            _orbClickTimer = null;
-        }
+        TickScheduler.Cancel(OrbClickTimerId);
 
         OrbLiquid.Stop();
     }

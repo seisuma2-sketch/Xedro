@@ -23,7 +23,7 @@ public partial class MainWindow
     private const double AuraFlareEnter = 80.0;
     private const double AuraFlareLeave = 75.0;
 
-    private DispatcherTimer? _auraTimer;
+    private const string AuraTimerId = "orb.aura";
     private OrbAura _orbAura = OrbAura.None;
     private long _auraLastIdle;
     private long _auraLastTotal;
@@ -40,32 +40,23 @@ public partial class MainWindow
         bool wanted = IsCpuAuraEnabled && _uiMode == UiMode.FloatingOrb && !_displayOff && IsVisible && WindowState != WindowState.Minimized;
         if (wanted)
         {
-            if (_auraTimer == null)
-            {
-                _auraTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = AuraSampleInterval };
-                _auraTimer.Tick += OnAuraTimerTick;
-            }
-
-            if (!_auraTimer.IsEnabled)
+            if (!TickScheduler.IsActive(AuraTimerId))
             {
                 // 最初の 1 回は基準を取るだけ (次の計測から使用率を出す)。
                 _auraBaselineValid = TryReadSystemTimes(out _auraLastIdle, out _auraLastTotal);
-                _auraTimer.Start();
+                TickScheduler.Schedule(AuraTimerId, AuraSampleInterval, OnAuraTimerTick, repeating: true, pauseOnSuspend: true);
             }
 
             return;
         }
 
-        if (_auraTimer != null && _auraTimer.IsEnabled)
-        {
-            _auraTimer.Stop();
-        }
+        TickScheduler.Cancel(AuraTimerId);
 
         _auraBaselineValid = false;
         SetOrbAura(OrbAura.None);
     }
 
-    private void OnAuraTimerTick(object? sender, EventArgs e)
+    private void OnAuraTimerTick()
     {
         if (!TryReadSystemTimes(out long idle, out long total))
         {
@@ -140,11 +131,6 @@ public partial class MainWindow
     /// <summary>終了時: 計測のタイマーを止めて外す。</summary>
     private void DisposeCpuAura()
     {
-        if (_auraTimer != null)
-        {
-            _auraTimer.Stop();
-            _auraTimer.Tick -= OnAuraTimerTick;
-            _auraTimer = null;
-        }
+        TickScheduler.Cancel(AuraTimerId);
     }
 }

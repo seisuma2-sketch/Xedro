@@ -65,9 +65,9 @@ public sealed class CapsuleLiquidHost : FrameworkElement
     // 衛星ドットの方向 (真上から時計回りに 60 度ずつ)。起動時に 1 回だけ計算する。
     private static readonly double[] s_satelliteCos = CreateSatelliteAxis(cos: true);
     private static readonly double[] s_satelliteSin = CreateSatelliteAxis(cos: false);
-    // ミニカプセル (OrbStyle = false) 専用の不透明マット・サーフェス下地 (#1F2329 -> #15181D) と、
-    // 上端からフェードする 1px インセットハイライト (起動時に 1 回だけ生成して Freeze)。
-    private static readonly LinearGradientBrush s_capsuleMatteSurface = CreateCapsuleMatteSurface();
+    // ミニカプセル (OrbStyle = false) 専用のガラス表現ブラシ / ペン (起動時に 1 回だけ生成して Freeze)。
+    private static readonly LinearGradientBrush s_capsuleGlassGloss = CreateCapsuleGlassGloss();
+    private static readonly LinearGradientBrush s_capsuleGlassSheen = CreateCapsuleGlassSheen();
     private static readonly Pen s_capsuleTopInsetHighlight = CreateCapsuleTopInsetHighlight();
 
     private readonly VisualCollection _children;
@@ -92,7 +92,7 @@ public sealed class CapsuleLiquidHost : FrameworkElement
     private readonly double[] _popAge = new double[BubbleCount];
     private uint _fizzSeed = 0x1210u;
 
-    private CapsuleThemePalette _palette = CapsuleThemePalette.Get(CapsuleTheme.EmeraldGreen);
+    private CapsuleThemePalette _palette = CapsuleThemePalette.Get(CapsuleTheme.XenonPlasma);
     private LiquidRestState _rest = LiquidRestState.Idle;
     private LiquidDirection _direction;
     private double _targetFill;
@@ -366,7 +366,9 @@ public sealed class CapsuleLiquidHost : FrameworkElement
         }
         else
         {
-            dc.DrawRectangle(s_capsuleMatteSurface, null, bounds);
+            // テーマカラーに連動したクリスタルガラス背景 + 下端の内部反射を描く (Freeze 済みのため負荷増なし)。
+            dc.DrawRectangle(palette.CapsuleGradientSurface, null, bounds);
+            dc.DrawRectangle(palette.CapsuleBottomGlow, null, bounds);
             if (fill > 0.0005)
             {
                 if (direction == LiquidDirection.Up)
@@ -378,6 +380,11 @@ public sealed class CapsuleLiquidHost : FrameworkElement
                     RenderSideways(dc, palette, width, height, fill, swell, phase, direction == LiquidDirection.Right);
                 }
             }
+
+            // ガラス表面の艶 (上半分のスペキュラー光沢 + 斜めに走るリフレクション)。
+            double glossHeight = height * 0.50;
+            dc.DrawRoundedRectangle(s_capsuleGlassGloss, null, new Rect(1.5, 1.0, Math.Max(0.0, width - 3.0), glossHeight), radius - 1.5, radius - 1.5);
+            dc.DrawRectangle(s_capsuleGlassSheen, null, bounds);
         }
 
         // カプセルは上端のみ環境光を受ける 1px インセットハイライト、オーブは従来の控えめな全周縁を描く。
@@ -387,8 +394,11 @@ public sealed class CapsuleLiquidHost : FrameworkElement
         }
         else
         {
+            // リキッドグラス: 外周の純白スペキュラーベベル + 1px 内側のクロマティック屈折リムの 2 重縁を描く。
             double insetRadius = Math.Max(0.0, radius - 0.5);
             dc.DrawRoundedRectangle(null, s_capsuleTopInsetHighlight, new Rect(0.5, 0.5, Math.Max(0.0, width - 1.0), Math.Max(0.0, height - 1.0)), insetRadius, insetRadius);
+            double innerRimRadius = Math.Max(0.0, radius - 2.0);
+            dc.DrawRoundedRectangle(null, palette.CapsuleInnerRimPen, new Rect(2.0, 2.0, Math.Max(0.0, width - 4.0), Math.Max(0.0, height - 4.0)), innerRimRadius, innerRimRadius);
         }
         if (OrbStyle)
         {
@@ -578,30 +588,56 @@ public sealed class CapsuleLiquidHost : FrameworkElement
         return values;
     }
 
-    private static LinearGradientBrush CreateCapsuleMatteSurface()
+    /// <summary>カプセル上半分のリキッドグラス光沢 (水滴レンズのようなスペキュラーハイライト)。</summary>
+    private static LinearGradientBrush CreateCapsuleGlassGloss()
     {
         var brush = new LinearGradientBrush(
-            Color.FromRgb(0x1F, 0x23, 0x29),
-            Color.FromRgb(0x15, 0x18, 0x1D),
+            new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0x62, 0xFF, 0xFF, 0xFF), 0.0),
+                new GradientStop(Color.FromArgb(0x28, 0xE8, 0xF6, 0xFF), 0.38),
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0),
+            },
             new Point(0.5, 0.0),
             new Point(0.5, 1.0));
         brush.Freeze();
         return brush;
     }
 
+    /// <summary>カプセル表面を斜めに横切るプリズム・ガラス反射 (シマー)。</summary>
+    private static LinearGradientBrush CreateCapsuleGlassSheen()
+    {
+        var brush = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.0),
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.20),
+                new GradientStop(Color.FromArgb(0x2E, 0xE0, 0xF2, 0xFE), 0.34),
+                new GradientStop(Color.FromArgb(0x12, 0xC7, 0xD2, 0xFE), 0.48),
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 0.64),
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0),
+            },
+            new Point(0.0, 0.0),
+            new Point(1.0, 1.0));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>カプセル外周のリキッドグラス・スペキュラーベベル (上端で鋭く光を拾い、下端でも屈折反射する)。</summary>
     private static Pen CreateCapsuleTopInsetHighlight()
     {
         var brush = new LinearGradientBrush(
             new GradientStopCollection
             {
-                new GradientStop(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF), 0.0),
-                new GradientStop(Color.FromArgb(0x08, 0xFF, 0xFF, 0xFF), 0.35),
-                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0),
+                new GradientStop(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF), 0.0),
+                new GradientStop(Color.FromArgb(0x38, 0xE0, 0xF2, 0xFE), 0.32),
+                new GradientStop(Color.FromArgb(0x10, 0xFF, 0xFF, 0xFF), 0.68),
+                new GradientStop(Color.FromArgb(0x52, 0xE0, 0xF2, 0xFE), 1.0),
             },
             new Point(0.5, 0.0),
             new Point(0.5, 1.0));
         brush.Freeze();
-        var pen = new Pen(brush, 1.0);
+        var pen = new Pen(brush, 1.8);
         pen.Freeze();
         return pen;
     }

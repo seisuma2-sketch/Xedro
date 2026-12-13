@@ -87,6 +87,10 @@ public partial class MainWindow : Window
         UpdateDeckStatus();
 
         PrepareStartupLaunch();
+        if (Application.Current != null)
+        {
+            Application.Current.SessionEnding += OnSessionEnding;
+        }
         IsVisibleChanged += (_, _) => OnWindowVisibilityChanged();
         StateChanged += (_, _) => OnWindowVisibilityChanged();
         StateChanged += (_, _) => UpdateMaximizedChrome();
@@ -122,8 +126,20 @@ public partial class MainWindow : Window
         ApplyDarkMenuTheme();
     }
 
+    private void OnSessionEnding(object? sender, SessionEndingCancelEventArgs e)
+    {
+        // PC のシャットダウン / ログオフ時に、現在の形 (オーブ / カプセル等) を確実に保存する。
+        SaveLastExitMode();
+    }
+
     protected override void OnClosed(EventArgs e)
     {
+        if (Application.Current != null)
+        {
+            Application.Current.SessionEnding -= OnSessionEnding;
+        }
+
+        SaveLastExitMode();
         _vision.FrameReceived -= OnVisionFrame;
         _vision.GestureTriggered -= OnVisionGesture;
         _vision.StateChanged -= OnVisionStateChanged;
@@ -774,7 +790,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog
         {
-            Title = "1210M14R10 - LOAD FILES",
+            Title = "Xedro - LOAD FILES",
             Multiselect = true,
             CheckFileExists = true,
         };
@@ -791,7 +807,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFolderDialog
         {
-            Title = "1210M14R10 - LOAD FOLDER",
+            Title = "Xedro - LOAD FOLDER",
             Multiselect = false,
         };
         if (dialog.ShowDialog(this) != true)
@@ -1303,17 +1319,18 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowLocalFirewallWarning(string message, bool requested)
     {
-        StatusBarText.Text = "[ WARN ] ファイアウォールでパブリック通信がブロックされています  -  " + P2PNetworkEngine.FirewallScriptName + " を実行してください (詳細は ToolTip)";
+        StatusBarText.Text = "[ WARN ] ファイアウォールでパブリック通信がブロックされています  -  「今すぐ許可する」を押してください (詳細は ToolTip)";
         StatusBarText.ToolTip = message;
+        CapsuleFirewallFixButton.Visibility = Visibility.Visible;
         ShowNetworkDiagnostic(
             "ファイアウォールが受信をブロックしています",
-            "この PC の Windows ファイアウォールが、パブリック ネットワークでの 1210M14R10 の受信を許可していません。Wi-Fi Direct の接続は Windows ではパブリック ネットワークとして扱われるため、このままでは Wi-Fi Direct でファイルを受け取れません。",
-            "下のボタンで " + P2PNetworkEngine.FirewallScriptName + " の場所を開き、実行してください (管理者の確認が出ます)。",
+            "この PC の Windows ファイアウォールが、パブリック ネットワークでの Xedro の受信を許可していません。Wi-Fi Direct の接続は Windows ではパブリック ネットワークとして扱われるため、このままでは Wi-Fi Direct でファイルを受け取れません。",
+            "下の「今すぐファイアウォールを許可する」ボタンを押してください (管理者の確認が出ます)。",
             showFirewallButton: true,
             showBluetoothButton: false);
         if (requested)
         {
-            TransferText.Text = "転送: [ WARN ] ファイアウォールで受信不可  " + P2PNetworkEngine.FirewallScriptName + " を実行してください";
+            TransferText.Text = "転送: [ WARN ] ファイアウォールで受信不可  「今すぐ許可する」を押してください";
             BringToFrontForReceive();
         }
     }
@@ -1440,7 +1457,7 @@ public partial class MainWindow : Window
         {
             AppendEvent("[ OK ] HOTSYNC " + fileName + " merged (safe items only; vision disabled)");
             StatusBarText.Text = string.Equals(fileName, "settings.json", StringComparison.OrdinalIgnoreCase)
-                ? "[ WARN ] settings.json の安全な項目 (操作感 / 転送モード。テーマと画面の設定は除く) を HotSync で取り込みました - 反映するには 1210M14R10 を再起動してください"
+                ? "[ WARN ] settings.json の安全な項目 (操作感 / 転送モード。テーマと画面の設定は除く) を HotSync で取り込みました - 反映するには Xedro を再起動してください"
                 : "[ OK ] " + fileName + " updated by HotSync";
             return;
         }
@@ -1457,7 +1474,7 @@ public partial class MainWindow : Window
         }
 
         StatusBarText.Text = string.Equals(fileName, "settings.json", StringComparison.OrdinalIgnoreCase)
-            ? "[ WARN ] settings.json の安全な項目 (操作感 / 転送モード。テーマと画面の設定は除く) を HotSync で取り込みました - 反映するには 1210M14R10 を再起動してください"
+            ? "[ WARN ] settings.json の安全な項目 (操作感 / 転送モード。テーマと画面の設定は除く) を HotSync で取り込みました - 反映するには Xedro を再起動してください"
             : "[ OK ] " + fileName + " updated by HotSync - vision engine restarted";
     }
 

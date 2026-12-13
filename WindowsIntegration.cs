@@ -28,9 +28,9 @@ internal static class WindowsIntegration
     /// <summary>外部コンパニオンアプリから「装填 + 即時自動送信」を指示するペイロード接頭辞。</summary>
     public const string AutoSendPrefix = "AUTO_SEND|";
 
-    private const string SendToShortcutName = "1210M14R10 (THROW DECK).lnk";
+    private const string SendToShortcutName = "Xedro (THROW DECK).lnk";
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string RunValueName = "1210M14R10";
+    private const string RunValueName = "Xedro";
     private static readonly Guid s_clsidShellLink = new("00021401-0000-0000-C000-000000000046");
 
     /// <summary>このアプリの実行ファイル (Velopack 版は &lt;ルート&gt;\current\1210M14R10.exe で、更新しても変わらない)。</summary>
@@ -74,7 +74,7 @@ internal static class WindowsIntegration
             ThrowIfFailed(link.SetPath(exe));
             ThrowIfFailed(link.SetArguments(SendArgument));
             ThrowIfFailed(link.SetWorkingDirectory(Path.GetDirectoryName(exe) ?? ""));
-            ThrowIfFailed(link.SetDescription("1210M14R10 の THROW DECK に装填する (接続中ならそのまま送信)"));
+            ThrowIfFailed(link.SetDescription("Xedro の THROW DECK に装填する (接続中ならそのまま送信)"));
             ThrowIfFailed(link.SetIconLocation(exe, 0));
             Directory.CreateDirectory(Path.GetDirectoryName(SendToShortcutPath)!);
             persist.Save(SendToShortcutPath, true);

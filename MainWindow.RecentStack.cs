@@ -28,7 +28,7 @@ public partial class MainWindow
     private static readonly TimeSpan RecentToastDuration = TimeSpan.FromMilliseconds(1500);
 
     private readonly RecentItemsStack _recentItems = new();
-    private DispatcherTimer? _recentToastTimer;
+    private const string RecentToastTimerId = "recent.toast";
     // ホイールで選んでいる件 (-1 = 選んでいない)。表示中だけ有効。
     private int _recentToastIndex = -1;
 
@@ -138,24 +138,12 @@ public partial class MainWindow
         // オーブ (直径 78) の中に 1 行で収まるよう、名前は先頭の 4 文字だけ。
         string name = item.DisplayName.Length > 4 ? item.DisplayName[..4] + ".." : item.DisplayName;
         SetOrbSymbol((index + 1).ToString(CultureInfo.InvariantCulture) + tag + " " + name);
-        if (_recentToastTimer == null)
-        {
-            _recentToastTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = RecentToastDuration };
-            _recentToastTimer.Tick += OnRecentToastTimerTick;
-        }
-
-        _recentToastTimer.Stop();
-        _recentToastTimer.Start();
-    }
-
-    private void OnRecentToastTimerTick(object? sender, EventArgs e)
-    {
-        HideRecentToast();
+        TickScheduler.Schedule(RecentToastTimerId, RecentToastDuration, HideRecentToast, repeating: false, pauseOnSuspend: true);
     }
 
     private void HideRecentToast()
     {
-        _recentToastTimer?.Stop();
+        TickScheduler.Cancel(RecentToastTimerId);
         if (_recentToastIndex < 0)
         {
             return;
@@ -298,11 +286,6 @@ public partial class MainWindow
     /// <summary>終了時: 表示のワンショット タイマーを外す。</summary>
     private void DisposeRecentStack()
     {
-        if (_recentToastTimer != null)
-        {
-            _recentToastTimer.Stop();
-            _recentToastTimer.Tick -= OnRecentToastTimerTick;
-            _recentToastTimer = null;
-        }
+        TickScheduler.Cancel(RecentToastTimerId);
     }
 }

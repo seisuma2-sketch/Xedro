@@ -508,7 +508,7 @@ internal static class SmartZipPolicy
 
     private static string BuildBundleZipName(int count)
     {
-        return "1210M14R10_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + "_" +
+        return "Xedro_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + "_" +
                count.ToString(CultureInfo.InvariantCulture) + "items.zip";
     }
 }

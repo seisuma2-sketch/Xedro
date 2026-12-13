@@ -158,7 +158,7 @@ public partial class MainWindow
 
         var dialog = new OpenFileDialog
         {
-            Title = "1210M14R10 - THROW DECK に装填するファイル",
+            Title = "Xedro - THROW DECK に装填するファイル",
             Multiselect = true,
             CheckFileExists = true,
         };
@@ -172,7 +172,7 @@ public partial class MainWindow
         }
 
         _deckPickerOpen = true;
-        _retractTimer?.Stop();
+        StopRetractTimer();
         bool? chosen;
         try
         {

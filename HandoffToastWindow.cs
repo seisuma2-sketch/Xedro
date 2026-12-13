@@ -43,7 +43,7 @@ internal sealed class HandoffToastWindow : Window
         _onOpenUrl = onOpenUrl ?? throw new ArgumentNullException(nameof(onOpenUrl));
         _onCopy = onCopy ?? throw new ArgumentNullException(nameof(onCopy));
 
-        Title = "1210M14R10 Handoff";
+        Title = "Xedro Handoff";
         Width = 380;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;

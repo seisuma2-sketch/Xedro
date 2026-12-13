@@ -105,9 +105,7 @@ public sealed unsafe class SystemHookWatcher : IDisposable
     private readonly ManualResetEventSlim _keyboardHookReady = new(false);
 
     // キーボードフックスレッドからのみアクセスする状態
-    private bool _copilotKeyHeld;
     private bool _alternateKeyHeld;
-    private bool _suppressStartMenuOnWinUp;
 
     private volatile bool _alternateHudKeysEnabled;
     private volatile bool _photoAutoLoadEnabled;
@@ -786,7 +784,7 @@ public sealed unsafe class SystemHookWatcher : IDisposable
 
     private void StartClipboardListener()
     {
-        var parameters = new HwndSourceParameters("1210M14R10.ClipboardSink")
+        var parameters = new HwndSourceParameters("Xedro.ClipboardSink")
         {
             ParentWindow = NativeMethods.HWND_MESSAGE,
             WindowStyle = 0,
@@ -972,7 +970,7 @@ public sealed unsafe class SystemHookWatcher : IDisposable
         _keyboardHookThread = new Thread(KeyboardHookThreadMain)
         {
             IsBackground = true,
-            Name = "1210M14R10.KeyboardHook",
+            Name = "Xedro.KeyboardHook",
         };
         _keyboardHookThread.SetApartmentState(ApartmentState.STA);
         _keyboardHookThread.Start();
@@ -1064,22 +1062,6 @@ public sealed unsafe class SystemHookWatcher : IDisposable
         bool isUp = message == NativeMethods.WM_KEYUP || message == NativeMethods.WM_SYSKEYUP;
         uint vk = info->vkCode;
 
-        if (vk == NativeMethods.VK_F23)
-        {
-            if (isDown && !_copilotKeyHeld)
-            {
-                _copilotKeyHeld = true;
-                _suppressStartMenuOnWinUp = true;
-                _dispatcher.BeginInvoke(DispatcherPriority.Send, _raiseCopilotKeyAction);
-            }
-            else if (isUp)
-            {
-                _copilotKeyHeld = false;
-            }
-
-            return true;
-        }
-
         if (_alternateHudKeysEnabled && (vk == NativeMethods.VK_RCONTROL || vk == NativeMethods.VK_F12))
         {
             if (isDown && !_alternateKeyHeld)
@@ -1093,16 +1075,6 @@ public sealed unsafe class SystemHookWatcher : IDisposable
             }
 
             return true;
-        }
-
-        if (isUp && _suppressStartMenuOnWinUp && (vk == NativeMethods.VK_LWIN || vk == NativeMethods.VK_RWIN))
-        {
-            // Copilot キーは Win + Shift + F23 を送るため、F23 だけ吸収すると Win 単独押下扱いでスタートメニューが開く。
-            // Win キー解放の直前に未割り当てキーを挟んで抑止する。
-            _suppressStartMenuOnWinUp = false;
-            NativeMethods.keybd_event(NativeMethods.VK_UNASSIGNED_E8, 0, 0, UIntPtr.Zero);
-            NativeMethods.keybd_event(NativeMethods.VK_UNASSIGNED_E8, 0, NativeMethods.KEYEVENTF_KEYUP, UIntPtr.Zero);
-            return false;
         }
 
         if (isDown && (vk == NativeMethods.VK_LEFT || vk == NativeMethods.VK_RIGHT) &&

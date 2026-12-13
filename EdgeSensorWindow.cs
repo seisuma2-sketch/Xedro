@@ -22,7 +22,7 @@ internal sealed class EdgeSensorWindow : Window
 
     public EdgeSensorWindow()
     {
-        Title = "1210M14R10 Edge";
+        Title = "Xedro Edge";
         AllowsTransparency = false;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;

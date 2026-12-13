@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.6.0.schema.json
+
+PackageIdentifier: seisuma2-sketch.Xedro
+PackageVersion: 1.0.0
+PackageLocale: ja-JP
+Publisher: seisuma2-sketch
+PublisherUrl: https://github.com/seisuma2-sketch/Xedro
+PublisherSupportUrl: https://github.com/seisuma2-sketch/Xedro/issues
+PackageName: Xedro
+PackageUrl: https://github.com/seisuma2-sketch/Xedro
+License: Proprietary
+ShortDescription: ルーター不要・完全オフラインでWindows PC間を爆速直結する超省電力P2Pファイル・テキスト転送ユーティリティ
+Description: >-
+  Xedro は、インターネット回線や同一 Wi-Fi ルーターを一切必要とせず、隣り合う Windows PC 同士を
+  Bluetooth で自動発見・認証し、Wi-Fi Direct へ自動昇格して高速にファイルやテキストを転送する
+  Windows ネイティブ常駐ユーティリティです。ECDH + AES-256-GCM による E2EE と Windows 11 効率モード (EcoQoS) に対応しています。
+ReleaseNotesUrl: https://github.com/seisuma2-sketch/Xedro/releases/tag/v1.0.0
+ManifestType: locale
+ManifestVersion: 1.6.0

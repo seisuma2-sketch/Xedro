@@ -29,7 +29,7 @@ rem Captured before the argument loop: shift also shifts %0, which changes %~dp0
 set "M14_SCRIPTDIR=%~dp0"
 
 set "M14_PROJECT=1210M14R10.csproj"
-set "M14_PACKID=1210M14R10"
+set "M14_PACKID=Xedro"
 set "M14_OUTBASE=Publish_Velopack"
 set "M14_RELEASEBASE=Releases"
 set "M14_VERSION="
@@ -95,7 +95,7 @@ goto :finish
 :args_done
 
 echo.
-echo  1210M14R10 // VELOPACK DUAL-EDITION RELEASE
+echo  Xedro // VELOPACK DUAL-EDITION RELEASE
 echo  ----------------------------------------------------------------
 
 if not defined M14_VERSION (
@@ -231,8 +231,8 @@ if errorlevel 1 (
     echo [ FAIL ] dotnet publish failed for %M14_EDITION%.
     exit /b 1
 )
-if not exist "%M14_OUTDIR%\1210M14R10.exe" (
-    echo [ FAIL ] %M14_OUTDIR%\1210M14R10.exe was not produced.
+if not exist "%M14_OUTDIR%\Xedro.exe" (
+    echo [ FAIL ] %M14_OUTDIR%\Xedro.exe was not produced.
     exit /b 1
 )
 if exist "%M14_OUTDIR%\*.pdb" del /q "%M14_OUTDIR%\*.pdb"
@@ -306,7 +306,7 @@ if "%M14_UPLOAD%"=="1" (
 )
 
 echo [ WAIT ] vpk pack %M14_PACKID% %M14_VERSION% [channel: %M14_CHANNEL%] ...
-vpk pack -u %M14_PACKID% -v %M14_VERSION% -c "%M14_CHANNEL%" -p "%M14_OUTDIR%" -e 1210M14R10.exe -r win-x64 -o "%M14_RELEASEDIR%" --packTitle 1210M14R10 %M14_ICON_ARGS% %M14_SIGN_ARGS%
+vpk pack -u %M14_PACKID% -v %M14_VERSION% -c "%M14_CHANNEL%" -p "%M14_OUTDIR%" -e Xedro.exe -r win-x64 -o "%M14_RELEASEDIR%" --packTitle Xedro %M14_ICON_ARGS% %M14_SIGN_ARGS%
 if errorlevel 1 (
     echo [ FAIL ] vpk pack failed for %M14_EDITION%.
     exit /b 1
@@ -320,7 +320,7 @@ if exist "%M14_SETUP_EXE%" (
 
 if "%M14_UPLOAD%"=="1" (
     echo [ WAIT ] Uploading %M14_EDITION% Edition [channel: %M14_CHANNEL%] to %M14_REPO% ...
-    vpk upload github --channel "%M14_CHANNEL%" --repoUrl "%M14_REPO%" --token "%GITHUB_TOKEN%" -o "%M14_RELEASEDIR%" --publish --merge --releaseName "1210M14R10 %M14_VERSION%" --tag "v%M14_VERSION%"
+    vpk upload github --channel "%M14_CHANNEL%" --repoUrl "%M14_REPO%" --token "%GITHUB_TOKEN%" -o "%M14_RELEASEDIR%" --publish --merge --releaseName "Xedro %M14_VERSION%" --tag "v%M14_VERSION%"
     if errorlevel 1 (
         echo [ FAIL ] vpk upload failed for %M14_EDITION%.
         exit /b 1
@@ -340,7 +340,7 @@ exit /b 0
 
 :prune_entry
 set "M14_KEEP=0"
-for %%K in (1210M14R10.exe settings.json THIRD_PARTY_NOTICES.txt firewall_allow.bat README_FIRST.txt) do if /i "%~2"=="%%K" set "M14_KEEP=1"
+for %%K in (Xedro.exe settings.json THIRD_PARTY_NOTICES.txt firewall_allow.bat README_FIRST.txt) do if /i "%~2"=="%%K" set "M14_KEEP=1"
 if /i "%M14_PRUNE_EDITION%"=="Gesture" (
     for %%K in (vision_engine.py hand_landmarker.task python) do if /i "%~2"=="%%K" set "M14_KEEP=1"
 )

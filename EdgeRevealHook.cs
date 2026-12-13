@@ -76,7 +76,7 @@ internal sealed unsafe class EdgeRevealHook : IDisposable
         _thread = new Thread(HookThreadMain)
         {
             IsBackground = true,
-            Name = "1210M14R10.EdgeRevealHook",
+            Name = "Xedro.EdgeRevealHook",
         };
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();

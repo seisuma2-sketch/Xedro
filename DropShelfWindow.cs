@@ -45,7 +45,7 @@ internal sealed class DropShelfWindow : Window
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _onSendAllToDeck = onSendAllToDeck ?? throw new ArgumentNullException(nameof(onSendAllToDeck));
 
-        Title = "1210M14R10 // DROP SHELF";
+        Title = "Xedro // DROP SHELF";
         Width = 310;
         Height = 460;
         MinWidth = 260;

@@ -39,7 +39,7 @@ internal sealed class LinkStabilizingWindow : Window
 
     public LinkStabilizingWindow()
     {
-        Title = "1210M14R10 Link Stabilizing";
+        Title = "Xedro Link Stabilizing";
         Width = 356;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;

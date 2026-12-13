@@ -143,7 +143,7 @@ public partial class MainWindow
             "送信元の PC の packages フォルダにある同じ版のパッケージ、または GitHub Releases の公開値と SHA-256 が全桁一致するか確かめてから適用してください。\n" +
             "(この画面で Ctrl + C を押すと、表示中の内容をクリップボードへコピーできます)\n\n" +
             "適用して再起動しますか?";
-        MessageBoxResult answer = MessageBox.Show(this, message, "1210M14R10 - P2P で受信した更新の確認", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        MessageBoxResult answer = MessageBox.Show(this, message, "Xedro - P2P で受信した更新の確認", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
         if (answer != MessageBoxResult.Yes)
         {
             AppendEvent("[ INFO ] UPDATE v" + updater.PeerPendingVersion + " from " + (updater.PeerPendingSource ?? "a peer") + " not applied (user declined)");

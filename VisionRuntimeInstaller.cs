@@ -30,7 +30,7 @@ internal static class VisionRuntimeInstaller
         {
             Timeout = TimeSpan.FromMinutes(10),
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("1210M14R10/1.7");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Xedro/1.7");
         return client;
     }
 

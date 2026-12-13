@@ -56,13 +56,13 @@ public partial class MainWindow
 
     private const double FullMinWidth = 960;
     private const double FullMinHeight = 600;
-    private const double HudWidth = 330;
-    private const double HudHeight = 175;
+    private const double HudWidth = 368;
+    private const double HudHeight = 206;
     /// <summary>MiniCapsule の基準幅と、接続先の PC 名が長い時に広げる上限 (それでも収まらなければ末尾省略 + ツールチップ)。</summary>
     // 右端のボタン列にオーブ表示ボタン (28 + 余白) を足したため、チップが欠けないよう 30 DIP 広げる (2026-11-09。旧 400 - 440)。
     private const double CapsuleMinWidth = 430;
     private const double CapsuleMaxWidth = 470;
-    private const double CapsuleHeight = 44;
+    private const double CapsuleHeight = 56;
     /// <summary>カプセルの拡張パネル (クイックピア接続リスト / 受信カード / ドロップゾーン) の角丸半径 (XAML の CornerRadius と同じ値)。</summary>
     private const double CapsulePeerPanelCornerRadius = 10;
     /// <summary>スナップ先との距離 (DIP) がこれ以下ならスナップする。</summary>
@@ -84,17 +84,15 @@ public partial class MainWindow
     private static readonly CapsuleAnchor[] s_snapAnchors =
     {
         CapsuleAnchor.TopCenter,
-        CapsuleAnchor.TopLeft,
-        CapsuleAnchor.TopRight,
-        CapsuleAnchor.BottomLeft,
         CapsuleAnchor.BottomCenter,
-        CapsuleAnchor.BottomRight,
+        CapsuleAnchor.MiddleLeft,
+        CapsuleAnchor.MiddleRight,
     };
 
     /// <summary>リストを開いている間、接続チップの矢印を上向きにする (Frozen)。</summary>
     private static readonly Transform s_flipVertical = CreateFlipVertical();
 
-    private DispatcherTimer? _retractTimer;
+    private const string RetractTimerId = "modes.retract";
     private UiMode _uiMode = UiMode.Full;
     private UiMode _lastCompactMode = UiMode.MiniCapsule;
     private UiMode _modeBeforeHud = UiMode.Full;
@@ -134,19 +132,7 @@ public partial class MainWindow
 
     public UiMode CurrentUiMode => _uiMode;
 
-    private DispatcherTimer RetractTimer
-    {
-        get
-        {
-            if (_retractTimer == null)
-            {
-                _retractTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = AutoRetractDelay };
-                _retractTimer.Tick += OnRetractTimerTick;
-            }
-
-            return _retractTimer;
-        }
-    }
+    private void StopRetractTimer() => TickScheduler.Cancel(RetractTimerId);
 
     /// <summary>表示モードを切り替える。サイズ・位置・最前面・ウィンドウ枠をモードに合わせて変更する。</summary>
     private void SetUiMode(UiMode mode)
@@ -173,7 +159,7 @@ public partial class MainWindow
             _hasFullPosition = true;
         }
 
-        _retractTimer?.Stop();
+        StopRetractTimer();
         if (mode != UiMode.FloatingOrb)
         {
             // オーブを離れる: ホバー / 押下 / ドラッグ / ドロップの受け入れの状態を残さない (次にオーブへ戻った時に 1 等星のまま固まらないように)。
@@ -184,7 +170,7 @@ public partial class MainWindow
                 OrbRoot.ReleaseMouseCapture();
             }
 
-            _orbClickTimer?.Stop();
+            TickScheduler.Cancel(OrbClickTimerId);
             StopOrbTwinkle();
             _orbHover = false;
             _orbDragOver = false;
@@ -298,6 +284,8 @@ public partial class MainWindow
         ApplyVirtualDesktopPinStyle(mode != UiMode.Full);
         // 重なり順 (ui.z_order_mode: 上にする = 最前面 / 下にする = 他のアプリを触ると背面へ)。
         ApplyWindowZOrder();
+        // 次回起動時 (PC シャットダウン後を含む) に前回終了時の形を引き継げるよう記録する。
+        SaveLastExitMode();
         // PC 負荷オーラの計測はオーブの間だけ。オーブを離れたら直近の履歴の表示も消す。
         UpdateCpuAuraSampling();
         if (mode != UiMode.FloatingOrb)
@@ -727,25 +715,59 @@ public partial class MainWindow
         return PixelRectToDip(info.rcWork, dpi);
     }
 
+    /// <summary>
+    /// 現在の表示モード (オーブ / カプセル / Full) を ui_state.json に保存する。
+    /// TopEdgeSensor (自動格納中) や ThreeRingHud の場合は直前のコンパクトモードを引き継ぐ。
+    /// </summary>
+    private void SaveLastExitMode()
+    {
+        UiMode modeToSave = _uiMode switch
+        {
+            UiMode.FloatingOrb => UiMode.FloatingOrb,
+            UiMode.MiniCapsule => UiMode.MiniCapsule,
+            UiMode.Full => UiMode.Full,
+            _ => _lastCompactMode == UiMode.FloatingOrb ? UiMode.FloatingOrb : UiMode.MiniCapsule,
+        };
+
+        if (_uiState.HasLastExitMode && _uiState.LastExitMode == modeToSave)
+        {
+            return;
+        }
+
+        _uiState.LastExitMode = modeToSave;
+        _uiState.HasLastExitMode = true;
+        _uiState.TrySave(out _);
+    }
+
     /// <summary>記憶したスナップ先から、ピル部分の左上 (DIP) を求める。作業領域の外へははみ出さない。</summary>
     private Point ResolveCapsuleBarPosition(Rect work, double width)
     {
-        Point position = ResolveAnchorPosition(_uiState.CapsuleAnchor, work, width, new Point(_uiState.CapsuleLeft, _uiState.CapsuleTop));
+        CapsuleAnchor normalized = NormalizeCapsuleAnchor(_uiState.CapsuleAnchor);
+        Point position = ResolveAnchorPosition(normalized, work, width);
         return ClampBarToWorkArea(position, work, width);
     }
 
-    private static Point ResolveAnchorPosition(CapsuleAnchor anchor, Rect work, double width, Point free)
+    /// <summary>旧バージョンで保存された自由配置や四隅アンカーを、中央上 / 中央下 / 中央左 / 中央右の 4 つへ正規化する。</summary>
+    private static CapsuleAnchor NormalizeCapsuleAnchor(CapsuleAnchor anchor) => anchor switch
+    {
+        CapsuleAnchor.TopCenter => CapsuleAnchor.TopCenter,
+        CapsuleAnchor.BottomCenter => CapsuleAnchor.BottomCenter,
+        CapsuleAnchor.MiddleLeft => CapsuleAnchor.MiddleLeft,
+        CapsuleAnchor.MiddleRight => CapsuleAnchor.MiddleRight,
+        CapsuleAnchor.BottomLeft or CapsuleAnchor.BottomRight => CapsuleAnchor.BottomCenter,
+        _ => CapsuleAnchor.TopCenter,
+    };
+
+    private static Point ResolveAnchorPosition(CapsuleAnchor anchor, Rect work, double width)
     {
         double centerLeft = work.Left + ((work.Width - width) / 2.0);
+        double centerTop = work.Top + ((work.Height - CapsuleHeight) / 2.0);
         double bottomTop = work.Bottom - CapsuleHeight - CapsuleBottomMargin;
         return anchor switch
         {
-            CapsuleAnchor.TopLeft => new Point(work.Left + CapsuleSideMargin, work.Top),
-            CapsuleAnchor.TopRight => new Point(work.Right - width - CapsuleSideMargin, work.Top),
-            CapsuleAnchor.BottomLeft => new Point(work.Left + CapsuleSideMargin, bottomTop),
             CapsuleAnchor.BottomCenter => new Point(centerLeft, bottomTop),
-            CapsuleAnchor.BottomRight => new Point(work.Right - width - CapsuleSideMargin, bottomTop),
-            CapsuleAnchor.Free => free,
+            CapsuleAnchor.MiddleLeft => new Point(work.Left + CapsuleSideMargin, centerTop),
+            CapsuleAnchor.MiddleRight => new Point(work.Right - width - CapsuleSideMargin, centerTop),
             _ => new Point(centerLeft, work.Top),
         };
     }
@@ -757,20 +779,15 @@ public partial class MainWindow
         return new Point(left, top);
     }
 
-    /// <summary>カプセルが画面の下側にあるか (下端スナップ、または自由配置で中心が作業領域の下半分)。リストは上へ開く。</summary>
+    /// <summary>カプセルが画面の下側にあるか (中央下スナップ)。リストは上へ開く。</summary>
     private bool IsCapsuleOnBottomSide(Rect work, Point bar)
     {
-        return _uiState.CapsuleAnchor switch
-        {
-            CapsuleAnchor.BottomLeft or CapsuleAnchor.BottomCenter or CapsuleAnchor.BottomRight => true,
-            CapsuleAnchor.Free => bar.Y + (CapsuleHeight / 2.0) > work.Top + (work.Height / 2.0),
-            _ => false,
-        };
+        return NormalizeCapsuleAnchor(_uiState.CapsuleAnchor) == CapsuleAnchor.BottomCenter;
     }
 
     /// <summary>
-    /// ドラッグ移動が終わった時: 最も近いスナップ先 (上端 / 下端の左・中央・右) との距離が CapsuleSnapDistance 以下ならそこへ吸着し、
-    /// それ以外は自由配置として、作業領域内に収めた位置を ui_state.json に記憶する (次回起動時もこの位置に出す)。
+    /// ドラッグ移動が終わった時: 中央上 / 中央下 / 中央左 / 中央右の 4 つのスナップ先のうち、
+    /// 最も近い位置へ必ず吸着し、ui_state.json に記憶する (次回起動時もこの位置に出す)。
     /// </summary>
     private void OnCapsuleDragFinished(Point barBeforeDrag)
     {
@@ -782,14 +799,14 @@ public partial class MainWindow
         }
 
         Rect work = GetWorkAreaAt(new Point(bar.X + (_capsuleWidth / 2.0), bar.Y + (CapsuleHeight / 2.0)));
-        CapsuleAnchor anchor = CapsuleAnchor.Free;
-        Point snapped = ClampBarToWorkArea(bar, work, _capsuleWidth);
-        double best = CapsuleSnapDistance;
+        CapsuleAnchor anchor = CapsuleAnchor.TopCenter;
+        Point snapped = ResolveAnchorPosition(anchor, work, _capsuleWidth);
+        double best = double.MaxValue;
         for (int i = 0; i < s_snapAnchors.Length; i++)
         {
-            Point candidate = ResolveAnchorPosition(s_snapAnchors[i], work, _capsuleWidth, bar);
+            Point candidate = ResolveAnchorPosition(s_snapAnchors[i], work, _capsuleWidth);
             double distance = (candidate - bar).Length;
-            if (distance <= best)
+            if (distance < best)
             {
                 best = distance;
                 anchor = s_snapAnchors[i];
@@ -814,12 +831,9 @@ public partial class MainWindow
 
     private static string FormatCapsuleAnchor(CapsuleAnchor anchor) => anchor switch
     {
-        CapsuleAnchor.TopLeft => "TOP-LEFT",
-        CapsuleAnchor.TopRight => "TOP-RIGHT",
-        CapsuleAnchor.BottomLeft => "BOTTOM-LEFT",
         CapsuleAnchor.BottomCenter => "BOTTOM-CENTER",
-        CapsuleAnchor.BottomRight => "BOTTOM-RIGHT",
-        CapsuleAnchor.Free => "FREE",
+        CapsuleAnchor.MiddleLeft => "MIDDLE-LEFT",
+        CapsuleAnchor.MiddleRight => "MIDDLE-RIGHT",
         _ => "TOP-CENTER",
     };
 
@@ -1055,18 +1069,17 @@ public partial class MainWindow
     {
         if (CanAutoRetract() && !IsMouseOver)
         {
-            RetractTimer.Stop();
-            RetractTimer.Start();
+            TickScheduler.Schedule(RetractTimerId, AutoRetractDelay, () => OnRetractTimerTick(null, EventArgs.Empty), repeating: false, pauseOnSuspend: true);
         }
         else
         {
-            _retractTimer?.Stop();
+            StopRetractTimer();
         }
     }
 
     private void OnRetractTimerTick(object? sender, EventArgs e)
     {
-        _retractTimer?.Stop();
+        StopRetractTimer();
         if (CanAutoRetract() && !IsMouseOver)
         {
             // ui.idle_form = "orb" ならフローティングオーブ、それ以外は画面の端へ完全に隠す。
@@ -1076,7 +1089,7 @@ public partial class MainWindow
 
     private void Window_MouseEnter(object sender, MouseEventArgs e)
     {
-        _retractTimer?.Stop();
+        StopRetractTimer();
         // マウスが一度入ったら、ホットキーで出した表示も通常どおりマウス離脱後に自動格納する。
         _uiHotkeyRevealHold = false;
         if (_uiMode == UiMode.TopEdgeSensor)
@@ -1394,7 +1407,7 @@ public partial class MainWindow
         }
         else
         {
-            hint = "ヒント: 相手PCでも 1210M14R10 を起動すると自動で見つかります";
+            hint = "ヒント: 相手PCでも Xedro を起動すると自動で見つかります";
         }
 
         if (!string.Equals(HudHintText.Text, hint, StringComparison.Ordinal))

@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace _1210M14R10;
 
-/// <summary>MiniCapsule のスナップ先 (画面の作業領域 = タスクバーを除いた領域の上端 / 下端の左・中央・右、または自由配置)。</summary>
+/// <summary>MiniCapsule のスナップ先 (画面の作業領域 = タスクバーを除いた領域の中央上 / 中央下 / 中央左 / 中央右)。</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CapsuleAnchor>))]
 public enum CapsuleAnchor
 {
@@ -17,6 +17,8 @@ public enum CapsuleAnchor
     BottomCenter,
     BottomRight,
     Free,
+    MiddleLeft,
+    MiddleRight,
 }
 
 /// <summary>
@@ -35,6 +37,11 @@ public sealed class UiState
     public double CapsuleTop { get; set; }
     /// <summary>CapsuleLeft / CapsuleTop が記録済みか (false なら主モニターの作業領域を使う)。</summary>
     public bool HasCapsulePosition { get; set; }
+    /// <summary>前回終了時の表示モード (オーブ / カプセル等)。次回起動時に引き継ぐ。</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<UiMode>))]
+    public UiMode LastExitMode { get; set; } = UiMode.MiniCapsule;
+    /// <summary>LastExitMode が記録済みか。</summary>
+    public bool HasLastExitMode { get; set; }
 
     public static string FilePath => Path.Combine(AppPaths.DataDirectory, FileName);
 

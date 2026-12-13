@@ -37,6 +37,8 @@ public enum CapsuleTheme
     GoogleAurora,
     /// <summary>Gemini オーロラ (青・紫・ピンク・シアンのメッシュ背景 + Gemini アクセント)。</summary>
     GeminiAurora,
+    /// <summary>キセノンプラズマ (既定。ディープコスモスネイビー #0F2342 -> #060D1A + キセノンブルー #38BDF8 + バイオレット #818CF8)。</summary>
+    XenonPlasma,
 }
 
 /// <summary>
@@ -53,7 +55,7 @@ public sealed class CapsuleThemePalette
 
     private static readonly CapsuleThemePalette[] s_palettes =
     {
-        new("エメラルドグリーン (デフォルト)",
+        new("エメラルドグリーン",
             glassTop: Rgb(0x10, 0x2C, 0x24), glassBottom: Rgb(0x06, 0x12, 0x0E), accent: Rgb(0x34, 0xD3, 0x99),
             edgeIdle: Rgb(0x1E, 0x5A, 0x45), edgeLinked: Rgb(0x34, 0xD3, 0x99), edgeFast: Rgb(0x22, 0xD3, 0xEE),
             liquidBack: Rgb(0x05, 0x96, 0x69), liquidFront: Rgb(0x10, 0xB9, 0x5C), crest: Rgb(0x6E, 0xFF, 0xA8), glow: Rgb(0x34, 0xD3, 0x99),
@@ -128,6 +130,11 @@ public sealed class CapsuleThemePalette
             edgeIdle: Rgb(0x4A, 0x3A, 0x8A), edgeLinked: Rgb(0x9B, 0x72, 0xCB), edgeFast: Rgb(0xD9, 0x65, 0x70),
             liquidBack: Rgb(0x42, 0x85, 0xF4), liquidFront: Rgb(0x9B, 0x72, 0xCB), crest: Rgb(0xE8, 0xD5, 0xFF), glow: Rgb(0x9B, 0x72, 0xCB),
             core: Rgb(0xF3, 0xE8, 0xFF), spike: Rgb(0xD9, 0x65, 0x70)),
+        new("キセノンプラズマ (デフォルト)",
+            glassTop: Rgb(0x0F, 0x23, 0x42), glassBottom: Rgb(0x06, 0x0D, 0x1A), accent: Rgb(0x38, 0xBD, 0xF8),
+            edgeIdle: Rgb(0x1E, 0x3A, 0x5F), edgeLinked: Rgb(0x38, 0xBD, 0xF8), edgeFast: Rgb(0x81, 0x8C, 0xF8),
+            liquidBack: Rgb(0x1D, 0x4E, 0xD8), liquidFront: Rgb(0x38, 0xBD, 0xF8), crest: Rgb(0xE0, 0xF2, 0xFE), glow: Rgb(0x81, 0x8C, 0xF8),
+            core: Rgb(0xF0, 0xF9, 0xFF), spike: Rgb(0x38, 0xBD, 0xF8)),
     };
 
     /// <summary>オーブの状態シグナル: 近接 PC と接続中 (Cyber Lime #84CC16)。</summary>
@@ -221,6 +228,77 @@ public sealed class CapsuleThemePalette
         FrameEdge = Solid(Mix(UiBackground, accent, 0.55));
         CardEdge = Solid(Mix(UiSurface, accent, 0.30));
         RingPens = RingAccentPens.Create(accent, accentSoft, Mix(UiBackground, accent, 0.40));
+
+        // 3連リング HUD / ミニカプセル用のテーマ連動リッチグラデーション (すべて Freeze 済みで消費電力増なし)。
+        Color darkBase = Rgb(0x10, 0x12, 0x16);
+        Color hudTop = Mix(darkBase, accent, 0.56);
+        Color hudMid = Mix(darkBase, accent, 0.42);
+        Color hudBottom = Mix(darkBase, accent, 0.24);
+        var hudBg = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(hudTop, 0.0),
+                new GradientStop(hudMid, 0.48),
+                new GradientStop(hudBottom, 1.0),
+            },
+            new Point(0.15, 0.0),
+            new Point(0.85, 1.0));
+        hudBg.Freeze();
+        HudBackground = hudBg;
+        HudFooterBackground = Solid(WithAlpha(Mix(darkBase, accent, 0.16), 0xB8));
+        HudFooterBorder = Solid(WithAlpha(accentSoft, 0x3A));
+        HudButtonBackground = Solid(WithAlpha(Mix(darkBase, accent, 0.36), 0xB0));
+        HudButtonHoverBackground = Solid(WithAlpha(Mix(accent, white, 0.15), 0x60));
+        HudButtonBorder = Solid(WithAlpha(accentSoft, 0x55));
+
+        // カプセルのリキッドグラス下地: 上端と下端がレンズ屈折で明るく立ち上がり、中央に深い透明感の陰影を作る。
+        Color capTop = Mix(Mix(darkBase, accent, 0.62), white, 0.18);
+        Color capUpperMid = Mix(darkBase, accent, 0.30);
+        Color capDeep = Mix(darkBase, accent, 0.18);
+        Color capBottom = Mix(Mix(darkBase, accent, 0.54), nebula, 0.30);
+        var capBg = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(capTop, 0.0),
+                new GradientStop(capUpperMid, 0.34),
+                new GradientStop(capDeep, 0.68),
+                new GradientStop(capBottom, 1.0),
+            },
+            new Point(0.5, 0.0),
+            new Point(0.5, 1.0));
+        capBg.Freeze();
+        CapsuleGradientSurface = capBg;
+        // カプセル底面のコースティクス集光 (ガラスの底でテーマ色と副色バイオレットが屈折して光る)。
+        var capBottomGlow = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(WithAlpha(accentSoft, 0x00), 0.0),
+                new GradientStop(WithAlpha(accentSoft, 0x00), 0.60),
+                new GradientStop(WithAlpha(accentSoft, 0x42), 0.88),
+                new GradientStop(WithAlpha(Mix(nebula, white, 0.35), 0x58), 1.0),
+            },
+            new Point(0.5, 0.0),
+            new Point(0.5, 1.0));
+        capBottomGlow.Freeze();
+        CapsuleBottomGlow = capBottomGlow;
+        // リキッドグラス内側のクロマティック・リム (アクセント色と副色の繊細な屈折エッジ)。
+        var innerRimBrush = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(WithAlpha(accentSoft, 0x52), 0.0),
+                new GradientStop(WithAlpha(nebula, 0x3A), 0.55),
+                new GradientStop(WithAlpha(accentSoft, 0x60), 1.0),
+            },
+            new Point(0.0, 0.0),
+            new Point(1.0, 1.0));
+        innerRimBrush.Freeze();
+        CapsuleInnerRimPen = FrozenPen(innerRimBrush, 1.4);
+        // チップ (操作ピル): ガラスの上に浮かぶすりガラス調の半透明サーフェスとクリアな縁。
+        CapsuleChipSurface = Solid(WithAlpha(Mix(darkBase, accent, 0.38), 0x8A));
+        CapsuleChipSurfaceHover = Solid(WithAlpha(Mix(accent, white, 0.22), 0x52));
+        CapsuleChipSurfacePress = Solid(WithAlpha(Mix(darkBase, accent, 0.25), 0xB8));
+        CapsuleChipLine = Solid(WithAlpha(Mix(accentSoft, white, 0.45), 0x6A));
+        CapsuleChipLineHover = Solid(WithAlpha(Mix(accentSoft, white, 0.65), 0xB0));
         // ライト テーマ (白基調の Full / 設定画面) 用: 白の上で読めるよう暗く寄せたアクセントと、淡い選択の塗り。
         Color ink = Rgb(0x1F, 0x23, 0x28);
         LightAccent = Solid(Mix(accent, ink, 0.18));
@@ -339,6 +417,24 @@ public sealed class CapsuleThemePalette
 
     /// <summary>ThreeRingHud のリングの色一式 (Frozen Pen)。</summary>
     public RingAccentPens RingPens { get; }
+
+    /// <summary>ThreeRingHud のテーマ連動グラデーション背景とフッター・ボタン用ブラシ。</summary>
+    public LinearGradientBrush HudBackground { get; }
+    public SolidColorBrush HudFooterBackground { get; }
+    public SolidColorBrush HudFooterBorder { get; }
+    public SolidColorBrush HudButtonBackground { get; }
+    public SolidColorBrush HudButtonHoverBackground { get; }
+    public SolidColorBrush HudButtonBorder { get; }
+
+    /// <summary>MiniCapsule のテーマ連動リキッドグラス背景・下端コースティクス・内側クロマティック縁と操作ピル用ブラシ。</summary>
+    public LinearGradientBrush CapsuleGradientSurface { get; }
+    public LinearGradientBrush CapsuleBottomGlow { get; }
+    public Pen CapsuleInnerRimPen { get; }
+    public SolidColorBrush CapsuleChipSurface { get; }
+    public SolidColorBrush CapsuleChipSurfaceHover { get; }
+    public SolidColorBrush CapsuleChipSurfacePress { get; }
+    public SolidColorBrush CapsuleChipLine { get; }
+    public SolidColorBrush CapsuleChipLineHover { get; }
 
     /// <summary>カプセルの単色の 2 重の波 (奥 = 半透明 / 手前 = 不透明度高め)、波頭の線、波頭のにじみ。</summary>
     public SolidColorBrush LiquidBack { get; }
@@ -459,7 +555,7 @@ public sealed class CapsuleThemePalette
 
         return Enum.TryParse(text, ignoreCase: true, out CapsuleTheme theme) && Enum.IsDefined(theme)
             ? theme
-            : CapsuleTheme.EmeraldGreen;
+            : CapsuleTheme.XenonPlasma;
     }
 
     /// <summary>

@@ -74,7 +74,7 @@ internal sealed unsafe class EdgeWarpHook : IDisposable
         _thread = new Thread(HookThreadMain)
         {
             IsBackground = true,
-            Name = "1210M14R10.EdgeWarpHook",
+            Name = "Xedro.EdgeWarpHook",
         };
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();

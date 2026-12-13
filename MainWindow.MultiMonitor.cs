@@ -33,7 +33,7 @@ public partial class MainWindow
     private bool _displayLayoutPending;
     // WM_DISPLAYCHANGE を受け取ってから、格納中の表示をまだ展開していない (置き直しの時に一度展開する)。
     private bool _displayRevealPending;
-    private DispatcherTimer? _displaySettleTimer;
+    private const string DisplaySettleTimerId = "multiMonitor.displaySettle";
     private bool _displayHookInstalled;
     // ThreeRingHud を出すモニターの作業領域 (DIP)。null なら主モニター。拡張モニターのセンサーから復帰した時に更新する。
     private Rect? _hudWorkArea;
@@ -54,7 +54,7 @@ public partial class MainWindow
     // ==================================================================
 
     private EdgeRevealHook? _edgeRevealHook;
-    private DispatcherTimer? _edgeRevealTimer;
+    private const string EdgeRevealTimerId = "multiMonitor.edgeReveal";
     private IntPtr _edgeRevealMonitor;
     // 格納中にウィンドウを隠しているか (低レベル マウス フックで上端を見張っている)。
     private bool _autoHidden;
@@ -88,7 +88,7 @@ public partial class MainWindow
     /// <summary>格納から戻る (SetUiMode の最後): フックを外し、フォーカスを奪わずにウィンドウを表示する。</summary>
     private void EndAutoHide()
     {
-        _edgeRevealTimer?.Stop();
+        TickScheduler.Cancel(EdgeRevealTimerId);
         _edgeRevealMonitor = IntPtr.Zero;
         if (!_autoHidden)
         {
@@ -114,7 +114,7 @@ public partial class MainWindow
 
     private void DisposeAutoHide()
     {
-        _edgeRevealTimer?.Stop();
+        TickScheduler.Cancel(EdgeRevealTimerId);
         if (_edgeRevealHook != null)
         {
             _edgeRevealHook.ZoneChanged -= OnEdgeRevealZoneChanged;
@@ -163,7 +163,7 @@ public partial class MainWindow
 
         if (monitor == IntPtr.Zero)
         {
-            _edgeRevealTimer?.Stop();
+            TickScheduler.Cancel(EdgeRevealTimerId);
             _edgeRevealMonitor = IntPtr.Zero;
             return;
         }
@@ -181,20 +181,12 @@ public partial class MainWindow
         }
 
         _edgeRevealMonitor = monitor;
-        if (_edgeRevealTimer == null)
-        {
-            _edgeRevealTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher);
-            _edgeRevealTimer.Tick += OnEdgeRevealTimerTick;
-        }
-
-        _edgeRevealTimer.Stop();
-        _edgeRevealTimer.Interval = TimeSpan.FromMilliseconds(delay);
-        _edgeRevealTimer.Start();
+        TickScheduler.Schedule(EdgeRevealTimerId, TimeSpan.FromMilliseconds(delay), () => OnEdgeRevealTimerTick(null, EventArgs.Empty), repeating: false, pauseOnSuspend: true);
     }
 
     private void OnEdgeRevealTimerTick(object? sender, EventArgs e)
     {
-        _edgeRevealTimer?.Stop();
+        TickScheduler.Cancel(EdgeRevealTimerId);
         IntPtr monitor = _edgeRevealMonitor;
         _edgeRevealMonitor = IntPtr.Zero;
         if (monitor != IntPtr.Zero && _autoHidden && _uiMode == UiMode.TopEdgeSensor)
@@ -212,7 +204,7 @@ public partial class MainWindow
             MoveModesToMonitor(PixelRectToDip(info.rcWork, VisualTreeHelper.GetDpi(this)));
         }
 
-        _retractTimer?.Stop();
+        StopRetractTimer();
         SetUiMode(_lastCompactMode);
         // 別の仮想デスクトップに切り替えた後の上端タッチでも、確実に今のデスクトップで展開する。
         EnsureOnCurrentVirtualDesktop();
@@ -353,7 +345,7 @@ public partial class MainWindow
         }
 
         MoveModesToMonitor(sensor.WorkArea);
-        _retractTimer?.Stop();
+        StopRetractTimer();
         SetUiMode(_lastCompactMode);
         EnsureOnCurrentVirtualDesktop();
     }
@@ -414,16 +406,12 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// カプセルを別のモニター (work) へ移した時のピル部分の左上 (DIP)。スナップ先はそのまま使い、
-    /// 自由配置なら今のモニターの作業領域内での相対位置を保つ。
+    /// カプセルを別のモニター (work) へ移した時のピル部分の左上 (DIP)。4 方向スナップ先をそのまま使う。
     /// </summary>
     private Point ResolveCapsuleBarOnMonitor(Rect work)
     {
-        Rect oldWork = GetCapsuleWorkArea();
-        Point oldBar = ResolveCapsuleBarPosition(oldWork, _capsuleWidth);
-        Point bar = _uiState.CapsuleAnchor == CapsuleAnchor.Free
-            ? new Point(work.Left + (oldBar.X - oldWork.Left), work.Top + (oldBar.Y - oldWork.Top))
-            : ResolveAnchorPosition(_uiState.CapsuleAnchor, work, _capsuleWidth, oldBar);
+        CapsuleAnchor normalized = NormalizeCapsuleAnchor(_uiState.CapsuleAnchor);
+        Point bar = ResolveAnchorPosition(normalized, work, _capsuleWidth);
         return ClampBarToWorkArea(bar, work, _capsuleWidth);
     }
 
@@ -466,14 +454,7 @@ public partial class MainWindow
         {
             // 格納中にディスプレイ構成が変わると見失うため、置き直しの時に直前のコンパクト表示を一度展開する。
             _displayRevealPending = true;
-            if (_displaySettleTimer == null)
-            {
-                _displaySettleTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = DisplaySettleDelay };
-                _displaySettleTimer.Tick += OnDisplaySettleTimerTick;
-            }
-
-            _displaySettleTimer.Stop();
-            _displaySettleTimer.Start();
+            TickScheduler.Schedule(DisplaySettleTimerId, DisplaySettleDelay, () => OnDisplaySettleTimerTick(null, EventArgs.Empty), repeating: false, pauseOnSuspend: true);
         }
 
         if (!_displayLayoutPending)
@@ -495,7 +476,7 @@ public partial class MainWindow
     /// <summary>モニター構成が落ち着いた後 (WM_DISPLAYCHANGE から 500 ミリ秒) の 1 回だけの置き直し。</summary>
     private void OnDisplaySettleTimerTick(object? sender, EventArgs e)
     {
-        _displaySettleTimer?.Stop();
+        TickScheduler.Cancel(DisplaySettleTimerId);
         RelayoutForDisplayChange();
         _displayRevealPending = false;
     }
@@ -544,7 +525,7 @@ public partial class MainWindow
                 {
                     _displayRevealPending = false;
                     AppendEvent("[ INFO ] DISPLAY CHANGED -> showing the compact view");
-                    _retractTimer?.Stop();
+                    StopRetractTimer();
                     SetUiMode(_lastCompactMode);
                     return;
                 }
@@ -559,12 +540,7 @@ public partial class MainWindow
     /// <summary>終了時: ディスプレイ変更のワンショット タイマーを止める。</summary>
     private void DisposeDisplayChangeSupport()
     {
-        if (_displaySettleTimer != null)
-        {
-            _displaySettleTimer.Stop();
-            _displaySettleTimer.Tick -= OnDisplaySettleTimerTick;
-            _displaySettleTimer = null;
-        }
+        TickScheduler.Cancel(DisplaySettleTimerId);
     }
 
     /// <summary>格納中にモニター構成 / 作業領域が変わった: メインのセンサーと拡張モニターのセンサーを置き直す。</summary>

@@ -39,7 +39,7 @@ public partial class MainWindow
     private P2PClipboardData? _pendingRemoteClipboard;
     private byte[]? _pendingRemoteClipboardHash;
     private int _pendingRemoteClipboardRetries;
-    private DispatcherTimer? _clipboardApplyRetryTimer;
+    private const string ClipboardApplyRetryTimerId = "clipboard.retry";
 
     /// <summary>直前のローカルのコピーと同じ内容が短時間に再通知されたか。内容を取得していない通知は重複とみなさない。</summary>
     private bool IsDuplicateLocalClipboard(ClipboardSnapshot snapshot)
@@ -187,18 +187,13 @@ public partial class MainWindow
 
     private void StartClipboardApplyRetry()
     {
-        if (_clipboardApplyRetryTimer == null)
-        {
-            _clipboardApplyRetryTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
-            {
-                Interval = ClipboardApplyRetryInterval,
-            };
-            _clipboardApplyRetryTimer.Tick += OnClipboardApplyRetryTick;
-        }
-
         // 新しい内容に置き換えた時も、次の再試行は間隔を空けてから行う。
-        _clipboardApplyRetryTimer.Stop();
-        _clipboardApplyRetryTimer.Start();
+        TickScheduler.Schedule(
+            ClipboardApplyRetryTimerId,
+            ClipboardApplyRetryInterval,
+            () => OnClipboardApplyRetryTick(null, EventArgs.Empty),
+            repeating: true,
+            pauseOnSuspend: true);
     }
 
     private void ClearPendingRemoteClipboard()
@@ -206,18 +201,13 @@ public partial class MainWindow
         _pendingRemoteClipboard = null;
         _pendingRemoteClipboardHash = null;
         _pendingRemoteClipboardRetries = 0;
-        _clipboardApplyRetryTimer?.Stop();
+        TickScheduler.Cancel(ClipboardApplyRetryTimerId);
     }
 
     /// <summary>適用待ちを破棄して再試行のタイマーを止める (適用成功時、ウィンドウ終了時)。</summary>
     private void StopClipboardApplyRetry()
     {
         ClearPendingRemoteClipboard();
-        if (_clipboardApplyRetryTimer != null)
-        {
-            _clipboardApplyRetryTimer.Tick -= OnClipboardApplyRetryTick;
-            _clipboardApplyRetryTimer = null;
-        }
     }
 
     /// <summary>

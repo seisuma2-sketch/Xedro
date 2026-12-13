@@ -34,7 +34,7 @@ public partial class MainWindow
 
     // 今ウィンドウのリソースへ差し込んでいるパレット (null = 差し込んでいない = 標準のライム) と、Full 画面に掛けている UI テーマ。
     private CapsuleThemePalette? _appliedUiPalette;
-    private CapsuleTheme _appliedCapsuleTheme = CapsuleTheme.EmeraldGreen;
+    private CapsuleTheme _appliedCapsuleTheme = CapsuleTheme.XenonPlasma;
     private string _appliedUiTheme = UiThemes.Dark;
     private bool _appliedGoogleAurora;
 
@@ -80,6 +80,20 @@ public partial class MainWindow
             Resources["BrushChoiceSelected"] = palette.SurfaceTint;
             RingHost.SetAccent(palette.RingPens);
         }
+
+        // 3連リング HUD とミニカプセルのテーマ連動グラデーション・グラスピルは選択中のカラーテーマへ常に同期する。
+        CapsuleThemePalette compactPalette = UiAccentPaletteFor(_capsuleTheme);
+        Resources["BrushHudBackground"] = compactPalette.HudBackground;
+        Resources["BrushHudFooterBackground"] = compactPalette.HudFooterBackground;
+        Resources["BrushHudFooterBorder"] = compactPalette.HudFooterBorder;
+        Resources["BrushHudButtonBg"] = compactPalette.HudButtonBackground;
+        Resources["BrushHudButtonHoverBg"] = compactPalette.HudButtonHoverBackground;
+        Resources["BrushHudButtonBorder"] = compactPalette.HudButtonBorder;
+        Resources["BrushCapsuleChipSurface"] = compactPalette.CapsuleChipSurface;
+        Resources["BrushCapsuleChipSurfaceHover"] = compactPalette.CapsuleChipSurfaceHover;
+        Resources["BrushCapsuleChipSurfacePress"] = compactPalette.CapsuleChipSurfacePress;
+        Resources["BrushCapsuleChipLine"] = compactPalette.CapsuleChipLine;
+        Resources["BrushCapsuleChipLineHover"] = compactPalette.CapsuleChipLineHover;
 
         ApplyFullRootTheme(theme, palette);
     }
@@ -536,7 +550,7 @@ public partial class MainWindow
                     break;
                 case TransferFailureKind.OfferTimeout:
                     title = "相手が受信を始めませんでした";
-                    action = "相手の 1210M14R10 が起動していて応答できるか確かめてください。ファイアウォールが制御ポートをブロックしている場合は " + P2PNetworkEngine.FirewallScriptName + " を実行してください。";
+                    action = "相手の Xedro が起動していて応答できるか確かめてください。ファイアウォールが制御ポートをブロックしている場合は " + P2PNetworkEngine.FirewallScriptName + " を実行してください。";
                     break;
                 case TransferFailureKind.PathBroken:
                     title = "Wi-Fi Direct の経路が転送中に切れました";
@@ -628,15 +642,30 @@ public partial class MainWindow
     private async void DiagnosticFirewallFixButton_Click(object sender, RoutedEventArgs e)
     {
         DiagnosticFirewallFixButton.IsEnabled = false;
+        CapsuleFirewallFixButton.IsEnabled = false;
         StatusBarText.Text = "[ WAIT ] Windows ファイアウォールの許可を登録しています (管理者の確認に同意してください)";
         try
         {
             (bool succeeded, bool cancelled, string? error) = await WindowsIntegration.RunElevatedFirewallSetupAsync().ConfigureAwait(true);
             if (succeeded)
             {
-                DiagnosticPanel.Visibility = Visibility.Collapsed;
-                StatusBarText.Text = "[ OK ] Windows ファイアウォールの受信許可を登録しました (パブリック含む)";
-                AppendEvent("[ OK ] FIREWALL inbound rules registered via elevated COM helper");
+                AppendEvent("[ OK ] FIREWALL rules registered via elevated COM helper");
+                FirewallCheckResult recheck = await System.Threading.Tasks.Task.Run(_p2p.QueryLocalFirewall).ConfigureAwait(true);
+                if (recheck.Verdict != FirewallVerdict.Blocked)
+                {
+                    DiagnosticPanel.Visibility = Visibility.Collapsed;
+                    CapsuleFirewallFixButton.Visibility = Visibility.Collapsed;
+                    StatusBarText.Text = "[ OK ] Windows ファイアウォールの送受信許可を登録しました (パブリック含む)";
+                    if (TransferText.Text.Contains("ファイアウォール", StringComparison.Ordinal))
+                    {
+                        TransferText.Text = "転送: 待機中";
+                    }
+                }
+                else
+                {
+                    StatusBarText.Text = "[ WARN ] 規則を登録しましたが、引き続きブロックが検知されました: " + recheck.Reason;
+                    AppendEvent("[ WARN ] FIREWALL recheck still blocked: " + recheck.Reason);
+                }
             }
             else if (cancelled)
             {
@@ -652,6 +681,7 @@ public partial class MainWindow
         finally
         {
             DiagnosticFirewallFixButton.IsEnabled = true;
+            CapsuleFirewallFixButton.IsEnabled = true;
         }
     }
 

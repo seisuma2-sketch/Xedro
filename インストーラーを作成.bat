@@ -92,8 +92,8 @@ if "%M14_SKIPPUBLISH%"=="1" (
         goto :finish
     )
 )
-if not exist "%M14_PUBDIR%\1210M14R10.exe" (
-    echo [ FAIL ] %M14_PUBDIR%\1210M14R10.exe was not found.
+if not exist "%M14_PUBDIR%\Xedro.exe" (
+    echo [ FAIL ] %M14_PUBDIR%\Xedro.exe was not found.
     set "M14_EXIT_CODE=1"
     goto :finish
 )
@@ -102,7 +102,7 @@ rem Runtime logs from local test runs are not packaged.
 for %%L in (crash.log vision_engine.log) do if exist "%M14_PUBDIR%\%%L" del /q "%M14_PUBDIR%\%%L"
 
 echo [ WAIT ] vpk pack - %M14_PACKID% %M14_VERSION% ...
-vpk pack --packId "%M14_PACKID%" --packVersion "%M14_VERSION%" --packTitle "1210M14R10" --packAuthors "1210M14R10" --packDir "%M14_PUBDIR%" --mainExe "1210M14R10.exe" --icon "%M14_ICON%" --outputDir "%M14_RELDIR%" --runtime win-x64
+vpk pack --packId "%M14_PACKID%" --packVersion "%M14_VERSION%" --packTitle "Xedro" --packAuthors "Xedro" --packDir "%M14_PUBDIR%" --mainExe "Xedro.exe" --icon "%M14_ICON%" --outputDir "%M14_RELDIR%" --runtime win-x64
 if errorlevel 1 (
     echo [ FAIL ] vpk pack failed.
     set "M14_EXIT_CODE=1"

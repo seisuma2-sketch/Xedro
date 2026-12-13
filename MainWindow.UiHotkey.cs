@@ -8,7 +8,7 @@ using System.Windows.Interop;
 namespace _1210M14R10;
 
 /// <summary>
-/// キーボードからのアプリ呼び出し (ui.toggle_hotkey、既定 Alt+Shift+C。2026-10-31 ユーザー指示)。
+/// キーボードからのアプリ呼び出し (ui.toggle_hotkey、既定 Alt+Shift+X)。
 /// - RegisterHotKey (MOD_NOREPEAT) で登録し、WM_HOTKEY が届いた時だけ動く (キー入力の監視や LL フックは使わない)。
 /// - 隠れている / 格納中 / 最小化 / 非アクティブなら、現在の仮想デスクトップで最前面に出してアクティブにする。
 /// - 既に表示されていてアクティブなら、コンパクト表示は格納 (TopEdgeSensor の完全自動隠蔽)、Full は最小化する。
@@ -19,7 +19,7 @@ public partial class MainWindow
     /// <summary>RegisterHotKey の ID (このウィンドウの中で一意。クリップボード送信は 0x1210)。</summary>
     private const int UiToggleHotkeyId = 0x1211;
     /// <summary>ui.toggle_hotkey の既定値 (設定画面の [ 既定 ])。</summary>
-    private const string DefaultUiToggleHotkey = "Alt+Shift+C";
+    private const string DefaultUiToggleHotkey = "Alt+Shift+X";
 
     private bool _uiToggleHotkeyRegistered;
     private bool _uiToggleHookAdded;
@@ -138,7 +138,7 @@ public partial class MainWindow
     /// <summary>格納中なら展開し、最小化 / 非表示から戻して、現在の仮想デスクトップで最前面に出してアクティブにする。</summary>
     private void SummonFromHotkey()
     {
-        _retractTimer?.Stop();
+        StopRetractTimer();
         if (_uiMode == UiMode.TopEdgeSensor)
         {
             // 完全自動隠蔽 (または極小バー) から直前のモード (カプセル / リング) へ展開する (SetUiMode の中で EndAutoHide)。

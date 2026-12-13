@@ -58,7 +58,7 @@ if errorlevel 1 (
 echo [ WAIT ] Cleaning %M14_OUTDIR% ...
 if exist "%M14_OUTDIR%" rmdir /s /q "%M14_OUTDIR%"
 if exist "%M14_OUTDIR%" (
-    echo [ FAIL ] Could not remove %M14_OUTDIR%. Close 1210M14R10.exe and retry.
+    echo [ FAIL ] Could not remove %M14_OUTDIR%. Close Xedro.exe and retry.
     set "M14_EXIT_CODE=1"
     goto :finish
 )
@@ -71,8 +71,8 @@ if errorlevel 1 (
     set "M14_EXIT_CODE=1"
     goto :finish
 )
-if not exist "%M14_OUTDIR%\1210M14R10.exe" (
-    echo [ FAIL ] %M14_OUTDIR%\1210M14R10.exe was not produced.
+if not exist "%M14_OUTDIR%\Xedro.exe" (
+    echo [ FAIL ] %M14_OUTDIR%\Xedro.exe was not produced.
     set "M14_EXIT_CODE=1"
     goto :finish
 )
@@ -188,7 +188,7 @@ exit /b %M14_EXIT_CODE%
 rem ----------------------------------------------------------------------
 rem  :prune_dist <folder>
 rem  Keeps only the files an end user needs at the top level of <folder>:
-rem  1210M14R10.exe, settings.json, vision_engine.py, hand_landmarker.task,
+rem  Xedro.exe, settings.json, vision_engine.py, hand_landmarker.task,
 rem  THIRD_PARTY_NOTICES.txt, firewall_allow.bat, README_FIRST.txt and the
 rem  python folder. Anything else (logs, received files, trusted peers,
 rem  old archives, caches) is removed. An unexpected .dll is kept with a
@@ -201,7 +201,7 @@ exit /b 0
 
 :prune_entry
 set "M14_KEEP=0"
-for %%K in (1210M14R10.exe settings.json vision_engine.py hand_landmarker.task THIRD_PARTY_NOTICES.txt firewall_allow.bat README_FIRST.txt python) do if /i "%~2"=="%%K" set "M14_KEEP=1"
+for %%K in (Xedro.exe settings.json vision_engine.py hand_landmarker.task THIRD_PARTY_NOTICES.txt firewall_allow.bat README_FIRST.txt python) do if /i "%~2"=="%%K" set "M14_KEEP=1"
 if "%M14_KEEP%"=="1" exit /b 0
 rem No parenthesized blocks below: a name such as "old (1).zip" would end a block early.
 if /i "%~x2"==".dll" goto :prune_keep_dll

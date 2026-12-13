@@ -41,7 +41,7 @@ public partial class MainWindow
     private const int WorkspaceHistoryLimit = 10;
     private bool _standardWorkspaceInitialized;
     private bool _wideBottomShowEvents;
-    private DispatcherTimer? _liveTransferHideTimer;
+    private const string LiveTransferHideTimerId = "workspace.liveTransferHide";
 
     private void InitializeStandardWorkspace()
     {
@@ -279,24 +279,13 @@ public partial class MainWindow
         WorkspaceLiveTransferPanel.Visibility = Visibility.Visible;
         WorkspaceContentGrid.Visibility = Visibility.Collapsed;
 
-        if (_liveTransferHideTimer == null)
-        {
-            _liveTransferHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
-            _liveTransferHideTimer.Tick += (_, _) =>
-            {
-                _liveTransferHideTimer.Stop();
-                HideStandardLiveTransfer();
-            };
-        }
-
         if (done)
         {
-            _liveTransferHideTimer.Stop();
-            _liveTransferHideTimer.Start();
+            TickScheduler.Schedule(LiveTransferHideTimerId, TimeSpan.FromSeconds(2.5), HideStandardLiveTransfer, repeating: false, pauseOnSuspend: true);
         }
         else
         {
-            _liveTransferHideTimer.Stop();
+            TickScheduler.Cancel(LiveTransferHideTimerId);
         }
     }
 
@@ -476,7 +465,7 @@ public partial class MainWindow
 
     private void LiveTransferCloseButton_Click(object sender, RoutedEventArgs e)
     {
-        _liveTransferHideTimer?.Stop();
+        TickScheduler.Cancel(LiveTransferHideTimerId);
         HideStandardLiveTransfer();
     }
 

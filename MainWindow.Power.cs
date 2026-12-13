@@ -25,6 +25,10 @@ public partial class MainWindow
     private bool _displayOff;
     // D-05: 前回のスリープからの復帰を処理済みか (RESUMEAUTOMATIC と RESUMESUSPEND の両方が届くため、先の 1 回だけ処理する)。
     private bool _resumeHandled = true;
+    private AppTickScheduler? _tickScheduler;
+
+    /// <summary>MainWindow 周辺のタイマーを集約する単一スケジューラ (モダンスタンバイ連動)。</summary>
+    private AppTickScheduler TickScheduler => _tickScheduler ??= new AppTickScheduler(Dispatcher);
 
     /// <summary>画面の表示状態の通知を登録する (OnSourceInitialized で 1 回だけ)。</summary>
     private void InstallPowerNotifications()
@@ -63,9 +67,12 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>終了時: 通知の登録を外す。</summary>
+    /// <summary>終了時: 通知の登録とタイマースケジューラを外す。</summary>
     private void RemovePowerNotifications()
     {
+        _tickScheduler?.Dispose();
+        _tickScheduler = null;
+
         if (_displayStateNotification != IntPtr.Zero)
         {
             NativeMethods.UnregisterPowerSettingNotification(_displayStateNotification);
@@ -160,6 +167,7 @@ public partial class MainWindow
         }
 
         _displayOff = off;
+        _tickScheduler?.SetSuspended(off);
         // 画面 OFF の間は PC 負荷オーラを計測しない。
         UpdateCpuAuraSampling();
         _vision.SetWakeSuppressed(off);
@@ -167,7 +175,7 @@ public partial class MainWindow
         UpdatePowerPolling();
         if (off)
         {
-            _retractTimer?.Stop();
+            StopRetractTimer();
             AppendEvent("[ INFO ] " + trigger + ": camera forced to sleep, auto wake suspended");
         }
         else

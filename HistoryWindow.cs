@@ -60,7 +60,7 @@ internal sealed class HistoryWindow : Window
         _onOpen = onOpen ?? throw new ArgumentNullException(nameof(onOpen));
         _onAddToShelf = onAddToShelf ?? throw new ArgumentNullException(nameof(onAddToShelf));
 
-        Title = "1210M14R10 // 送受信ヒストリー & ピン留め";
+        Title = "Xedro // 送受信ヒストリー & ピン留め";
         Width = 760;
         Height = 560;
         MinWidth = 600;

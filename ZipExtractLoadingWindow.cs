@@ -37,7 +37,7 @@ internal sealed class ZipExtractLoadingWindow : Window
 
     public ZipExtractLoadingWindow()
     {
-        Title = "1210M14R10 ZIP Extract";
+        Title = "Xedro ZIP Extract";
         Width = 356;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;

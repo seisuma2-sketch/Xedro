@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: seisuma2-sketch.Xedro
+PackageVersion: 1.0.0
+PackageLocale: en-US
+Publisher: seisuma2-sketch
+PublisherUrl: https://github.com/seisuma2-sketch/Xedro
+PublisherSupportUrl: https://github.com/seisuma2-sketch/Xedro/issues
+PackageName: Xedro
+PackageUrl: https://github.com/seisuma2-sketch/Xedro
+License: Proprietary
+ShortDescription: Ultra-low-power offline Windows-to-Windows P2P file and text transfer utility using Bluetooth and Wi-Fi Direct.
+Description: >-
+  Xedro is a native Windows desktop utility for high-speed offline file and text sharing between Windows PCs
+  without requiring a router, shared Wi-Fi network, or internet connection. It uses Bluetooth for discovery
+  and secure handshake, automatically upgrading to Wi-Fi Direct with E2EE (ECDH + AES-256-GCM) for fast transfers.
+Tags:
+  - p2p
+  - file-transfer
+  - offline
+  - wifi-direct
+  - bluetooth
+  - windows
+ReleaseNotesUrl: https://github.com/seisuma2-sketch/Xedro/releases/tag/v1.0.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

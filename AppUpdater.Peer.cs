@@ -104,7 +104,7 @@ internal sealed partial class AppUpdater
 
                 if (!AuthenticodeVerifier.SameSigner(selfCertificate, packageCertificate))
                 {
-                    detail = "署名者がこの PC の 1210M14R10 と違います (" + packageCertificate.Subject + ")";
+                    detail = "署名者がこの PC の Xedro と違います (" + packageCertificate.Subject + ")";
                     return false;
                 }
 
@@ -148,7 +148,7 @@ internal sealed partial class AppUpdater
                     return null;
                 }
 
-                string directory = Path.Combine(Path.GetTempPath(), "1210M14R10");
+                string directory = Path.Combine(Path.GetTempPath(), "Xedro");
                 Directory.CreateDirectory(directory);
                 string target = Path.Combine(directory, "verify_" + Guid.NewGuid().ToString("N") + ".exe");
                 entry.ExtractToFile(target, overwrite: false);

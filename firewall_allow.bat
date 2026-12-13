@@ -30,7 +30,7 @@ if /i "%~1"=="/nopause" set "M14_NOPAUSE=1"
 set "M14_EXIT_CODE=0"
 
 echo.
-echo  1210M14R10 // FIREWALL SETUP
+echo  Xedro // FIREWALL SETUP
 echo  ----------------------------------------------------------------
 
 rem Administrator check: "net session" succeeds only in an elevated prompt.
@@ -47,18 +47,20 @@ if errorlevel 1 (
     goto :finish
 )
 
-rem Installed copy (Velopack): this script sits next to 1210M14R10.exe in ...\1210M14R10\current.
-set "M14_EXE=%~dp01210M14R10.exe"
-if not exist "%M14_EXE%" set "M14_EXE=%LOCALAPPDATA%\1210M14R10\current\1210M14R10.exe"
+rem Installed copy (Velopack): this script sits next to Xedro.exe in ...\Xedro\current.
+set "M14_EXE=%~dp0Xedro.exe"
+if not exist "%M14_EXE%" set "M14_EXE=%LOCALAPPDATA%\Xedro\current\Xedro.exe"
 if not exist "%M14_EXE%" (
-    echo [ FAIL ] 1210M14R10.exe was not found next to this script or in %LOCALAPPDATA%\1210M14R10\current
+    echo [ FAIL ] Xedro.exe was not found next to this script or in %LOCALAPPDATA%\Xedro\current
     set "M14_EXIT_CODE=1"
     goto :finish
 )
 echo [ INFO ] Program: %M14_EXE%
 
-echo [ WAIT ] Removing old 1210M14R10 rules ...
-rem The old "1210M14R10 P2P" rule without program= (port only) is removed here as well.
+echo [ WAIT ] Removing old Xedro / 1210M14R10 rules ...
+rem Remove both current Xedro rules and legacy 1210M14R10 rules for clean migration.
+netsh advfirewall firewall delete rule name="Xedro P2P" >nul 2>&1
+netsh advfirewall firewall delete rule name="Xedro App" >nul 2>&1
 netsh advfirewall firewall delete rule name="1210M14R10 P2P" >nul 2>&1
 netsh advfirewall firewall delete rule name="1210M14R10 App" >nul 2>&1
 rem Rules that Windows created from its own prompt for this exe (Allow or Block, any name).
@@ -66,21 +68,21 @@ netsh advfirewall firewall delete rule name=all dir=in program="%M14_EXE%" >nul 
 echo [ OK ] Old rules removed (if any).
 
 echo [ WAIT ] Adding inbound rules for all profiles ...
-netsh advfirewall firewall add rule name="1210M14R10 P2P" dir=in action=allow program="%M14_EXE%" protocol=TCP localport=50055,50056 profile=any enable=yes >nul
+netsh advfirewall firewall add rule name="Xedro P2P" dir=in action=allow program="%M14_EXE%" protocol=TCP localport=50055,50056 profile=any enable=yes >nul
 if errorlevel 1 (
-    echo [ FAIL ] Could not add the rule "1210M14R10 P2P".
+    echo [ FAIL ] Could not add the rule "Xedro P2P".
     set "M14_EXIT_CODE=1"
     goto :finish
 )
-echo [ OK ] Added: 1210M14R10 P2P  (TCP 50055,50056, 1210M14R10.exe only, all profiles)
+echo [ OK ] Added: Xedro P2P  (TCP 50055,50056, Xedro.exe only, all profiles)
 
-netsh advfirewall firewall add rule name="1210M14R10 App" dir=in action=allow program="%M14_EXE%" profile=any enable=yes >nul
+netsh advfirewall firewall add rule name="Xedro App" dir=in action=allow program="%M14_EXE%" profile=any enable=yes >nul
 if errorlevel 1 (
-    echo [ FAIL ] Could not add the rule "1210M14R10 App".
+    echo [ FAIL ] Could not add the rule "Xedro App".
     set "M14_EXIT_CODE=1"
     goto :finish
 )
-echo [ OK ] Added: 1210M14R10 App  (program, all profiles)
+echo [ OK ] Added: Xedro App  (program, all profiles)
 echo [ OK ] Done. Wi-Fi Direct transfers can now reach this PC.
 
 :finish

@@ -32,7 +32,7 @@ public partial class MainWindow
     private bool _originalAppWindowStyle;
     private bool _virtualDesktopFollowPending;
     private Action? _virtualDesktopFollowAction;
-    private DispatcherTimer? _virtualDesktopSettleTimer;
+    private const string VirtualDesktopSettleTimerId = "virtualDesktop.settle";
 
     /// <summary>OnSourceInitialized で 1 回だけ呼ぶ: 元の拡張スタイルを記憶し、ハンドル作成前に決めたスタイルを反映する。</summary>
     private void InstallVirtualDesktopSupport()
@@ -246,25 +246,12 @@ public partial class MainWindow
             return;
         }
 
-        if (_virtualDesktopSettleTimer == null)
-        {
-            _virtualDesktopSettleTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = VirtualDesktopSettleDelay };
-            _virtualDesktopSettleTimer.Tick += OnVirtualDesktopSettleTimerTick;
-        }
-
-        _virtualDesktopSettleTimer.Stop();
-        _virtualDesktopSettleTimer.Start();
+        TickScheduler.Schedule(VirtualDesktopSettleTimerId, VirtualDesktopSettleDelay, EnsureOnCurrentVirtualDesktop, repeating: false, pauseOnSuspend: true);
     }
 
     private void RunVirtualDesktopFollow()
     {
         _virtualDesktopFollowPending = false;
-        EnsureOnCurrentVirtualDesktop();
-    }
-
-    private void OnVirtualDesktopSettleTimerTick(object? sender, EventArgs e)
-    {
-        _virtualDesktopSettleTimer?.Stop();
         EnsureOnCurrentVirtualDesktop();
     }
 
@@ -299,12 +286,7 @@ public partial class MainWindow
     /// <summary>終了時: タイマーを止め、COM オブジェクトを解放する。</summary>
     private void DisposeVirtualDesktopSupport()
     {
-        if (_virtualDesktopSettleTimer != null)
-        {
-            _virtualDesktopSettleTimer.Stop();
-            _virtualDesktopSettleTimer.Tick -= OnVirtualDesktopSettleTimerTick;
-            _virtualDesktopSettleTimer = null;
-        }
+        TickScheduler.Cancel(VirtualDesktopSettleTimerId);
 
         if (_virtualDesktopManager != null)
         {

@@ -413,24 +413,26 @@
             </Setter>
         </Style>
 
-        <!-- ThreeRingHud のヘッダーのアイコンボタン: ヒットテスト領域 32 x 28、見た目は直径 24 の円 (カプセルと同じ発光表現) -->
+        <!-- ThreeRingHud のヘッダーのアイコンボタン: 角丸四角 (26 x 26 / R=6) のグラス調ボタン -->
         <Style x:Key="HudIconButton" TargetType="Button" BasedOn="{StaticResource CapsuleIconButton}">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="28" />
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="4" />
-            <Setter Property="Margin" Value="0" />
+            <Setter Property="Margin" Value="2,0" />
+            <Setter Property="Background" Value="{DynamicResource BrushHudButtonBg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushHudButtonBorder}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid Background="{StaticResource BrushTransparent}">
-                            <Border x:Name="Root" Width="24" Height="24" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                            <Border x:Name="Root" Width="26" Height="26" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
-                            <Border x:Name="Highlight" Width="24" Height="24" CornerRadius="12" Background="{StaticResource BrushTransparent}" IsHitTestVisible="False" />
+                            <Border x:Name="Highlight" Width="26" Height="26" CornerRadius="6" Background="{StaticResource BrushTransparent}" IsHitTestVisible="False" />
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Highlight" Property="Background" Value="{DynamicResource BrushHoverHighlight}" />
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource BrushHudButtonHoverBg}" />
                                 <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
@@ -453,10 +455,10 @@
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
-        <!-- MiniCapsule の操作可能チップ (装填チップ等): 親より一段明るい不透明マットピル (高さ 28 / 角丸 14) -->
+        <!-- MiniCapsule の操作可能チップ (装填チップ等): テーマカラーに馴染むグラス調ピル (高さ 28 / 角丸 14) -->
         <Style x:Key="CapsuleInteractiveChip" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource BrushCapsuleChipSurface}" />
-            <Setter Property="BorderBrush" Value="{StaticResource BrushCapsuleChipLine}" />
+            <Setter Property="Background" Value="{DynamicResource BrushCapsuleChipSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushCapsuleChipLine}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="14" />
             <Setter Property="Height" Value="28" />
@@ -465,8 +467,8 @@
             <Setter Property="VerticalAlignment" Value="Center" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{StaticResource BrushCapsuleChipSurfaceHover}" />
-                    <Setter Property="BorderBrush" Value="{StaticResource BrushCapsuleChipLineHover}" />
+                    <Setter Property="Background" Value="{DynamicResource BrushCapsuleChipSurfaceHover}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource BrushCapsuleChipLineHover}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -479,8 +481,8 @@
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="HorizontalAlignment" Value="Left" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Background" Value="{StaticResource BrushCapsuleChipSurface}" />
-            <Setter Property="BorderBrush" Value="{StaticResource BrushCapsuleChipLine}" />
+            <Setter Property="Background" Value="{DynamicResource BrushCapsuleChipSurface}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushCapsuleChipLine}" />
             <Setter Property="Foreground" Value="{StaticResource BrushIconStroke}" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Cursor" Value="Hand" />
@@ -494,12 +496,12 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{StaticResource BrushCapsuleChipSurfaceHover}" />
-                                <Setter TargetName="Root" Property="BorderBrush" Value="{StaticResource BrushCapsuleChipLineHover}" />
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource BrushCapsuleChipSurfaceHover}" />
+                                <Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource BrushCapsuleChipLineHover}" />
                                 <Setter Property="Foreground" Value="{DynamicResource BrushAccentBright}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{StaticResource BrushCapsuleChipSurfacePress}" />
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource BrushCapsuleChipSurfacePress}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

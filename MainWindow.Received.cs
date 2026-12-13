@@ -31,7 +31,7 @@ public partial class MainWindow
     private string? _receivedCardPath;
     private bool _receivedCardOpen;
     private int _receivedThumbGeneration;
-    private DispatcherTimer? _receivedCardTimer;
+    private const string ReceivedCardTimerId = "received.card";
 
     /// <summary>起動時と設定の保存時: receive.save_directory を解決して受信エンジンへ渡す。</summary>
     private void ApplyReceiveDirectorySetting()
@@ -104,7 +104,7 @@ public partial class MainWindow
             _ = LoadReceivedThumbAsync(path, generation);
         }
 
-        _retractTimer?.Stop();
+        StopRetractTimer();
         RestartReceivedCardTimer();
         AppendEvent("[ OK ] RECEIVED CARD " + name + " <- " + args.PeerName + " (" + (_uiMode == UiMode.ThreeRingHud ? "ring" : "capsule") + ")");
     }
@@ -150,24 +150,16 @@ public partial class MainWindow
         double seconds = _settings.Ui.ReceivedCardSeconds;
         if (!double.IsFinite(seconds) || seconds <= 0)
         {
-            _receivedCardTimer?.Stop();
+            TickScheduler.Cancel(ReceivedCardTimerId);
             return;
         }
 
-        if (_receivedCardTimer == null)
-        {
-            _receivedCardTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
-            _receivedCardTimer.Tick += OnReceivedCardTimerTick;
-        }
-
-        _receivedCardTimer.Stop();
-        _receivedCardTimer.Interval = TimeSpan.FromSeconds(seconds);
-        _receivedCardTimer.Start();
+        TickScheduler.Schedule(ReceivedCardTimerId, TimeSpan.FromSeconds(seconds), OnReceivedCardTimerTick, repeating: false, pauseOnSuspend: true);
     }
 
-    private void OnReceivedCardTimerTick(object? sender, EventArgs e)
+    private void OnReceivedCardTimerTick()
     {
-        _receivedCardTimer?.Stop();
+        TickScheduler.Cancel(ReceivedCardTimerId);
         if (IsMouseOver)
         {
             // カードを操作しようとしている: マウスが離れてから数え直す。
@@ -182,7 +174,7 @@ public partial class MainWindow
     /// <summary>受信カードを閉じる (自動 / [ x ] / モードの切り替え)。サムネイルの参照も外してメモリを解放する。</summary>
     private void CloseReceivedCard(bool applyGeometry)
     {
-        _receivedCardTimer?.Stop();
+        TickScheduler.Cancel(ReceivedCardTimerId);
         if (!_receivedCardOpen)
         {
             return;

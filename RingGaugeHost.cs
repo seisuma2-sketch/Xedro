@@ -22,15 +22,17 @@ public sealed class RingGaugeHost : FrameworkElement
     public const int CameraRing = 2;
 
     private const double ValueEpsilon = 0.004;
-    private const double CenterIconSize = 14.0;
-    private const double CenterFontSize = 10.5;
-    private const double CenterGap = 2.0;
+    private const double CenterIconSize = 18.0;
+    private const double CenterFontSize = 12.0;
+    private const double CenterGap = 3.0;
     /// <summary>中央の空洞のうち文字に使う幅の割合 (リング内側の直径に対して)。</summary>
     private const double CenterTextWidthRatio = 0.86;
 
-    internal const double RingThickness = 7.0;
+    internal const double RingThickness = 6.5;
 
-    private static readonly Pen s_penTrack = CreateFrozenPen(Color.FromArgb(255, 46, 54, 64), RingThickness);
+    private static readonly SolidColorBrush s_ringInnerFill = CreateFrozenBrush(Color.FromArgb(0x48, 0x0A, 0x0C, 0x10));
+    private static readonly Pen s_penOuterRim = CreateFrozenPen(Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF), 1.2);
+    private static readonly Pen s_penTrack = CreateFrozenPen(Color.FromArgb(0x55, 0xFF, 0xFF, 0xFF), RingThickness);
     // 接続要求中 / 承認待ち / エラー: アンバー (#F59E0B)。状態の意味の色のため、テーマに関係なく固定。
     private static readonly Pen s_penValueWarn = CreateFrozenPen(Color.FromArgb(255, 245, 158, 11), RingThickness);
 
@@ -254,7 +256,10 @@ public sealed class RingGaugeHost : FrameworkElement
         for (int i = 0; i < _visibleRingCount; i++)
         {
             var center = new Point((cellWidth * i) + (cellWidth / 2.0), height / 2.0);
+            // 内側のダークガラス円盤 + 外周の繊細な二重リム + トラック
+            dc.DrawEllipse(s_ringInnerFill, null, center, Math.Max(1.0, radius - (RingThickness * 0.5)), Math.Max(1.0, radius - (RingThickness * 0.5)));
             dc.DrawEllipse(null, _baseLit[i] ? pens.TrackLit : s_penTrack, center, radius, radius);
+            dc.DrawEllipse(null, s_penOuterRim, center, radius + (RingThickness * 0.65), radius + (RingThickness * 0.65));
             dc.DrawEllipse(null, pens.TrackGlow, center, radius + RingThickness, radius + RingThickness);
             DrawCenter(dc, i, center);
 
@@ -349,6 +354,13 @@ public sealed class RingGaugeHost : FrameworkElement
             System.Diagnostics.Debug.WriteLine($"[ WARN ] Ring icon {fileName} could not be loaded: {ex.Message}");
             return null;
         }
+    }
+
+    internal static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     internal static Pen CreateFrozenPen(Color color, double thickness)
