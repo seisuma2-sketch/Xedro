@@ -157,13 +157,6 @@ public sealed partial class P2PNetworkEngine
     private double _bluetoothRate;
     private bool _bluetoothRateMeasured;
 
-    // Wi-Fi Direct の WinRT 状態は WiFiDirectService が一元所有する (残存処理向けの薄い転送アクセサ)。
-    private object _wfdGate => _wfdService.Gate;
-    private SemaphoreSlim _wfdRequestGate => _wfdService.RequestGate;
-    private bool _wfdJoinActive { get => _wfdService.JoinActive; set => _wfdService.JoinActive = value; }
-    private CancellationTokenSource? _wfdAcceptCts { get => _wfdService.AcceptCts; set => _wfdService.AcceptCts = value; }
-    private TaskCompletionSource? _wfdAcceptDone { get => _wfdService.AcceptDone; set => _wfdService.AcceptDone = value; }
-
     /// <summary>この PC で Wi-Fi Direct 経路を使えるか (起動時に確認)。</summary>
     public bool IsWiFiDirectAvailable => _wfdService.IsWiFiDirectAvailable;
 
@@ -485,44 +478,8 @@ public sealed partial class P2PNetworkEngine
 
     private void EndWiFiDirectJoin() => _wfdService.EndJoin();
 
-    /// <summary>
-    /// 承認側の受け入れ処理 (AcceptWiFiDirectDeviceAsync) が実行中なら取り消し、終わるまで待つ (上限 WfdCancelWait)。
-    /// 新しい WFD_LISTEN_REQ / WFD_REQ で受付をやり直す前に呼ぶ (前の FromIdAsync を残したまま次の Publisher を起動しない)。
-    /// </summary>
-    private async Task CancelWiFiDirectAcceptAsync()
-    {
-        CancellationTokenSource? cts;
-        TaskCompletionSource? done;
-        lock (_wfdGate)
-        {
-            cts = _wfdAcceptCts;
-            done = _wfdAcceptDone;
-        }
-
-        if (cts == null || done == null)
-        {
-            return;
-        }
-
-        ReportDiagnostic("[ INFO ] WIFI-DIRECT cancelling the previous accept before restarting the listener");
-        try
-        {
-            cts.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // 受け入れ処理が終わった直後: 既に後片付けが済んでいる。
-        }
-
-        try
-        {
-            await done.Task.WaitAsync(WfdCancelWait).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            ReportDiagnostic($"[ WARN ] WIFI-DIRECT previous accept did not finish within {WfdCancelWait.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s");
-        }
-    }
+    /// <summary>承認側の受け入れ処理が実行中なら取り消し、終わるまで待つ (WiFiDirectService へ委譲)。</summary>
+    private Task CancelWiFiDirectAcceptAsync() => _wfdService.CancelAcceptAndWaitAsync(WfdCancelWait);
 
     // ==================================================================
     // 要求側 (Client): RFCOMM で LINKED になった後の Wi-Fi Direct への昇格
@@ -1279,14 +1236,14 @@ public sealed partial class P2PNetworkEngine
         }
 
         // 前の要求の後片付けと Publisher の起動を重ねないよう、WFD_LISTEN_REQ / WFD_REQ は 1 件ずつ処理する。
-        await _wfdRequestGate.WaitAsync(token).ConfigureAwait(false);
+        await _wfdService.EnterRequestGateAsync(token).ConfigureAwait(false);
         try
         {
             await HandleRfcommWfdRequestCoreAsync(connection, session, sender, token, listenMode).ConfigureAwait(false);
         }
         finally
         {
-            _wfdRequestGate.Release();
+            _wfdService.ReleaseRequestGate();
         }
     }
 
@@ -1702,23 +1659,10 @@ public sealed partial class P2PNetworkEngine
                 return;
             }
 
-            bool listenMode;
-            CancellationTokenSource acceptCts;
-            TaskCompletionSource acceptDone;
-            lock (_wfdGate)
+            if (!_wfdService.TryBeginAccept(session.Cts.Token, out CancellationTokenSource? acceptCts, out TaskCompletionSource? acceptDone, out bool listenMode))
             {
-                if (_wfdAcceptCts != null)
-                {
-                    ReportDiagnostic($"[ INFO ] WIFI-DIRECT request from {name} ignored (another accept is in progress)");
-                    return;
-                }
-
-                // SSID が無い = Listen (GO Negotiation) で受付中。自律 GroupOwner + Legacy AP なら SSID がある。
-                listenMode = _wfdService.IsListenMode;
-                acceptCts = CancellationTokenSource.CreateLinkedTokenSource(session.Cts.Token);
-                acceptDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                _wfdAcceptCts = acceptCts;
-                _wfdAcceptDone = acceptDone;
+                ReportDiagnostic($"[ INFO ] WIFI-DIRECT request from {name} ignored (another accept is in progress)");
+                return;
             }
 
             WiFiDirectDevice? device = null;
@@ -1765,17 +1709,7 @@ public sealed partial class P2PNetworkEngine
                 EndWfdRadioFocus();
                 // セッションへ引き渡さなかったリンクは解放する (仮想アダプタのリソースを残さない)。
                 DisposeWiFiDirectDevice(device);
-                lock (_wfdGate)
-                {
-                    if (ReferenceEquals(_wfdAcceptCts, acceptCts))
-                    {
-                        _wfdAcceptCts = null;
-                        _wfdAcceptDone = null;
-                    }
-                }
-
-                acceptCts.Dispose();
-                acceptDone.TrySetResult();
+                _wfdService.EndAccept(acceptCts!, acceptDone!);
             }
         }
     }

@@ -118,12 +118,6 @@ internal sealed class WiFiDirectService : IDisposable
     /// <summary>Wi-Fi Direct の探索 / 接続中か。</summary>
     public bool IsRadioFocused => Volatile.Read(ref _wfdRadioFocus) > 0;
 
-    /// <summary>Wi-Fi Direct の状態保護ロック。</summary>
-    internal object Gate => _wfdGate;
-
-    /// <summary>承認側の WFD 要求を直列化するセマフォ。</summary>
-    internal SemaphoreSlim RequestGate => _wfdRequestGate;
-
     /// <summary>現在稼働中の Publisher が Listen モード (Legacy SSID なし) か。</summary>
     internal bool IsListenMode
     {
@@ -145,22 +139,91 @@ internal sealed class WiFiDirectService : IDisposable
         }
     }
 
-    internal bool JoinActive
+    /// <summary>承認側の WFD 要求ゲートを取得する。</summary>
+    internal Task EnterRequestGateAsync(CancellationToken token) => _wfdRequestGate.WaitAsync(token);
+
+    /// <summary>承認側の WFD 要求ゲートを解放する。</summary>
+    internal void ReleaseRequestGate() => _wfdRequestGate.Release();
+
+    /// <summary>
+    /// 承認側の受け入れ処理を開始する。
+    /// 単一の _wfdGate ロック内で破棄状態・重複受け入れ・Listen モード判定と登録を原子的に行い、TOCTOU 競合を防ぐ。
+    /// </summary>
+    internal bool TryBeginAccept(
+        CancellationToken sessionToken,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out CancellationTokenSource? cts,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TaskCompletionSource? done,
+        out bool listenMode)
     {
-        get => _wfdJoinActive;
-        set => _wfdJoinActive = value;
+        lock (_wfdGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || _wfdAcceptCts != null)
+            {
+                cts = null;
+                done = null;
+                listenMode = false;
+                return false;
+            }
+
+            listenMode = _wfdLegacySsid == null;
+            cts = CancellationTokenSource.CreateLinkedTokenSource(sessionToken);
+            done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _wfdAcceptCts = cts;
+            _wfdAcceptDone = done;
+            return true;
+        }
     }
 
-    internal CancellationTokenSource? AcceptCts
+    /// <summary>承認側の受け入れ処理を終了する。破棄・完了通知は _wfdGate ロック外で実行する。</summary>
+    internal void EndAccept(CancellationTokenSource cts, TaskCompletionSource done)
     {
-        get => _wfdAcceptCts;
-        set => _wfdAcceptCts = value;
+        lock (_wfdGate)
+        {
+            if (ReferenceEquals(_wfdAcceptCts, cts))
+            {
+                _wfdAcceptCts = null;
+                _wfdAcceptDone = null;
+            }
+        }
+
+        cts.Dispose();
+        done.TrySetResult();
     }
 
-    internal TaskCompletionSource? AcceptDone
+    /// <summary>実行中の受け入れ処理を取り消し、完了を待つ。取り消し・待機・診断通知はすべて _wfdGate ロック外で実行する。</summary>
+    internal async Task CancelAcceptAndWaitAsync(TimeSpan timeout)
     {
-        get => _wfdAcceptDone;
-        set => _wfdAcceptDone = value;
+        CancellationTokenSource? cts;
+        TaskCompletionSource? done;
+        lock (_wfdGate)
+        {
+            cts = _wfdAcceptCts;
+            done = _wfdAcceptDone;
+        }
+
+        if (cts == null || done == null)
+        {
+            return;
+        }
+
+        _reportDiagnostic("[ INFO ] WIFI-DIRECT cancelling the previous accept before restarting the listener");
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 受け入れ処理が終わった直後: 既に後片付けが済んでいる。
+        }
+
+        try
+        {
+            await done.Task.WaitAsync(timeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            _reportDiagnostic($"[ WARN ] WIFI-DIRECT previous accept did not finish within {timeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s");
+        }
     }
 
     internal long ReleasedAt => Interlocked.Read(ref _wfdReleasedAt);
