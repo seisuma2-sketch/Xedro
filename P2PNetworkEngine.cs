@@ -3357,7 +3357,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// </summary>
     private async Task<P2PControlChannel?> ConnectControlAsync(IPAddress address, TimeSpan timeout, CancellationToken token)
     {
-        TcpClient? client = await TryConnectAsync(address, _controlPort, timeout, token).ConfigureAwait(false);
+        TcpClient? client = await _tcpService.ConnectControlSocketAsync(address, timeout, token).ConfigureAwait(false);
         P2PControlChannel? channel = client == null ? null : CreateChannel(client);
         if (channel == null)
         {
@@ -4904,83 +4904,50 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private TcpListener? StartDataListener() => _tcpService.StartDataListener();
 
     /// <summary>
-    /// データポートの待ち受け (Connected の間だけ)。接続相手の IP がセッション相手と一致し、
-    /// かつ承認済みのオファーがある場合のみ受信する。それ以外は即座に切断する。
+    /// データポートの待ち受け (Connected の間だけ)。ソケット Accept ループは TcpTransferService へ委譲する。
     /// </summary>
-    private async Task DataAcceptLoopAsync(Session session, TcpListener listener, CancellationToken token)
+    private Task DataAcceptLoopAsync(Session session, TcpListener listener, CancellationToken token) =>
+        _tcpService.RunDataAcceptLoopAsync(listener, client => HandleIncomingDataClient(session, client, token), token);
+
+    private void HandleIncomingDataClient(Session session, TcpClient client, CancellationToken token)
     {
-        while (!token.IsCancellationRequested)
+        bool accepted = false;
+        try
         {
-            TcpClient client;
-            try
+            IPAddress remote = NormalizeAddress(((IPEndPoint)client.Client.RemoteEndPoint!).Address);
+            if (remote.Equals(session.PeerAddress))
             {
-                client = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
+                ConfigureDataSocket(
+                    client,
+                    CurrentDataSocketBufferSize(session.Link, streamCount: 1),
+                    autoTuneReceive: session.Link == P2PLinkKind.WiFiDirect);
+                accepted = true;
             }
-            catch (OperationCanceledException)
+            else
             {
-                break;
+                ReportDiagnostic($"[ WARN ] TCP data connection from unexpected {remote} rejected");
             }
-            catch (ObjectDisposedException)
-            {
-                break;
-            }
-            catch (InvalidOperationException)
-            {
-                // 待ち受けが停止済み (Stop() 後の AcceptTcpClientAsync は "Not listening" になる)。
-                break;
-            }
-            catch (SocketException ex)
-            {
-                // セッション終了 / 経路の切り戻しで Stop() されたデータの待ち受け (セッションごと) は OperationAborted / Interrupted で戻る。
-                // キャンセルより先に Stop() が届くと再度 Accept して "Not listening" になるため、ここで抜ける。
-                if (token.IsCancellationRequested ||
-                    ex.SocketErrorCode is SocketError.OperationAborted or SocketError.Interrupted)
-                {
-                    break;
-                }
-
-                ReportDiagnostic($"[ WARN ] TCP data accept: {ex.SocketErrorCode}");
-                continue;
-            }
-
-            bool accepted = false;
-            try
-            {
-                IPAddress remote = NormalizeAddress(((IPEndPoint)client.Client.RemoteEndPoint!).Address);
-                if (remote.Equals(session.PeerAddress))
-                {
-                    ConfigureDataSocket(
-                        client,
-                        CurrentDataSocketBufferSize(session.Link, streamCount: 1),
-                        autoTuneReceive: session.Link == P2PLinkKind.WiFiDirect);
-                    accepted = true;
-                }
-                else
-                {
-                    ReportDiagnostic($"[ WARN ] TCP data connection from unexpected {remote} rejected");
-                }
-            }
-            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
-            {
-                accepted = false;
-            }
-
-            if (accepted && Interlocked.Increment(ref session.PendingDataAuth) > MaxPendingDataAuth)
-            {
-                Interlocked.Decrement(ref session.PendingDataAuth);
-                ReportDiagnostic("[ WARN ] TCP data connection rejected: too many unauthenticated connections");
-                accepted = false;
-            }
-
-            if (!accepted)
-            {
-                client.Dispose();
-                continue;
-            }
-
-            // V-10: 認証は接続ごとに並行して行い、待ち受けはすぐ次の接続を受け付ける (先に来た不正な接続が受信の枠を奪わない)。
-            Observe(AuthenticateDataConnectionAsync(session, client, token));
         }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            accepted = false;
+        }
+
+        if (accepted && Interlocked.Increment(ref session.PendingDataAuth) > MaxPendingDataAuth)
+        {
+            Interlocked.Decrement(ref session.PendingDataAuth);
+            ReportDiagnostic("[ WARN ] TCP data connection rejected: too many unauthenticated connections");
+            accepted = false;
+        }
+
+        if (!accepted)
+        {
+            client.Dispose();
+            return;
+        }
+
+        // V-10: 認証は接続ごとに並行して行い、待ち受けはすぐ次の接続を受け付ける (先に来た不正な接続が受信の枠を奪わない)。
+        Observe(AuthenticateDataConnectionAsync(session, client, token));
     }
 
     /// <summary>
@@ -5608,62 +5575,19 @@ public sealed partial class P2PNetworkEngine : IDisposable
             TaskScheduler.Default);
     }
 
-    /// <summary>
-    /// TCP で接続する。dataSocket が true (TCP 50056 のデータ接続) なら、接続前に送受信バッファを広げる
-    /// (SYN で通知する TCP ウィンドウ スケールに反映させるため)。
-    /// </summary>
-    private static async Task<TcpClient?> TryConnectAsync(
+    /// <summary>TCP で接続する (TcpTransferService へ委譲)。</summary>
+    private Task<TcpClient?> TryConnectAsync(
         IPAddress address,
         int port,
         TimeSpan timeout,
         CancellationToken token,
         int dataSocketBufferSize = 0,
-        bool autoTuneReceive = true)
-    {
-        var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
-        cts.CancelAfter(timeout);
-        try
-        {
-            if (dataSocketBufferSize > 0)
-            {
-                ConfigureDataSocket(client, dataSocketBufferSize, autoTuneReceive);
-            }
+        bool autoTuneReceive = true) =>
+        _tcpService.ConnectSocketAsync(address, port, timeout, token, dataSocketBufferSize, autoTuneReceive);
 
-            await client.ConnectAsync(address, port, cts.Token).ConfigureAwait(false);
-            return client;
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        {
-            client.Dispose();
-            return null;
-        }
-        catch (SocketException)
-        {
-            client.Dispose();
-            return null;
-        }
-        catch
-        {
-            client.Dispose();
-            throw;
-        }
-    }
-
-    /// <summary>
-    /// TCP 50056 のデータ接続のソケットバッファを設定し、Nagle を無効にする。
-    /// autoTuneReceive = true (Wi-Fi Direct 推奨) のときは SO_RCVBUF を手動固定せず、Windows の TCP Receive Window Auto-Tuning に任せる。
-    /// </summary>
-    private static void ConfigureDataSocket(TcpClient client, int bufferSize, bool autoTuneReceive = false)
-    {
-        client.SendBufferSize = bufferSize;
-        if (!autoTuneReceive)
-        {
-            client.ReceiveBufferSize = bufferSize;
-        }
-
-        client.NoDelay = true;
-    }
+    /// <summary>TCP 50056 のデータ接続のソケットバッファを設定する (TcpTransferService へ委譲)。</summary>
+    private static void ConfigureDataSocket(TcpClient client, int bufferSize, bool autoTuneReceive = false) =>
+        TcpTransferService.ConfigureDataSocket(client, bufferSize, autoTuneReceive);
 
     /// <summary>
     /// 相手のハングアップを OS の TCP KeepAlive で検知する (アプリ側のハートビート送信 = ポーリングを行わない)。
