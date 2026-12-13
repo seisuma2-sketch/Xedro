@@ -518,6 +518,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private readonly BleDiscoveryService _bleDiscovery;
     private readonly WiFiDirectService _wfdService;
     private readonly BluetoothService _btService;
+    private readonly TcpTransferService _tcpService;
 
     private readonly object _sessionGate = new();
     private Session? _session;
@@ -526,10 +527,6 @@ public sealed partial class P2PNetworkEngine : IDisposable
     private CancellationTokenSource? _cts;
     private Task? _broadcastTask;
     private Task? _receiveTask;
-
-    private TcpListener? _controlListener;
-    private CancellationTokenSource? _listenerCts;
-    private Task? _controlAcceptTask;
 
     private byte _localStatus;
     private bool _started;
@@ -606,6 +603,13 @@ public sealed partial class P2PNetworkEngine : IDisposable
             GetRfcommWarmupTask,
             ClearRfcommWarmupBackoff,
             address => MarkRfcommActivity("", address));
+        _tcpService = new TcpTransferService(
+            _controlPort,
+            _dataPort,
+            DataListenBacklog,
+            () => CurrentSocketBufferSize,
+            ReportDiagnostic,
+            (client, token) => Observe(HandleIncomingControlAsync(client, token)));
     }
 
     /// <summary>通常の LAN (アイドル時の UDP 探索) を使う設定か (settings.json の allow_lan_path)。</summary>
@@ -684,7 +688,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
     public bool IsUdpDiscoveryActive => _discoverySocket != null;
 
-    public bool IsControlListenerActive => _controlListener != null;
+    public bool IsControlListenerActive => _tcpService.IsControlListenerActive;
 
     public int ControlPort => _controlPort;
 
@@ -867,7 +871,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
             CloseSession(session, null);
         }
 
-        StopControlListener();
+        _tcpService.Dispose();
         _wfdService.Dispose();
         StopBluetooth();
         _btService.Dispose();
@@ -3204,87 +3208,9 @@ public sealed partial class P2PNetworkEngine : IDisposable
     // TCP 50055 制御チャネル (仕様書 5.4)
     // ==================================================================
 
-    private void StartControlListener()
-    {
-        var listener = new TcpListener(IPAddress.Any, _controlPort) { ExclusiveAddressUse = true };
-        try
-        {
-            listener.Start();
-        }
-        catch (SocketException ex)
-        {
-            listener.Stop();
-            ReportDiagnostic($"[ FAIL ] TCP control bind {_controlPort}: {ex.SocketErrorCode}");
-            return;
-        }
+    private void StartControlListener() => _tcpService.StartControlListener();
 
-        _controlListener = listener;
-        _listenerCts = new CancellationTokenSource();
-        CancellationToken token = _listenerCts.Token;
-        // AcceptTcpClientAsync はカーネル待機 (ポーリングなし)。
-        _controlAcceptTask = Task.Run(() => AcceptControlLoopAsync(listener, token), token);
-        ReportDiagnostic($"[ OK ] TCP control listening on {_controlPort}");
-    }
-
-    private void StopControlListener()
-    {
-        CancellationTokenSource? cts = _listenerCts;
-        _listenerCts = null;
-        cts?.Cancel();
-
-        TcpListener? listener = _controlListener;
-        _controlListener = null;
-        listener?.Stop();
-
-        try
-        {
-            _controlAcceptTask?.Wait(TimeSpan.FromSeconds(2));
-        }
-        catch (AggregateException)
-        {
-            // キャンセル / 破棄による終了はループ内で処理済み。
-        }
-
-        cts?.Dispose();
-        _controlAcceptTask = null;
-    }
-
-    private async Task AcceptControlLoopAsync(TcpListener listener, CancellationToken token)
-    {
-        while (!token.IsCancellationRequested)
-        {
-            TcpClient client;
-            try
-            {
-                client = await listener.AcceptTcpClientAsync(token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (ObjectDisposedException)
-            {
-                break;
-            }
-            catch (InvalidOperationException)
-            {
-                // 待ち受けが停止済み (Stop() 後の AcceptTcpClientAsync は "Not listening" になる)。
-                break;
-            }
-            catch (SocketException ex)
-            {
-                if (token.IsCancellationRequested)
-                {
-                    break;
-                }
-
-                ReportDiagnostic($"[ WARN ] TCP control accept: {ex.SocketErrorCode}");
-                continue;
-            }
-
-            Observe(HandleIncomingControlAsync(client, token));
-        }
-    }
+    private void StopControlListener() => _tcpService.StopControlListener();
 
     /// <summary>Connected 中の制御行を受信して処理する。切断 / DISCONNECT でセッションを閉じる。</summary>
     private async Task SessionLoopAsync(Session session, P2PControlChannel channel, Task<string?>? firstRead)
@@ -4975,24 +4901,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         }
     }
 
-    private TcpListener? StartDataListener()
-    {
-        var listener = new TcpListener(IPAddress.Any, _dataPort) { ExclusiveAddressUse = true };
-        try
-        {
-            // Wi-Fi Direct では Windows の TCP Receive Window Auto-Tuning を有効維持するため、
-            // リスナー側で SO_RCVBUF を手動固定しない (SendBufferSize のみ既定より広げる)。
-            listener.Server.SendBufferSize = CurrentSocketBufferSize;
-            listener.Start(DataListenBacklog);
-            return listener;
-        }
-        catch (SocketException ex)
-        {
-            listener.Stop();
-            ReportDiagnostic($"[ FAIL ] TCP data bind {_dataPort}: {ex.SocketErrorCode}");
-            return null;
-        }
-    }
+    private TcpListener? StartDataListener() => _tcpService.StartDataListener();
 
     /// <summary>
     /// データポートの待ち受け (Connected の間だけ)。接続相手の IP がセッション相手と一致し、
