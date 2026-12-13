@@ -61,7 +61,7 @@ public sealed partial class P2PNetworkEngine
     private const short GroupOwnerIntentOwner = 15;
     private const int WfdControlConnectAttempts = 10;
     private const int MaxIgnoredWfdNames = 5;
-    private const string WfdUnsupportedMessage = "[ WARN ] Wi-Fi Direct not supported, falling back to Bluetooth RFCOMM";
+    private const string WfdUnsupportedMessage = WiFiDirectService.WfdUnsupportedMessage;
     private const int MaxSsidBytes = 32;
     private const int LegacySsidSuffixLength = 4;
     private const int LegacyPassphraseLength = 20;
@@ -106,13 +106,11 @@ public sealed partial class P2PNetworkEngine
     /// <summary>大きなファイルを Wi-Fi Direct で送れなかった時の通知の後半 (Bluetooth RFCOMM では送らずに中止する)。</summary>
     private const string LargeTransferAbortedSuffix = ": Wi-Fi Direct への接続に失敗したため送信を中止しました (相手のWi-FiがONか確認してください)";
     /// <summary>相手のファイアウォールが受信をブロックしていたため中止した時の通知の後半 (相手が WFD_FW_QUERY に FW_BLOCKED と答えた場合)。</summary>
-    private const string LargeTransferFirewallSuffix = ": 相手 PC の Windows ファイアウォールが 1210M14R10 の受信をブロックしているため送信を中止しました (相手 PC の 1210M14R10 のフォルダにある firewall_allow.bat を実行してください)";
+    private const string LargeTransferFirewallSuffix = ": 相手 PC の Windows ファイアウォールが Xedro の受信をブロックしているため送信を中止しました (相手 PC の Xedro のフォルダにある firewall_allow.bat を実行してください)";
     /// <summary>ファイアウォールの設定を直す手順 (ログ / ステータス欄の ToolTip)。Wi-Fi Direct の接続はパブリック ネットワーク扱い。</summary>
-    public const string FirewallFixSteps = "1210M14R10 のフォルダにある " + FirewallScriptName + " を実行してください (管理者の確認が出ます。全プロファイルで TCP 50055 / 50056 と 1210M14R10 を許可し、ブロックの規則を削除します)。手動の場合は Windows セキュリティ -> ファイアウォールとネットワーク保護 -> ファイアウォールによるアプリケーションの許可 -> 設定の変更 で、1210M14R10 の「パブリック」にチェックを入れてください (1210M14R10 のブロックの項目があれば削除)。Wi-Fi Direct の接続は Windows ではパブリック ネットワークとして扱われます。";
+    public const string FirewallFixSteps = "Xedro のフォルダにある " + FirewallScriptName + " を実行してください (管理者の確認が出ます。全プロファイルで TCP 50055 / 50056 と Xedro を許可し、ブロックの規則を削除します)。手動の場合は Windows セキュリティ -> ファイアウォールとネットワーク保護 -> ファイアウォールによるアプリケーションの許可 -> 設定の変更 で、Xedro の「パブリック」にチェックを入れてください (Xedro のブロックの項目があれば削除)。Wi-Fi Direct の接続は Windows ではパブリック ネットワークとして扱われます。";
     /// <summary>ファイアウォールの規則を登録 / 修復する配布バッチ (利用者が管理者で実行する。アプリからは起動しない: CLAUDE.md 5)。</summary>
     public const string FirewallScriptName = "firewall_allow.bat";
-    /// <summary>この PC のファイアウォールの警告を繰り返さない間隔 (WFD_LISTEN_REQ -> WFD_REQ の再試行や問い合わせで重ねて出さない)。</summary>
-    private static readonly TimeSpan FirewallWarningInterval = TimeSpan.FromSeconds(60);
     /// <summary>Association Endpoint が今電波の届く範囲にいるか (OS の記憶だけのエントリーは false)。</summary>
     private const string AepIsPresentProperty = "System.Devices.Aep.IsPresent";
     /// <summary>Association Endpoint の表示名 (Name が空で通知されたエントリーの名前の照合に使う)。</summary>
@@ -134,31 +132,9 @@ public sealed partial class P2PNetworkEngine
     private static readonly TimeSpan WfdConnectTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan WfdControlRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan WfdConnectRetryDelay = TimeSpan.FromSeconds(2);
-    /// <summary>ERROR_GEN_FAILURE (0x8007001F): FromIdAsync が相手のグループへ参加できなかった。</summary>
-    private const int HResultGenFailure = unchecked((int)0x8007001F);
-    /// <summary>ERROR_TIMEOUT (0x800705B4)。</summary>
-    private const int HResultTimeout = unchecked((int)0x800705B4);
-    /// <summary>0x80070288: GO Negotiation の途中でグループ形成が成立しなかった (2026-10-29 の実機ログ: 承認側の ACCEPT)。</summary>
-    private const int HResultWfdGroupFormation = unchecked((int)0x80070288);
-    /// <summary>E_FAIL (0x80004005): ドライバがグループ形成の途中で失敗を返した (2026-10-29 の実機ログ: 承認側の ACCEPT)。</summary>
-    private const int HResultFail = unchecked((int)0x80004005);
 
-    /// <summary>
-    /// FromIdAsync の一時的な失敗 (WfdConnectRetryDelay の後に 1 回だけ再試行する):
-    /// ERROR_GEN_FAILURE (0x8007001F) / ERROR_TIMEOUT (0x800705B4) / 0x80070288 / E_FAIL (0x80004005)。
-    /// ERROR_TIMEOUT は WinRT の相互運用で COMException ではなく TimeoutException として届くため、以前は catch されずに
-    /// 受け付けの処理ごと中断していた (2026-10-27 の実機ログ: accepting の 2 - 3 秒後に「[ FAIL ] P2P task: The operation has timed out.」)。
-    /// 0x80070288 / E_FAIL は 2026-10-29 の VAIO_WATERFALL との実機ログで、再試行せずに即失敗扱いになっていた。
-    /// </summary>
-    private static bool IsWfdTransientFailure(Exception ex)
-    {
-        if (ex is TimeoutException)
-        {
-            return true;
-        }
-
-        return ex is COMException && ex.HResult is HResultGenFailure or HResultTimeout or HResultWfdGroupFormation or HResultFail;
-    }
+    /// <summary>FromIdAsync の一時的な失敗か判定する (WiFiDirectService へ委譲)。</summary>
+    private static bool IsWfdTransientFailure(Exception ex) => WiFiDirectService.IsTransientFailure(ex);
 
     /// <summary>
     /// Wi-Fi Direct へ切り替えられなかった時に Bluetooth RFCOMM へのフォールバックを禁止する (送信を中止する) 最小サイズ。
@@ -186,133 +162,39 @@ public sealed partial class P2PNetworkEngine
     private double _bluetoothRate;
     private bool _bluetoothRateMeasured;
 
-    private readonly object _wfdGate = new();
-    // この PC のファイアウォールの警告を最後に出した時刻 (Stopwatch のタイムスタンプ。0 = 未通知)。Interlocked で読み書きする。
-    private long _firewallWarnedAt;
-    // 最後に Wi-Fi Direct のリンクを解放した時刻 (Stopwatch のタイムスタンプ。0 = 未解放)。Interlocked で読み書きする。
-    private long _wfdReleasedAt;
-    private WiFiDirectAdvertisementPublisher? _wfdPublisher;
-    private WiFiDirectConnectionListener? _wfdListener;
-    // 自律 GroupOwner の Legacy SSID / パスフレーズ (Publisher の起動中だけ保持。Listen モードでは null)。_wfdGate で保護する。
-    private string? _wfdLegacySsid;
-    private string? _wfdLegacyPassphrase;
-    // この PC のアダプタが自律 GroupOwner / Legacy AP を拒否した (以後の自律 GroupOwner の要求には Listen のまま応じる)。_wfdGate で保護する。
-    private bool _wfdAutonomousUnavailable;
-    // Error = Success で止まった Publisher を起動し直したか (1 要求につき 1 回まで)。_wfdGate で保護する。
-    private bool _wfdPublisherNormalAbortRestarted;
-    // 現在の Publisher の StatusChanged が Started / Aborted になった時に完了する (起動完了の待ち合わせ。ポーリングしない)。_wfdGate で保護する。
-    private TaskCompletionSource<WiFiDirectAdvertisementPublisherStatus>? _wfdPublisherStatus;
-    // 要求側の探索 / ペアリング / 接続 (JoinWiFiDirectPeerAsync) の実行中。Publisher の稼働と同時には行わない (どちらも _wfdGate の内側で確認する)。
-    private bool _wfdJoinActive;
-    // 承認側の受け入れ処理 (AcceptWiFiDirectDeviceAsync) の取り消しと完了の待ち合わせ (実行中だけ非 null)。_wfdGate で保護する。
-    private CancellationTokenSource? _wfdAcceptCts;
-    private TaskCompletionSource? _wfdAcceptDone;
-    // 承認側の WFD_LISTEN_REQ / WFD_REQ の処理を 1 件ずつにする (前の要求の後片付けと Publisher の起動を重ねない)。
-    private readonly SemaphoreSlim _wfdRequestGate = new(1, 1);
-    // Wi-Fi Direct の対応状況: 0 = 未確認, 1 = 対応, -1 = 非対応 / 無効 (settings.json の wifi_direct_enabled = false を含む)。
-    private int _wfdSupport;
-    private int _wfdUnsupportedLogged;
-    // Wi-Fi Direct の探索 / 接続中 (BeginWfdRadioFocus - EndWfdRadioFocus) の入れ子の数。0 より大きい間は BLE の受信と
-    // RFCOMM エンドポイントの事前解決を止め、同じ無線チップのアンテナを Wi-Fi Direct に譲る。
-    private int _wfdRadioFocus;
-    // 最後に Wi-Fi Direct の集中を終えた時刻 (Stopwatch のタイムスタンプ、0 = まだ無い)。再開直後の PeerTimeout の間は BLE の途絶を圏外とみなさない。
-    private long _wfdRadioFocusEndedTicks;
+    // Wi-Fi Direct の WinRT 状態は WiFiDirectService が一元所有する (残存処理向けの薄い転送アクセサ)。
+    private object _wfdGate => _wfdService.Gate;
+    private SemaphoreSlim _wfdRequestGate => _wfdService.RequestGate;
+    private WiFiDirectAdvertisementPublisher? _wfdPublisher { get => _wfdService.Publisher; set => _wfdService.Publisher = value; }
+    private WiFiDirectConnectionListener? _wfdListener { get => _wfdService.Listener; set => _wfdService.Listener = value; }
+    private string? _wfdLegacySsid { get => _wfdService.LegacySsid; set => _wfdService.LegacySsid = value; }
+    private string? _wfdLegacyPassphrase { get => _wfdService.LegacyPassphrase; set => _wfdService.LegacyPassphrase = value; }
+    private bool _wfdAutonomousUnavailable { get => _wfdService.AutonomousUnavailable; set => _wfdService.AutonomousUnavailable = value; }
+    private bool _wfdPublisherNormalAbortRestarted { get => _wfdService.PublisherNormalAbortRestarted; set => _wfdService.PublisherNormalAbortRestarted = value; }
+    private TaskCompletionSource<WiFiDirectAdvertisementPublisherStatus>? _wfdPublisherStatus { get => _wfdService.PublisherStatus; set => _wfdService.PublisherStatus = value; }
+    private bool _wfdJoinActive { get => _wfdService.JoinActive; set => _wfdService.JoinActive = value; }
+    private CancellationTokenSource? _wfdAcceptCts { get => _wfdService.AcceptCts; set => _wfdService.AcceptCts = value; }
+    private TaskCompletionSource? _wfdAcceptDone { get => _wfdService.AcceptDone; set => _wfdService.AcceptDone = value; }
 
     /// <summary>この PC で Wi-Fi Direct 経路を使えるか (起動時に確認)。</summary>
-    public bool IsWiFiDirectAvailable => Volatile.Read(ref _wfdSupport) > 0;
+    public bool IsWiFiDirectAvailable => _wfdService.IsWiFiDirectAvailable;
 
     // ==================================================================
     // 起動時の対応確認 / 停止
     // ==================================================================
 
-    /// <summary>
-    /// 起動時の Wi-Fi Direct の確認。ローカルの Wi-Fi Direct デバイスインターフェースを列挙するが、結果では非対応と決めつけない:
-    /// Windows は Wi-Fi Direct のインターフェースを使用時にだけ作るため、対応 PC (例: Intel AX211 + Wi-Fi Direct Virtual Adapter) でも
-    /// 待機中は 0 件になる (以前はこれを理由に「非対応」と判定し、Wi-Fi Direct を一度も試していなかった)。
-    /// 実際の対応可否は、Publisher の起動 (承認側) と接続 (要求側) の成否で判断する。周囲の機器の探索は行わない。
-    /// </summary>
-    private async Task DetectWiFiDirectSupportAsync()
-    {
-        if (!_wifiDirectEnabled)
-        {
-            Volatile.Write(ref _wfdSupport, -1);
-            ReportDiagnostic("[ INFO ] WIFI-DIRECT disabled by settings (wifi_direct_enabled = false)");
-            return;
-        }
-
-        Volatile.Write(ref _wfdSupport, 1);
-        try
-        {
-            string selector = WiFiDirectDevice.GetDeviceSelector(WiFiDirectDeviceSelectorType.DeviceInterface);
-            DeviceInformationCollection interfaces = await DeviceInformation.FindAllAsync(selector).AsTask().ConfigureAwait(false);
-            ReportDiagnostic(interfaces.Count > 0
-                ? $"[ OK ] WIFI-DIRECT enabled ({interfaces.Count} interface(s); used after a Bluetooth link)"
-                : "[ INFO ] WIFI-DIRECT enabled (adapter is started on demand; tried after a Bluetooth link)");
-        }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
-        {
-            ReportDiagnostic($"[ INFO ] WIFI-DIRECT interface query failed ({ex.Message}); tried after a Bluetooth link");
-        }
-
-        // 起動時に 1 回だけ、この PC が Wi-Fi Direct で受信できるか (ファイアウォール) を確認して知らせる (周期的には確認しない)。
-        CheckLocalFirewall(null, force: true);
-    }
+    /// <summary>起動時の Wi-Fi Direct 対応確認とローカル FW 検査 (WiFiDirectService へ委譲)。</summary>
+    private Task DetectWiFiDirectSupportAsync() => _wfdService.DetectSupportAsync(_controlPort, _dataPort);
 
     /// <summary>
     /// 設定画面の表示用: この PC がパブリック ネットワークで TCP 50055 / 50056 を受信できるかを判定するだけ (ログ / 警告は出さない)。
     /// 規則の列挙で数十 - 数百ミリ秒かかるため、UI スレッドからは Task.Run で呼ぶこと。
     /// </summary>
-    internal FirewallCheckResult QueryLocalFirewall()
-    {
-        Span<int> ports = stackalloc int[2];
-        ports[0] = _controlPort;
-        ports[1] = _dataPort;
-        return FirewallInspector.CheckInboundTcp(Environment.ProcessPath, ports);
-    }
+    internal FirewallCheckResult QueryLocalFirewall() => WiFiDirectService.QueryLocalFirewall(_controlPort, _dataPort);
 
-    /// <summary>
-    /// この PC の Windows ファイアウォールが 1210M14R10 の受信 (TCP 50055 / 50056) をパブリック ネットワークでブロックしていないかを判定する。
-    /// ブロックしていればログと画面 (LocalFirewallBlocking) で案内する (FirewallWarningInterval の間は重ねて出さない。force なら必ず出す)。
-    /// requester は Wi-Fi Direct を要求してきた相手 (起動時の確認は null)。判定できなかった場合は INFO を記録するだけ。
-    /// </summary>
-    private FirewallCheckResult CheckLocalFirewall(string? requester, bool force = false)
-    {
-        Span<int> ports = stackalloc int[2];
-        ports[0] = _controlPort;
-        ports[1] = _dataPort;
-        FirewallCheckResult result = FirewallInspector.CheckInboundTcp(Environment.ProcessPath, ports);
-        switch (result.Verdict)
-        {
-            case FirewallVerdict.Blocked:
-                long now = Stopwatch.GetTimestamp();
-                long last = Interlocked.Read(ref _firewallWarnedAt);
-                if (!force && last != 0 && Stopwatch.GetElapsedTime(last, now) < FirewallWarningInterval)
-                {
-                    break;
-                }
-
-                Interlocked.Exchange(ref _firewallWarnedAt, now);
-                ReportDiagnostic($"[ WARN ] FIREWALL inbound TCP {_controlPort} / {_dataPort} blocked for 1210M14R10 on public networks ({result.Reason})" +
-                                 (requester != null ? $": Wi-Fi Direct from {requester} cannot reach this PC" : ": Wi-Fi Direct transfers cannot reach this PC"));
-                string guidance = "[ WARN ] ファイアウォールでパブリック通信がブロックされています。この PC の Windows ファイアウォールが 1210M14R10 の受信をブロックしているため、Wi-Fi Direct で受け取れません。" + FirewallFixSteps +
-                                  " (" + Path.Combine(AppContext.BaseDirectory, FirewallScriptName) + ")";
-                ReportDiagnostic(guidance);
-                LocalFirewallBlocking?.Invoke(guidance, requester != null);
-                break;
-            case FirewallVerdict.Unknown:
-                ReportDiagnostic($"[ INFO ] FIREWALL could not check inbound TCP {_controlPort} / {_dataPort} ({result.Reason})");
-                break;
-            default:
-                if (force)
-                {
-                    ReportDiagnostic($"[ OK ] FIREWALL inbound TCP {_controlPort} / {_dataPort} allowed on public networks ({result.Reason})");
-                }
-
-                break;
-        }
-
-        return result;
-    }
+    /// <summary>この PC の Windows ファイアウォールによる受信ブロック有無を判定する (WiFiDirectService へ委譲)。</summary>
+    private FirewallCheckResult CheckLocalFirewall(string? requester, bool force = false) =>
+        _wfdService.CheckLocalFirewall(_controlPort, _dataPort, requester, force);
 
     // ==================================================================
     // Wi-Fi ラジオの確認 / Wi-Fi Direct の探索・接続中のアンテナの集中
@@ -432,37 +314,25 @@ public sealed partial class P2PNetworkEngine
     }
 
     /// <summary>Wi-Fi Direct の探索 / 接続中か (BLE の受信と RFCOMM の事前解決を止めている)。</summary>
-    private bool IsWfdRadioFocused => Volatile.Read(ref _wfdRadioFocus) > 0;
+    private bool IsWfdRadioFocused => _wfdService.IsRadioFocused;
 
-    /// <summary>
-    /// Wi-Fi Direct の探索 / 接続の開始。Wi-Fi と Bluetooth が同じ無線チップ (Intel AX2xx 等) では BLE のスキャンや SDP クエリが
-    /// Wi-Fi Direct のチャネル巡回と電波の時間を奪い合うため、終わるまで次を止める (EndWfdRadioFocus と必ず対で呼ぶ):
-    /// - BLE の受信 (Watcher)。Publisher は止めない (他の PC からは引き続き見える)
-    /// - 別ピアの RFCOMM エンドポイントのバックグラウンド解決 (WarmUpRfcommEndpoint)
-    /// - BLE の途絶によるピアの期限切れ判定 (止めている間に接続中の相手を「BLE signal timeout」で閉じない)
-    /// </summary>
-    private void BeginWfdRadioFocus()
+    /// <summary>Wi-Fi Direct の探索 / 接続の開始 (WiFiDirectService へ委譲)。</summary>
+    private void BeginWfdRadioFocus() => _wfdService.BeginRadioFocus();
+
+    /// <summary>Wi-Fi Direct の探索 / 接続の終了 (WiFiDirectService へ委譲)。</summary>
+    private void EndWfdRadioFocus() => _wfdService.EndRadioFocus();
+
+    private void OnWfdRadioFocusStarted()
     {
-        if (Interlocked.Increment(ref _wfdRadioFocus) != 1)
-        {
-            return;
-        }
-
         bool paused = PauseBleScanForWiFiDirect();
         ReportDiagnostic("[ INFO ] WIFI-DIRECT radio focus: " + (paused ? "BLE scan paused" : "BLE scan already off") + ", background RFCOMM warm-up deferred");
     }
 
-    /// <summary>Wi-Fi Direct の探索 / 接続の終了。BLE の受信を再開する (画面 OFF の一時停止中を除く)。</summary>
-    private void EndWfdRadioFocus()
+    private void OnWfdRadioFocusEnded()
     {
-        if (Interlocked.Decrement(ref _wfdRadioFocus) != 0)
-        {
-            return;
-        }
-
-        Volatile.Write(ref _wfdRadioFocusEndedTicks, Stopwatch.GetTimestamp());
         // 相手の無線チップが Wi-Fi Direct から BLE の発信へ戻るまで、Bluetooth 経路の接続を BLE の途絶で閉じない。
         MarkBluetoothSessionSwitchEnded();
+        // 画面 OFF / 破棄済みの場合は ResumeBleScanAfterWiFiDirect 内の既存ガードにより誤再開しない。
         if (ResumeBleScanAfterWiFiDirect())
         {
             ReportDiagnostic("[ OK ] WIFI-DIRECT radio focus ended: BLE scan resumed");
@@ -574,31 +444,10 @@ public sealed partial class P2PNetworkEngine
     /// </summary>
     private bool PauseBlePublisherForTransfer()
     {
-        bool stopped = false;
+        bool stopped;
         lock (_discoveryPauseGate)
         {
-            lock (_bleGate)
-            {
-                if (_publisher != null)
-                {
-                    _publisher.StatusChanged -= OnPublisherStatusChanged;
-                    try
-                    {
-                        if (_publisher.Status is BluetoothLEAdvertisementPublisherStatus.Started or BluetoothLEAdvertisementPublisherStatus.Waiting)
-                        {
-                            _publisher.Stop();
-                        }
-                    }
-                    catch (COMException)
-                    {
-                        // 既に停止済み / アダプタ消失。
-                    }
-
-                    _publisher = null;
-                    _publisherStatus = BleAdvertisePausedForTransferStatus;
-                    stopped = true;
-                }
-            }
+            stopped = _bleDiscovery.PausePublisherForTransfer();
         }
 
         if (stopped)
@@ -631,150 +480,28 @@ public sealed partial class P2PNetworkEngine
         }
     }
 
-    /// <summary>
-    /// BLE の途絶を圏外とみなさない期間か: Wi-Fi Direct の集中中、または集中を終えてから PeerTimeout が経つまで
-    /// (受信の再開直後は、まだ届いていないだけのピアを消さない)。
-    /// </summary>
-    private bool IsBlePresenceSuspended()
-    {
-        if (IsWfdRadioFocused)
-        {
-            return true;
-        }
+    /// <summary>BLE の途絶を圏外とみなさない期間か (WiFiDirectService へ委譲)。</summary>
+    private bool IsBlePresenceSuspended() => _wfdService.IsBlePresenceSuspended(PeerTimeout);
 
-        long ended = Volatile.Read(ref _wfdRadioFocusEndedTicks);
-        return ended != 0 && Stopwatch.GetElapsedTime(ended) < PeerTimeout;
-    }
+    /// <summary>非対応 / 失敗の警告は同じ内容を繰り返さないよう初回だけ詳細を出す (WiFiDirectService へ委譲)。</summary>
+    private void LogWiFiDirectUnsupported(string reason) => _wfdService.LogUnsupported(reason);
 
-    /// <summary>非対応 / 失敗の警告は同じ内容を繰り返さないよう初回だけ詳細を出す。</summary>
-    private void LogWiFiDirectUnsupported(string reason)
-    {
-        if (Interlocked.Exchange(ref _wfdUnsupportedLogged, 1) == 0)
-        {
-            ReportDiagnostic(WfdUnsupportedMessage + " (" + reason + ")");
-        }
-    }
+    /// <summary>Publisher / Listener を停止する (WiFiDirectService へ委譲)。</summary>
+    private void StopWiFiDirectListening() => _wfdService.StopListening();
 
-    /// <summary>
-    /// Publisher / Listener を停止する (セッション終了時、エンジン破棄時、受付期間の満了時、手順の切り替え時、
-    /// Wi-Fi Direct の制御チャネルの確立時)。Publisher を止めた場合は、次の Wi-Fi Direct セッションを始める前に
-    /// Windows の片付けを待たせる (WaitForWiFiDirectReleaseSettleAsync)。
-    /// </summary>
-    private void StopWiFiDirectListening()
-    {
-        WiFiDirectAdvertisementPublisher? publisher;
-        WiFiDirectConnectionListener? listener;
-        TaskCompletionSource<WiFiDirectAdvertisementPublisherStatus>? status;
-        lock (_wfdGate)
-        {
-            publisher = _wfdPublisher;
-            _wfdPublisher = null;
-            listener = _wfdListener;
-            _wfdListener = null;
-            status = _wfdPublisherStatus;
-            _wfdPublisherStatus = null;
-            _wfdLegacySsid = null;
-            _wfdLegacyPassphrase = null;
-        }
+    /// <summary>D-02: Listener の接続要求の購読を外す (WiFiDirectService へ委譲)。</summary>
+    private void DetachWiFiDirectListener(WiFiDirectConnectionListener? listener) => _wfdService.DetachListener(listener);
 
-        // 起動完了を待っている処理を起こす (停止済みとして扱わせる)。
-        status?.TrySetResult(WiFiDirectAdvertisementPublisherStatus.Stopped);
-        // D-02: どの段階で例外が出ても、残りの解除 / 停止と解放時刻の記録を必ず行う (フィールドは上で null 済み)。
-        try
-        {
-            DetachWiFiDirectListener(listener);
-        }
-        finally
-        {
-            if (publisher != null)
-            {
-                try
-                {
-                    DetachWiFiDirectPublisher(publisher);
-                    if (publisher.Status is WiFiDirectAdvertisementPublisherStatus.Started)
-                    {
-                        publisher.Stop();
-                    }
-                }
-                catch (Exception ex) when (ex is COMException or InvalidOperationException or ObjectDisposedException)
-                {
-                    // アダプタ消失などで既に停止している。
-                    ReportDiagnostic($"[ INFO ] WIFI-DIRECT publisher stop skipped ({DescribeException(ex)})");
-                }
-                finally
-                {
-                    MarkWiFiDirectReleased();
-                }
-            }
-        }
-    }
-
-    /// <summary>D-02: Listener の接続要求の購読を外す (WinRT の例外は記録だけして続ける)。</summary>
-    private void DetachWiFiDirectListener(WiFiDirectConnectionListener? listener)
-    {
-        if (listener == null)
-        {
-            return;
-        }
-
-        try
-        {
-            listener.ConnectionRequested -= OnWiFiDirectConnectionRequested;
-        }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ObjectDisposedException)
-        {
-            ReportDiagnostic($"[ INFO ] WIFI-DIRECT listener detach skipped ({DescribeException(ex)})");
-        }
-    }
-
-    /// <summary>D-02: Publisher の状態通知の購読を外す (WinRT の例外は記録だけして続ける)。</summary>
-    private void DetachWiFiDirectPublisher(WiFiDirectAdvertisementPublisher publisher)
-    {
-        try
-        {
-            publisher.StatusChanged -= OnWiFiDirectPublisherStatusChanged;
-        }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ObjectDisposedException)
-        {
-            ReportDiagnostic($"[ INFO ] WIFI-DIRECT publisher detach skipped ({DescribeException(ex)})");
-        }
-    }
+    /// <summary>D-02: Publisher の状態通知の購読を外す (WiFiDirectService へ委譲)。</summary>
+    private void DetachWiFiDirectPublisher(WiFiDirectAdvertisementPublisher publisher) => _wfdService.DetachPublisher(publisher);
 
     /// <summary>Publisher が動作中か (承認側の受付中)。</summary>
-    private bool IsWiFiDirectPublisherActive()
-    {
-        lock (_wfdGate)
-        {
-            return _wfdPublisher != null;
-        }
-    }
+    private bool IsWiFiDirectPublisherActive() => _wfdService.IsPublisherActive();
 
-    /// <summary>
-    /// 要求側の探索 / 接続を始める。Publisher が動作中 (この PC が承認側として受付中) なら false を返し、始めない
-    /// (1 台の PC で Publisher と要求側の接続処理を同時に動かすと、Windows の Wi-Fi Direct セッション同士が競合する)。
-    /// true の場合は必ず EndWiFiDirectJoin と対で呼ぶ。
-    /// </summary>
-    private bool TryBeginWiFiDirectJoin()
-    {
-        lock (_wfdGate)
-        {
-            if (_wfdPublisher != null || _wfdJoinActive)
-            {
-                return false;
-            }
+    /// <summary>要求側の探索 / 接続を始める (WiFiDirectService へ委譲)。</summary>
+    private bool TryBeginWiFiDirectJoin() => _wfdService.TryBeginJoin();
 
-            _wfdJoinActive = true;
-            return true;
-        }
-    }
-
-    private void EndWiFiDirectJoin()
-    {
-        lock (_wfdGate)
-        {
-            _wfdJoinActive = false;
-        }
-    }
+    private void EndWiFiDirectJoin() => _wfdService.EndJoin();
 
     /// <summary>
     /// 承認側の受け入れ処理 (AcceptWiFiDirectDeviceAsync) が実行中なら取り消し、終わるまで待つ (上限 WfdCancelWait)。
@@ -1058,7 +785,7 @@ public sealed partial class P2PNetworkEngine
                 {
                     report.PeerFirewallBlocked = true;
                     report.WiFiDirect += $" (blocked by the Windows Firewall on {peerName}: {firewall})";
-                    ReportDiagnostic($"[ WARN ] WIFI-DIRECT the Windows Firewall on {peerName} blocks 1210M14R10 ({firewall}); allow 1210M14R10 on public networks on {peerName}");
+                    ReportDiagnostic($"[ WARN ] WIFI-DIRECT the Windows Firewall on {peerName} blocks Xedro ({firewall}); allow Xedro on public networks on {peerName}");
                 }
 
                 return false;
@@ -3189,14 +2916,8 @@ public sealed partial class P2PNetworkEngine
         }
     }
 
-    /// <summary>
-    /// Wi-Fi Direct のセッション (リンク / Publisher / 失敗した接続の手順) を解放した時刻を記録する。
-    /// 次の Wi-Fi Direct セッションを始める前に WaitForWiFiDirectReleaseSettleAsync で Windows の片付けを待たせる。
-    /// </summary>
-    private void MarkWiFiDirectReleased()
-    {
-        Interlocked.Exchange(ref _wfdReleasedAt, Stopwatch.GetTimestamp());
-    }
+    /// <summary>Wi-Fi Direct のセッションを解放した時刻を記録する (WiFiDirectService へ委譲)。</summary>
+    private void MarkWiFiDirectReleased() => _wfdService.MarkReleased();
 
     /// <summary>
     /// 直前に Wi-Fi Direct のセッションを解放していれば、WfdReleaseSettle が過ぎるまで待つ。呼ぶ場所:
@@ -3206,7 +2927,7 @@ public sealed partial class P2PNetworkEngine
     /// </summary>
     private async Task WaitForWiFiDirectReleaseSettleAsync(CancellationToken token)
     {
-        long released = Interlocked.Read(ref _wfdReleasedAt);
+        long released = _wfdService.ReleasedAt;
         if (released == 0)
         {
             return;

@@ -338,7 +338,7 @@ public sealed partial class P2PNetworkEngine
         if (enabled != wasEnabled)
         {
             // 起動時に設定で無効だった場合の -1 (非対応扱い) を解き、実際の可否は次の Publisher の起動 / 接続で判断する。
-            Volatile.Write(ref _wfdSupport, enabled ? 1 : -1);
+            _wfdService.SetSupportState(enabled);
         }
 
         if (_started && !_disposed && allowLan != wasLan)
