@@ -136,7 +136,7 @@ public sealed class SharedBoxEngineTests : IDisposable
     public void ReleaseNotes_ContainJapaneseEntries()
     {
         Assert.NotEmpty(ReleaseNotes.All);
-        Assert.Contains(ReleaseNotes.All, e => e.Version.Contains("1.7.2"));
+        Assert.Contains(ReleaseNotes.All, e => e.Version == AppVersion.Current);
         Assert.All(ReleaseNotes.All, e =>
         {
             Assert.False(string.IsNullOrWhiteSpace(e.Title));

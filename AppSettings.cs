@@ -426,8 +426,8 @@ public sealed class AppSettings
 
 public sealed class ApplicationSettings
 {
-    public string Name { get; set; } = "1210M14R10";
-    public string Version { get; set; } = "1.7.8";
+    public string Name { get; set; } = "Xedro";
+    public string Version { get; set; } = "1.0.5";
     public string LogLevel { get; set; } = "INFO";
 }
 
@@ -584,16 +584,16 @@ public sealed class UiSettings
     /// <summary>受信したファイルのカード (カプセル / リング) を自動で閉じるまでの秒数。0 以下で自動では閉じない。</summary>
     public double ReceivedCardSeconds { get; set; } = 20.0;
     /// <summary>
-    /// アプリを呼び出す / 格納するショートカットキー (RegisterHotKey)。例: "Alt+Shift+C"。空なら登録しない。
+    /// アプリを呼び出す / 格納するショートカットキー (RegisterHotKey)。例: "Alt+Shift+X"。空なら登録しない。
     /// 隠れている / 格納中 / 最小化 / 非アクティブなら最前面に出してアクティブにし、アクティブなら格納 (Full は最小化) する。
     /// </summary>
-    public string ToggleHotkey { get; set; } = "Alt+Shift+C";
+    public string ToggleHotkey { get; set; } = "Alt+Shift+X";
     /// <summary>
     /// MiniCapsule / フローティングオーブ / 波形のカラーテーマ (CapsuleTheme の名前。既定 EmeraldGreen)。
     /// EmeraldGreen / CyanBlue / CrimsonRed / VioletPurple / SunsetOrange / HotPink / AmberGold / LimeNeon / DeepAzure / PlatinumWhite / DeepEmerald / DeepTeal / ForestJade。
     /// 右クリック メニューで切り替えると、その場で反映して保存する。1.3.x の名前も近い色として読む (CapsuleThemePalette.Parse)。
     /// </summary>
-    public string CapsuleTheme { get; set; } = "EmeraldGreen";
+    public string CapsuleTheme { get; set; } = "XenonPlasma";
     /// <summary>
     /// ピン留め OFF のカプセル / リングから、マウスが離れて自動で格納する時の形 (UiIdleForms)。
     /// "edge" (既定) = 画面の端へ完全に隠す (TopEdgeSensor)、"orb" = デスクトップに直径 50 px のフローティングオーブを残す。
@@ -724,6 +724,15 @@ public sealed class UiSettings
     /// 空の場合は既定の並び順を使用する。HotSync では同期しない。
     /// </summary>
     public System.Collections.Generic.List<string> TitleBarButtonOrder { get; set; } = new();
+
+    /// <summary>初回起動時の 1 ステップヒントを既に閉じたか (初回転送または初回操作で true に永続化)。</summary>
+    public bool FirstRunHintDismissed { get; set; }
+
+    /// <summary>
+    /// 詳細モード / 高度な機能 (ジェスチャー・オート変換・エッジワープ・その他表示モード) を有効にするか。
+    /// 初回起動時は false (シンプル構成) で開始し、右クリックメニューから 1 クリックで切り替え可能。
+    /// </summary>
+    public bool AdvancedModeEnabled { get; set; }
 }
 
 /// <summary>ui.detail_display_language の値 (送信デッキ・イベント・システム稼働ステータスの表示言語)。</summary>
