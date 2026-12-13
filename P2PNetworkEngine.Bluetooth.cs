@@ -37,7 +37,6 @@ public sealed partial class P2PNetworkEngine
     private static readonly Guid RfcommServiceUuid = new("4F46B374-DAAE-4089-AD19-0BCD9F1C426E");
 
     private const int RfcommStartAttempts = 3;
-    private const int BluetoothDeviceLookupAttempts = 3;
     private const int MaxRfcommHeaderBytes = 4096;
     /// <summary>UTF-16 の 1 文字は UTF-8 で最大 3 バイト。</summary>
     private const int MaxClipboardTextBytes = MaxClipboardTextChars * 3;
@@ -79,10 +78,7 @@ public sealed partial class P2PNetworkEngine
     /// <summary>受信側が保持する途中までの受信ファイル (再開用) の上限件数。</summary>
     private const int MaxRfcommPartials = 8;
 
-    private static readonly TimeSpan RfcommRetryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan RfcommServerRetryDelay = TimeSpan.FromSeconds(2);
-    /// <summary>RFCOMM の ConnectAsync の上限 (未ペアリング時の OS 側の確認を含む)。</summary>
-    private static readonly TimeSpan RfcommConnectTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan RfcommNotifyTimeout = TimeSpan.FromSeconds(30);
     /// <summary>受信側の承認待ちで送信がフロー制御により止まる時間を含めた、チャンク書き込みの停止検知時間。</summary>
     /// <remarks>
@@ -94,9 +90,6 @@ public sealed partial class P2PNetworkEngine
     private static TimeSpan RfcommWriteStallTimeout => ApprovalTimeout + ReplyMargin;
     private static readonly TimeSpan RfcommRejectReadWindow = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan RfcommResendDelay = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan RfcommAddressInUseRetryDelay = TimeSpan.FromSeconds(1);
-    /// <summary>WSAEADDRINUSE (0x80072740): 同じ相手への RFCOMM 接続が重なった。</summary>
-    private const int HResultAddressInUse = unchecked((int)0x80072740);
     /// <summary>途中までの受信ファイル / 受信完了の記録を再開用に保持する時間。</summary>
     private static readonly TimeSpan RfcommPartialLifetime = TimeSpan.FromMinutes(10);
 
@@ -105,16 +98,11 @@ public sealed partial class P2PNetworkEngine
     /// <summary>ウォームアップ失敗後の再試行間隔 (失敗ごとに倍、上限 WarmupBackoffMax)。</summary>
     private static readonly TimeSpan WarmupBackoffBase = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan WarmupBackoffMax = TimeSpan.FromMinutes(30);
-    private static readonly BluetoothCacheMode[] s_cachedFirstModes = { BluetoothCacheMode.Cached, BluetoothCacheMode.Uncached };
-    private static readonly BluetoothCacheMode[] s_uncachedFirstModes = { BluetoothCacheMode.Uncached, BluetoothCacheMode.Cached };
-    private static readonly BluetoothCacheMode[] s_cachedOnlyModes = { BluetoothCacheMode.Cached };
 
     private readonly object _btGate = new();
     // 解決中のタスク / 失敗後の再試行時刻 (Public アドレス別、_btGate で保護)。
     private readonly Dictionary<ulong, Task> _rfcommWarmups = new();
     private readonly Dictionary<ulong, WarmupBackoff> _rfcommWarmupBackoff = new();
-    /// <summary>送信側の RFCOMM 接続を 1 本ずつにするゲート (ConnectRfcommAsync で取得し、RfcommConnection の Dispose で解放)。</summary>
-    private readonly SemaphoreSlim _rfcommOutgoingGate = new(1, 1);
     // 受信側: TransferId 別の途中までの受信ファイル / 受信完了の記録 (送信側の再試行で続きから受ける。_btGate で保護)。
     private readonly Dictionary<string, RfcommPartial> _rfcommPartials = new(StringComparer.Ordinal);
     /// <summary>Classic Bluetooth 対応のアダプタを確認済み (RFCOMM クライアントを使える)。</summary>
@@ -771,11 +759,10 @@ public sealed partial class P2PNetworkEngine
     private async Task WarmUpRfcommEndpointCoreAsync(ulong address, bool allowUncached, CancellationToken token)
     {
         long started = Stopwatch.GetTimestamp();
-        RfcommEndpoint? endpoint = null;
+        bool stored = false;
         try
         {
-            BluetoothCacheMode[] modes = allowUncached ? s_cachedFirstModes : s_cachedOnlyModes;
-            endpoint = await ResolveRfcommEndpointAsync(address, modes, lookupAttempts: 1, quiet: true, token).ConfigureAwait(false);
+            stored = await _btService.WarmUpEndpointAsync(address, allowUncached, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -783,16 +770,13 @@ public sealed partial class P2PNetworkEngine
         }
         finally
         {
-            bool stored = false;
             int failures = 0;
             lock (_btGate)
             {
                 _rfcommWarmups.Remove(address);
-                if (endpoint != null && _bluetoothCts != null && !_disposed)
+                if (stored)
                 {
-                    StoreRfcommEndpointLocked(address, endpoint);
                     _rfcommWarmupBackoff.Remove(address);
-                    stored = true;
                 }
                 else if (!token.IsCancellationRequested)
                 {
@@ -800,11 +784,6 @@ public sealed partial class P2PNetworkEngine
                     TimeSpan wait = TimeSpan.FromTicks(Math.Min(WarmupBackoffMax.Ticks, WarmupBackoffBase.Ticks << Math.Min(failures - 1, 10)));
                     _rfcommWarmupBackoff[address] = new WarmupBackoff(DateTime.UtcNow + wait, failures);
                 }
-            }
-
-            if (!stored)
-            {
-                endpoint?.Dispose();
             }
 
             if (stored)
@@ -819,327 +798,26 @@ public sealed partial class P2PNetworkEngine
         }
     }
 
-    /// <summary>キャッシュへ登録する (BluetoothService へ委譲)。</summary>
-    private void StoreRfcommEndpointLocked(ulong address, RfcommEndpoint endpoint) => _btService.StoreEndpoint(address, endpoint);
-
-    /// <summary>キャッシュから外して解放する (BluetoothService へ委譲)。</summary>
-    private void InvalidateRfcommEndpoint(ulong address, RfcommEndpoint? expected) => _btService.InvalidateEndpoint(address, expected);
-
-    /// <summary>
-    /// 相手の RFCOMM サービスへ接続する。
-    /// 1. 事前ウォームアップ済みのエンドポイントがあれば StreamSocket.ConnectAsync だけを行う
-    /// 2. ウォームアップ中なら完了を待ってから 1 へ (同じ SDP クエリを二重に走らせない)
-    /// 3. キャッシュが無い / キャッシュでの接続に失敗した場合だけ解決し直す
-    ///    (キャッシュ失敗後は Uncached を先に試す。キャッシュ無しは Cached -> Uncached -> 全サービス走査)
-    /// 失敗時は null。
-    /// </summary>
-    /// <remarks>
-    /// 送信側の RFCOMM 接続は同時に 1 本だけにする (接続の Dispose まで _rfcommOutgoingGate を保持する)。
-    /// 同じ相手へ 2 本同時に ConnectAsync すると 0x80072740 (WSAEADDRINUSE) で後の接続が失敗し、
-    /// ファイル送信と同時に送った WFD_LISTEN_REQ が届かなかったため (2026-10-23 の実機ログ)。
-    /// </remarks>
-    private async Task<RfcommConnection?> ConnectRfcommAsync(ulong address, CancellationToken token)
+    private Task? GetRfcommWarmupTask(ulong address)
     {
-        await _rfcommOutgoingGate.WaitAsync(token).ConfigureAwait(false);
-        RfcommConnection? connection = null;
-        try
+        lock (_btGate)
         {
-            connection = await ConnectRfcommCoreAsync(address, token).ConfigureAwait(false);
-            connection?.ReleaseOnDispose(_rfcommOutgoingGate);
-            return connection;
-        }
-        finally
-        {
-            if (connection == null)
-            {
-                _rfcommOutgoingGate.Release();
-            }
+            _rfcommWarmups.TryGetValue(address, out Task? warmup);
+            return warmup;
         }
     }
 
-    private async Task<RfcommConnection?> ConnectRfcommCoreAsync(ulong address, CancellationToken token)
+    private void ClearRfcommWarmupBackoff(ulong address)
     {
-        Task? warmup;
         lock (_btGate)
         {
-            _rfcommWarmups.TryGetValue(address, out warmup);
-        }
-
-        if (warmup != null)
-        {
-            try
-            {
-                await warmup.WaitAsync(RfcommConnectTimeout, token).ConfigureAwait(false);
-            }
-            catch (TimeoutException)
-            {
-                // ウォームアップが長引いている場合は待たずに解決し直す。
-            }
-        }
-
-        _btService.TryGetEndpoint(address, out RfcommEndpoint? cached);
-
-        if (cached != null)
-        {
-            StreamSocket? socket = await TryConnectEndpointAsync(cached, address, quiet: true, token).ConfigureAwait(false);
-            if (socket != null)
-            {
-                MarkRfcommActivity("", address);
-                return new RfcommConnection(socket, null, null, address);
-            }
-
-            InvalidateRfcommEndpoint(address, cached);
-            ReportDiagnostic($"[ INFO ] RFCOMM cached endpoint {FormatBluetoothAddress(address)} failed, refreshing (Uncached)");
-        }
-
-        BluetoothCacheMode[] modes = cached != null ? s_uncachedFirstModes : s_cachedFirstModes;
-        RfcommEndpoint? fresh = await ResolveRfcommEndpointAsync(address, modes, BluetoothDeviceLookupAttempts, quiet: false, token).ConfigureAwait(false);
-        if (fresh == null)
-        {
-            return null;
-        }
-
-        lock (_btGate)
-        {
-            if (_bluetoothCts == null || _disposed)
-            {
-                fresh.Dispose();
-                return null;
-            }
-
-            StoreRfcommEndpointLocked(address, fresh);
             _rfcommWarmupBackoff.Remove(address);
         }
-
-        StreamSocket? freshSocket = await TryConnectEndpointAsync(fresh, address, quiet: false, token).ConfigureAwait(false);
-        if (freshSocket == null)
-        {
-            InvalidateRfcommEndpoint(address, fresh);
-            return null;
-        }
-
-        MarkRfcommActivity("", address);
-        return new RfcommConnection(freshSocket, null, null, address);
     }
 
-    /// <summary>
-    /// エンドポイントへ StreamSocket.ConnectAsync する (1 回の上限 RfcommConnectTimeout)。失敗時は null。
-    /// 0x80072740 (WSAEADDRINUSE、相手からの RFCOMM 接続と重なった等の一時的な衝突) の場合だけ、少し待って 1 回だけ再接続する。
-    /// </summary>
-    private async Task<StreamSocket?> TryConnectEndpointAsync(RfcommEndpoint endpoint, ulong address, bool quiet, CancellationToken token)
-    {
-        RfcommConnectAttempt first = await TryConnectEndpointOnceAsync(endpoint, token).ConfigureAwait(false);
-        if (first.Socket != null)
-        {
-            return first.Socket;
-        }
-
-        RfcommConnectAttempt result = first;
-        if (first.AddressInUse)
-        {
-            ReportDiagnostic($"[ INFO ] RFCOMM connect {FormatBluetoothAddress(address)}: address in use, retrying once");
-            await Task.Delay(RfcommAddressInUseRetryDelay, token).ConfigureAwait(false);
-            result = await TryConnectEndpointOnceAsync(endpoint, token).ConfigureAwait(false);
-            if (result.Socket != null)
-            {
-                return result.Socket;
-            }
-        }
-
-        if (!quiet)
-        {
-            ReportDiagnostic($"[ FAIL ] RFCOMM connect {FormatBluetoothAddress(address)}{result.Error}");
-        }
-
-        return null;
-    }
-
-    /// <summary>
-    /// V-07: OS でペアリング済みの相手には、まず認証付きの暗号化 (BluetoothEncryptionWithAuthentication) で接続し、
-    /// 失敗した場合 (相手の環境がリンク キーを持たない等) と未ペアリングの相手は BluetoothEncryptionAllowNullAuthentication で接続する。
-    /// </summary>
-    private static async Task<RfcommConnectAttempt> TryConnectEndpointOnceAsync(RfcommEndpoint endpoint, CancellationToken token)
-    {
-        if (endpoint.IsPaired)
-        {
-            RfcommConnectAttempt authenticated = await TryConnectEndpointWithLevelAsync(endpoint, SocketProtectionLevel.BluetoothEncryptionWithAuthentication, token).ConfigureAwait(false);
-            if (authenticated.Socket != null)
-            {
-                return authenticated;
-            }
-        }
-
-        return await TryConnectEndpointWithLevelAsync(endpoint, SocketProtectionLevel.BluetoothEncryptionAllowNullAuthentication, token).ConfigureAwait(false);
-    }
-
-    private static async Task<RfcommConnectAttempt> TryConnectEndpointWithLevelAsync(RfcommEndpoint endpoint, SocketProtectionLevel level, CancellationToken token)
-    {
-        var socket = new StreamSocket();
-        try
-        {
-            using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-            connectCts.CancelAfter(RfcommConnectTimeout);
-            await socket.ConnectAsync(
-                    endpoint.Host,
-                    endpoint.ServiceName,
-                    level)
-                .AsTask(connectCts.Token)
-                .ConfigureAwait(false);
-            return new RfcommConnectAttempt(socket, "", false);
-        }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        {
-            socket.Dispose();
-            return new RfcommConnectAttempt(null, ": timeout", false);
-        }
-        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or ObjectDisposedException)
-        {
-            // IOException: WinRT は 0x80070002 (ERROR_FILE_NOT_FOUND、相手の SDP にキャッシュしたサービスが無い = 相手のアプリの
-            // 再起動 / 更新で古くなったエンドポイント) を FileNotFoundException として投げる。接続の失敗として扱い、
-            // 呼び出し側でキャッシュを捨てて Uncached で解決し直させる (2026-10-26 の実機ログで、これが外へ漏れて
-            // 古いエンドポイントへの接続を繰り返し、送信と接続要求がすべて失敗していた)。
-            socket.Dispose();
-            return new RfcommConnectAttempt(null, " (" + DescribeException(ex) + ")", ex.HResult == HResultAddressInUse);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
-        }
-    }
-
-    /// <summary>ConnectAsync 1 回の結果。Error はログ用の接尾辞 (": timeout" / " (例外)")。</summary>
-    private readonly record struct RfcommConnectAttempt(StreamSocket? Socket, string Error, bool AddressInUse);
-
-    /// <summary>BluetoothDevice を取得し、サービス UUID の RFCOMM サービスを modes の順に探す。見つからなければ null。</summary>
-    private async Task<RfcommEndpoint?> ResolveRfcommEndpointAsync(ulong address, BluetoothCacheMode[] modes, int lookupAttempts, bool quiet, CancellationToken token)
-    {
-        BluetoothDevice? device = null;
-        for (int attempt = 1; attempt <= lookupAttempts && device == null; attempt++)
-        {
-            try
-            {
-                device = await BluetoothDevice.FromBluetoothAddressAsync(address).AsTask(token).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is COMException or IOException or ArgumentException or UnauthorizedAccessException)
-            {
-                if (!quiet)
-                {
-                    ReportDiagnostic($"[ WARN ] RFCOMM device {FormatBluetoothAddress(address)} lookup {attempt}/{lookupAttempts}: {ex.Message}");
-                }
-            }
-
-            if (device == null && attempt < lookupAttempts)
-            {
-                await Task.Delay(RfcommRetryDelay, token).ConfigureAwait(false);
-            }
-        }
-
-        if (device == null)
-        {
-            if (!quiet)
-            {
-                ReportDiagnostic($"[ FAIL ] RFCOMM device {FormatBluetoothAddress(address)} not found");
-            }
-
-            return null;
-        }
-
-        RfcommDeviceService? service;
-        try
-        {
-            service = await FindRfcommServiceAsync(device, modes, scanAll: !quiet, quiet, token).ConfigureAwait(false);
-        }
-        catch
-        {
-            device.Dispose();
-            throw;
-        }
-
-        if (service == null)
-        {
-            device.Dispose();
-            if (!quiet)
-            {
-                ReportDiagnostic($"[ FAIL ] RFCOMM service not found on {FormatBluetoothAddress(address)} (Xedro not running?)");
-            }
-
-            return null;
-        }
-
-        return new RfcommEndpoint(device, service);
-    }
-
-    private async Task<RfcommDeviceService?> FindRfcommServiceAsync(BluetoothDevice device, BluetoothCacheMode[] modes, bool scanAll, bool quiet, CancellationToken token)
-    {
-        RfcommServiceId serviceId = RfcommServiceId.FromUuid(RfcommServiceUuid);
-        for (int m = 0; m < modes.Length; m++)
-        {
-            try
-            {
-                RfcommDeviceServicesResult result = await device.GetRfcommServicesForIdAsync(serviceId, modes[m]).AsTask(token).ConfigureAwait(false);
-                RfcommDeviceService? found = TakeMatchingService(result);
-                if (found != null)
-                {
-                    return found;
-                }
-
-                if (!quiet)
-                {
-                    ReportDiagnostic($"[ INFO ] RFCOMM service query ({modes[m]}): {result.Error}, {result.Services.Count} service(s)");
-                }
-            }
-            catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                if (!quiet)
-                {
-                    ReportDiagnostic($"[ WARN ] RFCOMM service query ({modes[m]}): {ex.Message}");
-                }
-            }
-        }
-
-        if (!scanAll)
-        {
-            return null;
-        }
-
-        try
-        {
-            RfcommDeviceServicesResult all = await device.GetRfcommServicesAsync(BluetoothCacheMode.Cached).AsTask(token).ConfigureAwait(false);
-            return TakeMatchingService(all);
-        }
-        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            ReportDiagnostic($"[ WARN ] RFCOMM service scan: {ex.Message}");
-            return null;
-        }
-    }
-
-    /// <summary>結果からサービス UUID が一致する最初のサービスを返し、それ以外は解放する。</summary>
-    private static RfcommDeviceService? TakeMatchingService(RfcommDeviceServicesResult result)
-    {
-        if (result.Error != BluetoothError.Success)
-        {
-            return null;
-        }
-
-        RfcommDeviceService? match = null;
-        IReadOnlyList<RfcommDeviceService> services = result.Services;
-        for (int i = 0; i < services.Count; i++)
-        {
-            RfcommDeviceService service = services[i];
-            if (match == null && service.ServiceId.Uuid == RfcommServiceUuid)
-            {
-                match = service;
-            }
-            else
-            {
-                service.Dispose();
-            }
-        }
-
-        return match;
-    }
+    /// <summary>相手の RFCOMM サービスへ接続する (BluetoothService へ委譲)。</summary>
+    private Task<RfcommConnection?> ConnectRfcommAsync(ulong address, CancellationToken token) =>
+        _btService.ConnectRfcommAsync(address, token);
 
     /// <summary>
     /// RFCOMM で CONNECT_REQ を送り、相手ユーザーの承認結果 (APPROVED / REJECTED / BUSY) を待つ。
@@ -2658,104 +2336,4 @@ public sealed partial class P2PNetworkEngine
 
     private readonly record struct WarmupBackoff(DateTime NextAttemptUtc, int Failures);
 
-    /// <summary>
-    /// 1 回の操作の RFCOMM 接続。ヘッダー行は 1 バイトずつ読んで本体を先読みしない。
-    /// クライアント側で取得した BluetoothDevice / RfcommDeviceService は接続と同じ寿命で保持し、Dispose で解放する。
-    /// </summary>
-    private sealed class RfcommConnection : IDisposable
-    {
-        private readonly StreamSocket _socket;
-        private readonly BluetoothDevice? _device;
-        private readonly RfcommDeviceService? _service;
-        private readonly byte[] _lineBuffer = new byte[MaxRfcommHeaderBytes];
-        private SemaphoreSlim? _releaseOnDispose;
-        private int _disposed;
-
-        public RfcommConnection(StreamSocket socket, BluetoothDevice? device, RfcommDeviceService? service, ulong remoteAddress)
-        {
-            _socket = socket;
-            _device = device;
-            _service = service;
-            RemoteAddress = remoteAddress;
-            Input = socket.InputStream.AsStreamForRead(ChunkSize);
-            Output = socket.OutputStream.AsStreamForWrite(ChunkSize);
-        }
-
-        public Stream Input { get; }
-
-        public Stream Output { get; }
-
-        /// <summary>相手の Public Bluetooth アドレス (不明なら 0)。</summary>
-        public ulong RemoteAddress { get; }
-
-        /// <summary>UTF-8 の 1 行 (LF 区切り、CR は除去) を読む。行の前に切断された場合は null。</summary>
-        public async Task<string?> ReadLineAsync(CancellationToken token)
-        {
-            int length = 0;
-            while (true)
-            {
-                int read = await Input.ReadAsync(_lineBuffer.AsMemory(length, 1), token).ConfigureAwait(false);
-                if (read == 0)
-                {
-                    return null;
-                }
-
-                if (_lineBuffer[length] == (byte)'\n')
-                {
-                    int end = length > 0 && _lineBuffer[length - 1] == (byte)'\r' ? length - 1 : length;
-                    return Encoding.UTF8.GetString(_lineBuffer, 0, end);
-                }
-
-                length++;
-                if (length >= _lineBuffer.Length)
-                {
-                    throw new InvalidDataException("RFCOMM line too long.");
-                }
-            }
-        }
-
-        /// <summary>Dispose 時に 1 回だけ解放するゲート (送信側の接続を 1 本ずつにするため)。</summary>
-        public void ReleaseOnDispose(SemaphoreSlim gate)
-        {
-            _releaseOnDispose = gate;
-        }
-
-        public async Task WriteLineAsync(string line, CancellationToken token)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(line + "\n");
-            await Output.WriteAsync(bytes, token).ConfigureAwait(false);
-            await Output.FlushAsync(token).ConfigureAwait(false);
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            {
-                return;
-            }
-
-            try
-            {
-                Output.Dispose();
-            }
-            catch (Exception ex) when (ex is IOException or COMException or ObjectDisposedException)
-            {
-                // 相手が先に切断しており未送信分を書き出せない。
-            }
-
-            try
-            {
-                Input.Dispose();
-            }
-            catch (Exception ex) when (ex is IOException or COMException or ObjectDisposedException)
-            {
-                // 既に切断済み。
-            }
-
-            _socket.Dispose();
-            _service?.Dispose();
-            _device?.Dispose();
-            _releaseOnDispose?.Release();
-        }
-    }
 }

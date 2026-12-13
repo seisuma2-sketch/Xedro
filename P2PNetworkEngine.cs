@@ -602,7 +602,10 @@ public sealed partial class P2PNetworkEngine : IDisposable
             IsBluetoothActive,
             SetBluetoothStatus,
             ReportDiagnostic,
-            OnRfcommConnectionReceived);
+            OnRfcommConnectionReceived,
+            GetRfcommWarmupTask,
+            ClearRfcommWarmupBackoff,
+            address => MarkRfcommActivity("", address));
     }
 
     /// <summary>通常の LAN (アイドル時の UDP 探索) を使う設定か (settings.json の allow_lan_path)。</summary>
@@ -1583,7 +1586,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
             if (expired[i].BluetoothAddress != 0)
             {
                 // 圏外へ去ったピアの事前解決済みエンドポイントは解放する (再発見時に解決し直す)。
-                InvalidateRfcommEndpoint(expired[i].BluetoothAddress, null);
+                _btService.RemoveEndpoint(expired[i].BluetoothAddress);
             }
         }
 
