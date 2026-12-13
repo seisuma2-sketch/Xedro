@@ -110,8 +110,7 @@ public sealed partial class P2PNetworkEngine
     private static readonly BluetoothCacheMode[] s_cachedOnlyModes = { BluetoothCacheMode.Cached };
 
     private readonly object _btGate = new();
-    // 事前解決済みの RFCOMM エンドポイント / 解決中のタスク / 失敗後の再試行時刻 (Public アドレス別、_btGate で保護)。
-    private readonly Dictionary<ulong, RfcommEndpoint> _rfcommEndpoints = new();
+    // 解決中のタスク / 失敗後の再試行時刻 (Public アドレス別、_btGate で保護)。
     private readonly Dictionary<ulong, Task> _rfcommWarmups = new();
     private readonly Dictionary<ulong, WarmupBackoff> _rfcommWarmupBackoff = new();
     /// <summary>送信側の RFCOMM 接続を 1 本ずつにするゲート (ConnectRfcommAsync で取得し、RfcommConnection の Dispose で解放)。</summary>
@@ -120,12 +119,8 @@ public sealed partial class P2PNetworkEngine
     private readonly Dictionary<string, RfcommPartial> _rfcommPartials = new(StringComparer.Ordinal);
     /// <summary>Classic Bluetooth 対応のアダプタを確認済み (RFCOMM クライアントを使える)。</summary>
     private volatile bool _rfcommClientReady;
-    private RfcommServiceProvider? _rfcommProvider;
-    private StreamSocketListener? _rfcommListener;
     private CancellationTokenSource? _bluetoothCts;
     private string _bluetoothStatus = "[ WAIT ]";
-    // ulong の Public アドレスを Interlocked で読み書きするため long で保持する。
-    private long _localBluetoothAddress;
 
     /// <summary>Bluetooth (ラジオ / アダプタ / RFCOMM サーバー) の状態表示が変わった。</summary>
     public event Action<string>? BluetoothStatusChanged;
@@ -142,7 +137,7 @@ public sealed partial class P2PNetworkEngine
     }
 
     /// <summary>自機の Public Bluetooth アドレス (取得前は 0)。</summary>
-    public ulong LocalBluetoothAddress => unchecked((ulong)Interlocked.Read(ref _localBluetoothAddress));
+    public ulong LocalBluetoothAddress => _btService.LocalBluetoothAddress;
 
     /// <summary>"BLE:" + 12 桁 16 進の表示形式。</summary>
     public static string FormatBluetoothAddress(ulong address)
@@ -165,34 +160,28 @@ public sealed partial class P2PNetworkEngine
         Observe(InitializeBluetoothAsync(cts.Token));
     }
 
+    private bool IsBluetoothActive()
+    {
+        lock (_btGate)
+        {
+            return _bluetoothCts != null && !_disposed;
+        }
+    }
+
     private void StopBluetooth()
     {
         CancellationTokenSource? cts;
-        RfcommServiceProvider? provider;
-        StreamSocketListener? listener;
-        RfcommEndpoint[] endpoints;
         lock (_btGate)
         {
             cts = _bluetoothCts;
             _bluetoothCts = null;
-            provider = _rfcommProvider;
-            _rfcommProvider = null;
-            listener = _rfcommListener;
-            _rfcommListener = null;
             _rfcommClientReady = false;
-            endpoints = new RfcommEndpoint[_rfcommEndpoints.Count];
-            _rfcommEndpoints.Values.CopyTo(endpoints, 0);
-            _rfcommEndpoints.Clear();
             _rfcommWarmupBackoff.Clear();
         }
 
         cts?.Cancel();
-        ReleaseRfcommServer(provider, listener);
-        for (int i = 0; i < endpoints.Length; i++)
-        {
-            endpoints[i].Dispose();
-        }
-
+        // スリープ復帰時に再起動できるよう Stop() のみ呼ぶ (恒久破棄は Dispose() のみ)。
+        _btService.Stop();
         DeleteAllRfcommPartials();
         cts?.Dispose();
     }
@@ -371,7 +360,7 @@ public sealed partial class P2PNetworkEngine
             }
 
             ulong address = adapter.BluetoothAddress;
-            Interlocked.Exchange(ref _localBluetoothAddress, unchecked((long)address));
+            _btService.SetLocalAddress(address);
             ReportDiagnostic($"[ OK ] BLUETOOTH adapter {FormatBluetoothAddress(address)} (classic={adapter.IsClassicSupported}, le={adapter.IsLowEnergySupported})");
             if (_started && !_disposed)
             {
@@ -400,128 +389,11 @@ public sealed partial class P2PNetworkEngine
         }
     }
 
-    /// <summary>Bluetooth ラジオが OFF なら ON にする。切り替えた場合 true。</summary>
-    private async Task<bool> EnsureBluetoothRadioOnAsync(CancellationToken token)
-    {
-        try
-        {
-            RadioAccessStatus access = await Radio.RequestAccessAsync().AsTask(token).ConfigureAwait(false);
-            if (access != RadioAccessStatus.Allowed)
-            {
-                ReportDiagnostic($"[ WARN ] BLUETOOTH radio access {access}");
-                return false;
-            }
+    /// <summary>Bluetooth ラジオが OFF なら ON にする (BluetoothService へ委譲)。</summary>
+    private Task<bool> EnsureBluetoothRadioOnAsync(CancellationToken token) => _btService.EnsureRadioOnAsync(token);
 
-            IReadOnlyList<Radio> radios = await Radio.GetRadiosAsync().AsTask(token).ConfigureAwait(false);
-            bool switched = false;
-            for (int i = 0; i < radios.Count; i++)
-            {
-                Radio radio = radios[i];
-                if (radio.Kind != RadioKind.Bluetooth || radio.State == RadioState.On)
-                {
-                    continue;
-                }
-
-                RadioAccessStatus result = await radio.SetStateAsync(RadioState.On).AsTask(token).ConfigureAwait(false);
-                if (result == RadioAccessStatus.Allowed)
-                {
-                    switched = true;
-                    ReportDiagnostic($"[ OK ] BLUETOOTH radio {radio.Name} switched on");
-                }
-                else
-                {
-                    ReportDiagnostic($"[ WARN ] BLUETOOTH radio {radio.Name} could not be switched on ({result})");
-                }
-            }
-
-            return switched;
-        }
-        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            ReportDiagnostic($"[ WARN ] BLUETOOTH radio: {ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>RFCOMM サーバーを開始して常時待ち受ける (失敗時は最大 3 回まで再試行)。</summary>
-    private async Task StartRfcommServerAsync(ulong localAddress, CancellationToken token)
-    {
-        string lastError = "";
-        for (int attempt = 1; attempt <= RfcommStartAttempts; attempt++)
-        {
-            RfcommServiceProvider? provider = null;
-            StreamSocketListener? listener = null;
-            try
-            {
-                provider = await RfcommServiceProvider.CreateAsync(RfcommServiceId.FromUuid(RfcommServiceUuid)).AsTask(token).ConfigureAwait(false);
-                listener = new StreamSocketListener();
-                listener.ConnectionReceived += OnRfcommConnectionReceived;
-                await listener.BindServiceNameAsync(
-                        provider.ServiceId.AsString(),
-                        SocketProtectionLevel.BluetoothEncryptionAllowNullAuthentication)
-                    .AsTask(token)
-                    .ConfigureAwait(false);
-                provider.StartAdvertising(listener, true);
-
-                lock (_btGate)
-                {
-                    if (_bluetoothCts == null || _disposed)
-                    {
-                        // 起動中に停止された。
-                        ReleaseRfcommServer(provider, listener);
-                        return;
-                    }
-
-                    _rfcommProvider = provider;
-                    _rfcommListener = listener;
-                }
-
-                SetBluetoothStatus("[ OK ] RFCOMM  " + FormatBluetoothAddress(localAddress));
-                ReportDiagnostic($"[ OK ] RFCOMM server listening (service {RfcommServiceUuid.ToString("D", CultureInfo.InvariantCulture).ToUpperInvariant()})");
-                return;
-            }
-            catch (OperationCanceledException)
-            {
-                ReleaseRfcommServer(provider, listener);
-                throw;
-            }
-            catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
-            {
-                ReleaseRfcommServer(provider, listener);
-                lastError = ex.Message;
-                ReportDiagnostic($"[ WARN ] RFCOMM server start {attempt}/{RfcommStartAttempts}: {ex.Message}");
-            }
-
-            if (attempt < RfcommStartAttempts)
-            {
-                await Task.Delay(RfcommServerRetryDelay, token).ConfigureAwait(false);
-            }
-        }
-
-        SetBluetoothStatus("[ FAIL ] RFCOMM SERVER  " + FormatBluetoothAddress(localAddress));
-        ReportDiagnostic($"[ FAIL ] RFCOMM server could not be started: {lastError}");
-    }
-
-    private void ReleaseRfcommServer(RfcommServiceProvider? provider, StreamSocketListener? listener)
-    {
-        if (provider != null)
-        {
-            try
-            {
-                provider.StopAdvertising();
-            }
-            catch (Exception ex) when (ex is COMException or InvalidOperationException)
-            {
-                // 広告を開始する前に失敗した / 既に停止している。
-            }
-        }
-
-        if (listener != null)
-        {
-            listener.ConnectionReceived -= OnRfcommConnectionReceived;
-            listener.Dispose();
-        }
-    }
+    /// <summary>RFCOMM サーバーを開始して常時待ち受ける (BluetoothService へ委譲)。</summary>
+    private Task StartRfcommServerAsync(ulong localAddress, CancellationToken token) => _btService.StartRfcommServerAsync(localAddress, token);
 
     private void SetBluetoothStatus(string status)
     {
@@ -677,6 +549,13 @@ public sealed partial class P2PNetworkEngine
     /// </summary>
     private bool EstablishBluetoothSession(Session session, ulong remoteAddress, string? rfcommToken, E2ee.RfcommCipher? rfcommCipher, string? peerAuthHash = null)
     {
+        // E2EE 必須: 暗号コンテキストがないセッションは確立を拒否する (ダウングレード攻撃防止)。
+        if (rfcommCipher == null)
+        {
+            ReportDiagnostic($"[ FAIL ] LINK {session.PeerName}: 暗号化に失敗したため接続を拒否しました (RFCOMM E2EE 鍵なし)");
+            return false;
+        }
+
         string peerName;
         lock (_sessionGate)
         {
@@ -874,7 +753,7 @@ public sealed partial class P2PNetworkEngine
             CancellationTokenSource? cts = _bluetoothCts;
             if (cts == null ||
                 !_rfcommClientReady ||
-                _rfcommEndpoints.ContainsKey(address) ||
+                _btService.HasEndpoint(address) ||
                 _rfcommWarmups.ContainsKey(address) ||
                 (_rfcommWarmupBackoff.TryGetValue(address, out WarmupBackoff backoff) && DateTime.UtcNow < backoff.NextAttemptUtc))
             {
@@ -940,33 +819,11 @@ public sealed partial class P2PNetworkEngine
         }
     }
 
-    /// <summary>キャッシュへ登録する (既存のエンドポイントは解放する)。_btGate を保持した状態で呼ぶこと。</summary>
-    private void StoreRfcommEndpointLocked(ulong address, RfcommEndpoint endpoint)
-    {
-        if (_rfcommEndpoints.TryGetValue(address, out RfcommEndpoint? old) && !ReferenceEquals(old, endpoint))
-        {
-            old.Dispose();
-        }
+    /// <summary>キャッシュへ登録する (BluetoothService へ委譲)。</summary>
+    private void StoreRfcommEndpointLocked(ulong address, RfcommEndpoint endpoint) => _btService.StoreEndpoint(address, endpoint);
 
-        _rfcommEndpoints[address] = endpoint;
-    }
-
-    /// <summary>キャッシュから外して解放する。expected を指定した場合は同じインスタンスの時だけ外す。</summary>
-    private void InvalidateRfcommEndpoint(ulong address, RfcommEndpoint? expected)
-    {
-        RfcommEndpoint? removed = null;
-        lock (_btGate)
-        {
-            if (_rfcommEndpoints.TryGetValue(address, out RfcommEndpoint? current) &&
-                (expected == null || ReferenceEquals(current, expected)))
-            {
-                _rfcommEndpoints.Remove(address);
-                removed = current;
-            }
-        }
-
-        removed?.Dispose();
-    }
+    /// <summary>キャッシュから外して解放する (BluetoothService へ委譲)。</summary>
+    private void InvalidateRfcommEndpoint(ulong address, RfcommEndpoint? expected) => _btService.InvalidateEndpoint(address, expected);
 
     /// <summary>
     /// 相手の RFCOMM サービスへ接続する。
@@ -1020,11 +877,7 @@ public sealed partial class P2PNetworkEngine
             }
         }
 
-        RfcommEndpoint? cached;
-        lock (_btGate)
-        {
-            _rfcommEndpoints.TryGetValue(address, out cached);
-        }
+        _btService.TryGetEndpoint(address, out RfcommEndpoint? cached);
 
         if (cached != null)
         {
@@ -1208,7 +1061,7 @@ public sealed partial class P2PNetworkEngine
             device.Dispose();
             if (!quiet)
             {
-                ReportDiagnostic($"[ FAIL ] RFCOMM service not found on {FormatBluetoothAddress(address)} (1210M14R10 not running?)");
+                ReportDiagnostic($"[ FAIL ] RFCOMM service not found on {FormatBluetoothAddress(address)} (Xedro not running?)");
             }
 
             return null;
@@ -1378,10 +1231,14 @@ public sealed partial class P2PNetworkEngine
                 }
 
                 preDerivedCipher?.Dispose();
+                if (reply == RfcommReplyApproved || reply == RfcommReplyApprovedToken)
+                {
+                    ReportDiagnostic($"[ WARN ] LINK {peerName}: RFCOMM plaintext approval ({reply}) rejected (E2EE required)");
+                    return new RfcommLinkReply(RfcommRequestResult.EncryptionRequired, null, null);
+                }
+
                 RfcommRequestResult result = reply switch
                 {
-                    RfcommReplyApprovedToken => RfcommRequestResult.ApprovedWithToken,
-                    RfcommReplyApproved => RfcommRequestResult.Approved,
                     RfcommReplyRejected => RfcommRequestResult.Rejected,
                     RfcommReplyBusy => RfcommRequestResult.Busy,
                     _ => RfcommRequestResult.NoReply,
@@ -1876,7 +1733,7 @@ public sealed partial class P2PNetworkEngine
                 if (!P2PWireProtocol.IsOwnApp(header))
                 {
                     // 1210M14R10 以外 (同じ形式のヘッダーを使う他アプリ、または旧版) からの接続は処理しない。
-                    ReportDiagnostic($"[ WARN ] RFCOMM connection from {sender} rejected (not a 1210M14R10 client: App={header.App ?? "none"})");
+                    ReportDiagnostic($"[ WARN ] RFCOMM connection from {sender} rejected (not a Xedro client: App={header.App ?? "none"})");
                     await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
                     return;
                 }
@@ -2063,6 +1920,16 @@ public sealed partial class P2PNetworkEngine
             }
         }
 
+        // E2EE 必須: 鍵交換の行が無い旧版やダウングレード要求は承認フローへ進まず即座に拒否する。
+        if (preCipher == null || preResponderHello == null)
+        {
+            preResponderHello?.Dispose();
+            preCipher?.Dispose();
+            await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+            CloseSession(session, $"[ FAIL ] LINK {name}: 暗号化に失敗したため接続を拒否しました (E2EE 非対応または不正な鍵交換要求)");
+            return;
+        }
+
         try
         {
             var request = new P2PApprovalRequest(P2PApprovalKind.Connection, name, null, 0, ApprovalTimeout, sasCode);
@@ -2151,8 +2018,16 @@ public sealed partial class P2PNetworkEngine
             }
             catch (CryptographicException ex)
             {
-                ReportDiagnostic($"[ WARN ] LINK {session.PeerName}: RFCOMM key exchange failed ({ex.Message}), continuing without RFCOMM encryption");
+                ReportDiagnostic($"[ WARN ] LINK {session.PeerName}: RFCOMM key exchange failed ({ex.Message})");
             }
+        }
+
+        if (cipher == null || responderHelloLine == null)
+        {
+            cipher?.Dispose();
+            await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+            CloseSession(session, $"[ FAIL ] LINK {session.PeerName}: 暗号化に失敗したため接続を拒否しました (RFCOMM 鍵導出失敗)");
+            return;
         }
 
         if (cipher != null && responderHelloLine != null)
@@ -2186,12 +2061,15 @@ public sealed partial class P2PNetworkEngine
 
         try
         {
-            // 鍵を保存できた時だけ SECURE で答える。要求側がセッション トークンを送ってきた (新しい版) なら "APPROVED:TOKEN"
-            // (旧版の要求側には "APPROVED")。
-            string reply = established && secureReply != null
-                ? secureReply
-                : sessionToken != null ? RfcommReplyApprovedToken : RfcommReplyApproved;
-            await connection.WriteLineAsync(reply, token).ConfigureAwait(false);
+            // E2EE 必須: 暗号鍵と SECURE 応答が確立できた時のみ応答し、平文 APPROVED は一切返さない。
+            if (!established || secureReply == null)
+            {
+                await TryWriteRfcommLineAsync(connection, RfcommReplyRejected, token).ConfigureAwait(false);
+                CloseSession(session, $"[ FAIL ] LINK {session.PeerName}: 暗号化に失敗したため接続を拒否しました (E2EE 応答生成失敗)");
+                return;
+            }
+
+            await connection.WriteLineAsync(secureReply, token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or COMException or ObjectDisposedException)
         {
@@ -2769,6 +2647,7 @@ public sealed partial class P2PNetworkEngine
         Approved,
         /// <summary>承認され、要求側が送ったセッション トークンを相手も保存した ("APPROVED:TOKEN")。</summary>
         ApprovedWithToken,
+        EncryptionRequired,
         /// <summary>V-07: 承認され、RFCOMM の鍵交換も済んだ ("APPROVED:SECURE:...")。セッション トークンは導出した値。</summary>
         ApprovedSecure,
         Rejected,
@@ -2778,53 +2657,6 @@ public sealed partial class P2PNetworkEngine
     }
 
     private readonly record struct WarmupBackoff(DateTime NextAttemptUtc, int Failures);
-
-    /// <summary>事前解決した RFCOMM エンドポイント。BluetoothDevice / RfcommDeviceService をキャッシュの寿命で保持する。</summary>
-    private sealed class RfcommEndpoint : IDisposable
-    {
-        private readonly BluetoothDevice _device;
-        private readonly RfcommDeviceService _service;
-        private int _disposed;
-
-        public RfcommEndpoint(BluetoothDevice device, RfcommDeviceService service)
-        {
-            _device = device;
-            _service = service;
-            Host = service.ConnectionHostName;
-            ServiceName = service.ConnectionServiceName;
-            IsPaired = ReadIsPaired(device);
-        }
-
-        public HostName Host { get; }
-
-        /// <summary>OS でペアリング済みの相手か (V-07: 認証付きの暗号化を先に試す)。解決した時点の値。</summary>
-        public bool IsPaired { get; }
-
-        private static bool ReadIsPaired(BluetoothDevice device)
-        {
-            try
-            {
-                return device.DeviceInformation?.Pairing?.IsPaired == true;
-            }
-            catch (Exception ex) when (ex is COMException or InvalidOperationException or UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
-
-        public string ServiceName { get; }
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            {
-                return;
-            }
-
-            _service.Dispose();
-            _device.Dispose();
-        }
-    }
 
     /// <summary>
     /// 1 回の操作の RFCOMM 接続。ヘッダー行は 1 バイトずつ読んで本体を先読みしない。

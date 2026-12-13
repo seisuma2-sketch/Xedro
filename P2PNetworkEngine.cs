@@ -517,6 +517,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
 
     private readonly BleDiscoveryService _bleDiscovery;
     private readonly WiFiDirectService _wfdService;
+    private readonly BluetoothService _btService;
 
     private readonly object _sessionGate = new();
     private Session? _session;
@@ -594,6 +595,14 @@ public sealed partial class P2PNetworkEngine : IDisposable
             IsWiFiDirectLinkInUse,
             WaitForWiFiDirectReleaseSettleAsync,
             OnWiFiDirectConnectionRequested);
+        _btService = new BluetoothService(
+            RfcommServiceUuid,
+            RfcommStartAttempts,
+            RfcommServerRetryDelay,
+            IsBluetoothActive,
+            SetBluetoothStatus,
+            ReportDiagnostic,
+            OnRfcommConnectionReceived);
     }
 
     /// <summary>通常の LAN (アイドル時の UDP 探索) を使う設定か (settings.json の allow_lan_path)。</summary>
@@ -858,6 +867,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         StopControlListener();
         _wfdService.Dispose();
         StopBluetooth();
+        _btService.Dispose();
         _bleDiscovery.Dispose();
         StopUdpDiscovery();
         DeleteAllTcpPartials();
