@@ -585,13 +585,15 @@ public sealed partial class P2PNetworkEngine : IDisposable
             ReportDiagnostic,
             status => BleStatusChanged?.Invoke(status));
         _wfdService = new WiFiDirectService(
+            _wifiDirectSsidPrefix,
             ReportDiagnostic,
             (guidance, fromRequester) => LocalFirewallBlocking?.Invoke(guidance, fromRequester),
             () => _wifiDirectEnabled,
             OnWfdRadioFocusStarted,
             OnWfdRadioFocusEnded,
-            OnWiFiDirectConnectionRequested,
-            OnWiFiDirectPublisherStatusChanged);
+            IsWiFiDirectLinkInUse,
+            WaitForWiFiDirectReleaseSettleAsync,
+            OnWiFiDirectConnectionRequested);
     }
 
     /// <summary>通常の LAN (アイドル時の UDP 探索) を使う設定か (settings.json の allow_lan_path)。</summary>

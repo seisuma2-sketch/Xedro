@@ -1,14 +1,28 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Devices.Enumeration;
 using Windows.Devices.WiFiDirect;
-using Windows.Foundation;
+using Windows.Security.Credentials;
 
 namespace _1210M14R10;
+
+/// <summary>WiFiDirectService.StartListeningAsync の結果。</summary>
+internal enum WfdListenResult
+{
+    /// <summary>Publisher / Listener が動作中 (Started を確認済み、または同じ手順で動作中)。</summary>
+    Started,
+    /// <summary>この PC の要求側の接続処理が実行中のため起動しなかった (BUSY を返す)。</summary>
+    Busy,
+    /// <summary>非対応 / 起動失敗 (REJECTED を返す)。</summary>
+    Failed,
+}
 
 /// <summary>
 /// Wi-Fi Direct の対応確認、ローカル FW 検査、無線フォーカス管理（BLE 競合回避）、
@@ -18,6 +32,12 @@ internal sealed class WiFiDirectService : IDisposable
 {
     internal const string WfdUnsupportedMessage = "[ WARN ] Wi-Fi Direct not supported, falling back to Bluetooth RFCOMM";
     private static readonly TimeSpan FirewallWarningInterval = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan WfdPublisherStartTimeout = TimeSpan.FromSeconds(3);
+    private const int MaxSsidBytes = 32;
+    private const int LegacySsidSuffixLength = 4;
+    private const int LegacyPassphraseLength = 20;
+    // 紛らわしい文字 (0 / O / 1 / l / I) と、WFD_READY の区切り (: |) を含まないパスフレーズ用文字。
+    private const string LegacyPassphraseChars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 
     // FromIdAsync の一時的な失敗を表す HRESULT。
     private const int HResultGenFailure = unchecked((int)0x8007001F);
@@ -25,13 +45,15 @@ internal sealed class WiFiDirectService : IDisposable
     private const int HResultWfdGroupFormation = unchecked((int)0x80070288);
     private const int HResultFail = unchecked((int)0x80004005);
 
+    private readonly string _ssidPrefix;
     private readonly Action<string> _reportDiagnostic;
     private readonly Action<string, bool> _onFirewallBlocking;
     private readonly Func<bool> _isWiFiDirectEnabled;
     private readonly Action _pauseBleForWfd;
     private readonly Action _resumeBleAfterWfd;
-    private readonly TypedEventHandler<WiFiDirectConnectionListener, WiFiDirectConnectionRequestedEventArgs> _onConnectionRequested;
-    private readonly TypedEventHandler<WiFiDirectAdvertisementPublisher, WiFiDirectAdvertisementPublisherStatusChangedEventArgs> _onPublisherStatusChanged;
+    private readonly Func<bool> _isLinkInUse;
+    private readonly Func<CancellationToken, Task> _waitForReleaseSettleAsync;
+    private readonly Action<WiFiDirectConnectionListener, WiFiDirectConnectionRequestedEventArgs> _onConnectionRequested;
 
     private readonly object _wfdGate = new();
     // 承認側の WFD_LISTEN_REQ / WFD_REQ の処理を 1 件ずつにする。
@@ -69,21 +91,25 @@ internal sealed class WiFiDirectService : IDisposable
     private int _disposed;
 
     public WiFiDirectService(
+        string ssidPrefix,
         Action<string> reportDiagnostic,
         Action<string, bool> onFirewallBlocking,
         Func<bool> isWiFiDirectEnabled,
         Action pauseBleForWfd,
         Action resumeBleAfterWfd,
-        TypedEventHandler<WiFiDirectConnectionListener, WiFiDirectConnectionRequestedEventArgs> onConnectionRequested,
-        TypedEventHandler<WiFiDirectAdvertisementPublisher, WiFiDirectAdvertisementPublisherStatusChangedEventArgs> onPublisherStatusChanged)
+        Func<bool> isLinkInUse,
+        Func<CancellationToken, Task> waitForReleaseSettleAsync,
+        Action<WiFiDirectConnectionListener, WiFiDirectConnectionRequestedEventArgs> onConnectionRequested)
     {
+        _ssidPrefix = ssidPrefix;
         _reportDiagnostic = reportDiagnostic;
         _onFirewallBlocking = onFirewallBlocking;
         _isWiFiDirectEnabled = isWiFiDirectEnabled;
         _pauseBleForWfd = pauseBleForWfd;
         _resumeBleAfterWfd = resumeBleAfterWfd;
+        _isLinkInUse = isLinkInUse;
+        _waitForReleaseSettleAsync = waitForReleaseSettleAsync;
         _onConnectionRequested = onConnectionRequested;
-        _onPublisherStatusChanged = onPublisherStatusChanged;
     }
 
     /// <summary>この PC で Wi-Fi Direct 経路を使えるか。</summary>
@@ -98,46 +124,25 @@ internal sealed class WiFiDirectService : IDisposable
     /// <summary>承認側の WFD 要求を直列化するセマフォ。</summary>
     internal SemaphoreSlim RequestGate => _wfdRequestGate;
 
-    internal WiFiDirectAdvertisementPublisher? Publisher
+    /// <summary>現在稼働中の Publisher が Listen モード (Legacy SSID なし) か。</summary>
+    internal bool IsListenMode
     {
-        get => _wfdPublisher;
-        set => _wfdPublisher = value;
+        get
+        {
+            lock (_wfdGate)
+            {
+                return _wfdLegacySsid == null;
+            }
+        }
     }
 
-    internal WiFiDirectConnectionListener? Listener
+    /// <summary>現在稼働中の自律 GroupOwner の Legacy SSID / パスフレーズをスナップショット取得する。</summary>
+    internal (string Ssid, string Passphrase) GetLegacyCredentials()
     {
-        get => _wfdListener;
-        set => _wfdListener = value;
-    }
-
-    internal string? LegacySsid
-    {
-        get => _wfdLegacySsid;
-        set => _wfdLegacySsid = value;
-    }
-
-    internal string? LegacyPassphrase
-    {
-        get => _wfdLegacyPassphrase;
-        set => _wfdLegacyPassphrase = value;
-    }
-
-    internal bool AutonomousUnavailable
-    {
-        get => _wfdAutonomousUnavailable;
-        set => _wfdAutonomousUnavailable = value;
-    }
-
-    internal bool PublisherNormalAbortRestarted
-    {
-        get => _wfdPublisherNormalAbortRestarted;
-        set => _wfdPublisherNormalAbortRestarted = value;
-    }
-
-    internal TaskCompletionSource<WiFiDirectAdvertisementPublisherStatus>? PublisherStatus
-    {
-        get => _wfdPublisherStatus;
-        set => _wfdPublisherStatus = value;
+        lock (_wfdGate)
+        {
+            return (_wfdLegacySsid ?? "", _wfdLegacyPassphrase ?? "");
+        }
     }
 
     internal bool JoinActive
@@ -388,6 +393,425 @@ internal sealed class WiFiDirectService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Publisher と ConnectionListener を起動する。
+    /// すべての診断コールバックは _wfdGate ロックの外で呼び出す。
+    /// </summary>
+    internal async Task<WfdListenResult> StartListeningAsync(bool listenOnly, CancellationToken token)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return WfdListenResult.Failed;
+        }
+
+        bool restart = false;
+        lock (_wfdGate)
+        {
+            if (_wfdPublisher != null)
+            {
+                bool runningListen = _wfdLegacySsid == null;
+                if (runningListen == listenOnly || (!listenOnly && _wfdAutonomousUnavailable))
+                {
+                    return WfdListenResult.Started;
+                }
+
+                restart = true;
+            }
+        }
+
+        if (restart)
+        {
+            _reportDiagnostic($"[ INFO ] WIFI-DIRECT switching the publisher to {(listenOnly ? "listen mode" : "autonomous group owner")}");
+            StopListening();
+        }
+
+        await _waitForReleaseSettleAsync(token).ConfigureAwait(false);
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return WfdListenResult.Failed;
+        }
+
+        string? diag1 = null;
+        string? diag2 = null;
+        WfdListenResult? immediateResult = null;
+        lock (_wfdGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                immediateResult = WfdListenResult.Failed;
+            }
+            else if (_wfdJoinActive)
+            {
+                diag1 = "[ INFO ] WIFI-DIRECT publisher not started: this PC is joining a peer's Wi-Fi Direct group";
+                immediateResult = WfdListenResult.Busy;
+            }
+            else if (_wfdPublisher == null && !StartPublisherForRequestLocked(listenOnly, out diag1, out diag2))
+            {
+                immediateResult = WfdListenResult.Failed;
+            }
+        }
+
+        if (diag1 != null)
+        {
+            _reportDiagnostic(diag1);
+        }
+
+        if (diag2 != null)
+        {
+            _reportDiagnostic(diag2);
+        }
+
+        if (immediateResult.HasValue)
+        {
+            return immediateResult.Value;
+        }
+
+        return await WaitForPublisherStartedAsync(token).ConfigureAwait(false) ? WfdListenResult.Started : WfdListenResult.Failed;
+    }
+
+    /// <summary>新しい要求のための Publisher を起動する。_wfdGate 保持中に呼び、診断文字列はロック外で出力させる。</summary>
+    private bool StartPublisherForRequestLocked(bool listenOnly, out string? diag1, out string? diag2)
+    {
+        diag1 = null;
+        diag2 = null;
+        _wfdPublisherNormalAbortRestarted = false;
+        if (listenOnly)
+        {
+            if (TryStartPublisherLocked(autonomous: false, null, null, out string error))
+            {
+                _wfdLegacySsid = null;
+                _wfdLegacyPassphrase = null;
+                diag1 = "[ OK ] WIFI-DIRECT listening (GO negotiation, intent 15)";
+                return true;
+            }
+
+            diag1 = WfdUnsupportedMessage + " (publisher: " + error + ")";
+            return false;
+        }
+
+        string ssid = CreateLegacySsid();
+        string passphrase = RandomNumberGenerator.GetString(LegacyPassphraseChars, LegacyPassphraseLength);
+        if (TryStartPublisherLocked(autonomous: true, ssid, passphrase, out string autonomousError))
+        {
+            _wfdLegacySsid = ssid;
+            _wfdLegacyPassphrase = passphrase;
+            diag1 = $"[ OK ] WIFI-DIRECT group owner started (SSID {ssid}, autonomous + legacy AP)";
+            return true;
+        }
+
+        diag1 = $"[ INFO ] WIFI-DIRECT autonomous group owner unavailable ({autonomousError}), using listen mode";
+        _wfdAutonomousUnavailable = true;
+        if (TryStartPublisherLocked(autonomous: false, null, null, out string listenError))
+        {
+            _wfdLegacySsid = null;
+            _wfdLegacyPassphrase = null;
+            return true;
+        }
+
+        diag2 = WfdUnsupportedMessage + " (publisher: " + listenError + ")";
+        return false;
+    }
+
+    /// <summary>現在の Publisher の StatusChanged が Started になるのを待つ (上限 WfdPublisherStartTimeout)。</summary>
+    private async Task<bool> WaitForPublisherStartedAsync(CancellationToken token)
+    {
+        const int MaxPublisherGenerations = 3;
+        for (int attempt = 0; attempt < MaxPublisherGenerations; attempt++)
+        {
+            WiFiDirectAdvertisementPublisher? publisher;
+            TaskCompletionSource<WiFiDirectAdvertisementPublisherStatus>? status;
+            lock (_wfdGate)
+            {
+                publisher = _wfdPublisher;
+                status = _wfdPublisherStatus;
+            }
+
+            if (publisher == null || status == null)
+            {
+                return false;
+            }
+
+            WiFiDirectAdvertisementPublisherStatus result;
+            try
+            {
+                result = await status.Task.WaitAsync(WfdPublisherStartTimeout, token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                _reportDiagnostic($"[ INFO ] WIFI-DIRECT publisher did not report Started within {WfdPublisherStartTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s, continuing");
+                return IsPublisherActive();
+            }
+
+            if (result == WiFiDirectAdvertisementPublisherStatus.Started)
+            {
+                return true;
+            }
+
+            bool replaced;
+            lock (_wfdGate)
+            {
+                replaced = _wfdPublisher != null && !ReferenceEquals(_wfdPublisher, publisher);
+            }
+
+            if (!replaced)
+            {
+                return false;
+            }
+        }
+
+        return IsPublisherActive();
+    }
+
+    /// <summary>Publisher を 1 つの構成で起動する。失敗時はイベント購読を必ずロールバック解除する。_wfdGate 保持中に呼ぶこと。</summary>
+    private bool TryStartPublisherLocked(bool autonomous, string? ssid, string? passphrase, out string error)
+    {
+        WiFiDirectConnectionListener? listener = null;
+        WiFiDirectAdvertisementPublisher? publisher = null;
+        try
+        {
+            listener = new WiFiDirectConnectionListener();
+            listener.ConnectionRequested += OnConnectionRequested;
+            publisher = new WiFiDirectAdvertisementPublisher();
+            WiFiDirectAdvertisement advertisement = publisher.Advertisement;
+            advertisement.ListenStateDiscoverability = WiFiDirectAdvertisementListenStateDiscoverability.Intensive;
+            if (autonomous && ssid != null && passphrase != null)
+            {
+                advertisement.IsAutonomousGroupOwnerEnabled = true;
+                WiFiDirectLegacySettings legacy = advertisement.LegacySettings;
+                legacy.IsEnabled = true;
+                legacy.Ssid = ssid;
+                legacy.Passphrase = new PasswordCredential { Password = passphrase };
+            }
+            else
+            {
+                advertisement.IsAutonomousGroupOwnerEnabled = false;
+            }
+
+            publisher.StatusChanged += OnPublisherStatusChanged;
+            _wfdListener = listener;
+            _wfdPublisher = publisher;
+            _wfdPublisherStatus?.TrySetResult(WiFiDirectAdvertisementPublisherStatus.Stopped);
+            _wfdPublisherStatus = new TaskCompletionSource<WiFiDirectAdvertisementPublisherStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+            publisher.Start();
+            error = "";
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            if (listener != null)
+            {
+                try
+                {
+                    listener.ConnectionRequested -= OnConnectionRequested;
+                }
+                catch (Exception)
+                {
+                    // ロールバック時の解除失敗は無視する。
+                }
+            }
+
+            if (publisher != null)
+            {
+                try
+                {
+                    publisher.StatusChanged -= OnPublisherStatusChanged;
+                }
+                catch (Exception)
+                {
+                    // ロールバック時の解除失敗は無視する。
+                }
+            }
+
+            _wfdListener = null;
+            _wfdPublisher = null;
+            _wfdPublisherStatus?.TrySetResult(WiFiDirectAdvertisementPublisherStatus.Aborted);
+            _wfdPublisherStatus = null;
+            error = ex.Message.Trim();
+            return false;
+        }
+    }
+
+    /// <summary>Legacy SSID = wifi_direct_ssid_prefix + ランダム 4 桁 16 進 (32 バイト以内)。</summary>
+    private string CreateLegacySsid()
+    {
+        string suffix = RandomNumberGenerator.GetHexString(LegacySsidSuffixLength);
+        string prefix = _ssidPrefix;
+        while (prefix.Length > 0 && Encoding.UTF8.GetByteCount(prefix) > MaxSsidBytes - suffix.Length)
+        {
+            prefix = prefix.Substring(0, prefix.Length - 1);
+        }
+
+        return prefix + suffix;
+    }
+
+    private void OnConnectionRequested(WiFiDirectConnectionListener sender, WiFiDirectConnectionRequestedEventArgs args)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _onConnectionRequested(sender, args);
+    }
+
+    private void OnPublisherStatusChanged(WiFiDirectAdvertisementPublisher sender, WiFiDirectAdvertisementPublisherStatusChangedEventArgs args)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        if (args.Status is not (WiFiDirectAdvertisementPublisherStatus.Started or WiFiDirectAdvertisementPublisherStatus.Aborted))
+        {
+            return;
+        }
+
+        // _sessionGate と _wfdGate を入れ子にしないため、_wfdGate を取る前に確認する。
+        bool linkBusy = _isLinkInUse();
+        bool wasAutonomous;
+        WiFiDirectAdvertisementPublisher? detachPublisher = null;
+        WiFiDirectConnectionListener? detachListener = null;
+        string? diag1 = null;
+        string? diag2 = null;
+        bool handledInLock = false;
+
+        lock (_wfdGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || !ReferenceEquals(sender, _wfdPublisher))
+            {
+                return;
+            }
+
+            _wfdPublisherStatus?.TrySetResult(args.Status);
+            if (args.Status == WiFiDirectAdvertisementPublisherStatus.Started)
+            {
+                return;
+            }
+
+            wasAutonomous = _wfdLegacySsid != null;
+            if (linkBusy || _wfdAcceptCts != null)
+            {
+                detachPublisher = sender;
+                detachListener = _wfdListener;
+                ClearPublisherStateLocked();
+                diag1 = $"[ INFO ] WIFI-DIRECT publisher stopped ({args.Error}) while a Wi-Fi Direct connection is in progress, not restarting";
+                handledInLock = true;
+            }
+            else if (args.Error == WiFiDirectError.Success)
+            {
+                detachPublisher = sender;
+                detachListener = _wfdListener;
+                RestartPublisherAfterNormalAbortLocked(wasAutonomous, out diag1, out diag2);
+                handledInLock = true;
+            }
+        }
+
+        if (detachPublisher != null)
+        {
+            DetachPublisher(detachPublisher);
+        }
+
+        if (detachListener != null)
+        {
+            DetachListener(detachListener);
+        }
+
+        if (diag1 != null)
+        {
+            _reportDiagnostic(diag1);
+        }
+
+        if (diag2 != null)
+        {
+            _reportDiagnostic(diag2);
+        }
+
+        if (handledInLock)
+        {
+            return;
+        }
+
+        StopListening();
+        if (wasAutonomous)
+        {
+            _reportDiagnostic($"[ INFO ] WIFI-DIRECT autonomous group owner aborted ({args.Error}), restarting in listen mode");
+            string? listenError = null;
+            bool failed = false;
+            lock (_wfdGate)
+            {
+                _wfdAutonomousUnavailable = true;
+                if (Volatile.Read(ref _disposed) != 0 || _wfdPublisher != null || _wfdJoinActive || _wfdAcceptCts != null)
+                {
+                    return;
+                }
+
+                if (!TryStartPublisherLocked(autonomous: false, null, null, out string err))
+                {
+                    listenError = err;
+                    failed = true;
+                }
+            }
+
+            if (failed)
+            {
+                _reportDiagnostic(WfdUnsupportedMessage + " (publisher: " + listenError + ")");
+            }
+
+            return;
+        }
+
+        _reportDiagnostic(WfdUnsupportedMessage + " (publisher aborted: " + args.Error.ToString() + ")");
+    }
+
+    private void ClearPublisherStateLocked()
+    {
+        _wfdPublisher = null;
+        _wfdListener = null;
+        _wfdPublisherStatus = null;
+        _wfdLegacySsid = null;
+        _wfdLegacyPassphrase = null;
+        MarkReleased();
+    }
+
+    private void RestartPublisherAfterNormalAbortLocked(bool autonomous, out string? diag1, out string? diag2)
+    {
+        diag1 = null;
+        diag2 = null;
+        _wfdPublisher = null;
+        _wfdListener = null;
+        MarkReleased();
+        string? ssid = _wfdLegacySsid;
+        string? passphrase = _wfdLegacyPassphrase;
+        if (_wfdJoinActive || _wfdAcceptCts != null)
+        {
+            _wfdPublisherStatus = null;
+            _wfdLegacySsid = null;
+            _wfdLegacyPassphrase = null;
+            diag1 = "[ INFO ] WIFI-DIRECT publisher stopped (no error) while a Wi-Fi Direct connection is in progress, not restarting";
+            return;
+        }
+
+        if (_wfdPublisherNormalAbortRestarted)
+        {
+            _wfdPublisherStatus = null;
+            _wfdLegacySsid = null;
+            _wfdLegacyPassphrase = null;
+            diag1 = "[ INFO ] WIFI-DIRECT publisher stopped again (no error), not restarting until the next request";
+            return;
+        }
+
+        _wfdPublisherNormalAbortRestarted = true;
+        diag1 = $"[ INFO ] WIFI-DIRECT publisher stopped without an error, restarting the same {(autonomous ? "autonomous group owner" : "listen mode")} once";
+        if (TryStartPublisherLocked(autonomous, ssid, passphrase, out string error))
+        {
+            return;
+        }
+
+        _wfdLegacySsid = null;
+        _wfdLegacyPassphrase = null;
+        diag2 = WfdUnsupportedMessage + " (publisher restart: " + error + ")";
+    }
+
     /// <summary>Listener の接続要求イベント購読を解除する。</summary>
     internal void DetachListener(WiFiDirectConnectionListener? listener)
     {
@@ -398,7 +822,7 @@ internal sealed class WiFiDirectService : IDisposable
 
         try
         {
-            listener.ConnectionRequested -= _onConnectionRequested;
+            listener.ConnectionRequested -= OnConnectionRequested;
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or ObjectDisposedException)
         {
@@ -411,7 +835,7 @@ internal sealed class WiFiDirectService : IDisposable
     {
         try
         {
-            publisher.StatusChanged -= _onPublisherStatusChanged;
+            publisher.StatusChanged -= OnPublisherStatusChanged;
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or ObjectDisposedException)
         {
