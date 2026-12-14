@@ -82,7 +82,7 @@ internal static class AppPaths
     /// <summary>receive.photo_save_directory_mode: 一般のファイルと同じ保存先 (receive.save_directory、従来の動作)。</summary>
     public const string PhotoModeSameAsFiles = "same_as_files";
     /// <summary>receive.photo_sub_folder の既定。</summary>
-    public const string DefaultPhotoSubFolder = "1210M14R10";
+    public const string DefaultPhotoSubFolder = "Xedro";
 
     /// <summary>写真・画像として扱う拡張子 (受信の振り分け / クリップボードの画像コピー)。</summary>
     private static readonly string[] s_photoExtensions =

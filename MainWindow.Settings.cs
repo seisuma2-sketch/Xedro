@@ -49,12 +49,17 @@ public partial class MainWindow
     private bool _settingsPowerOverlayBoost;
     private bool _settingsWlanSuspend;
     private bool _settingsClipboardShare;
+    private bool _settingsClipboardQuickShare;
+    private bool _settingsClipboardQuickRangeNearby;
+    private bool _settingsClipboardQuickAutoApply;
+    private bool _settingsClipboardCopyFeedback;
     private bool _settingsSharedBoxEnabled;
     private string _settingsSharedBoxFolder = "";
     private bool _settingsSharedBoxAutoDelete = true;
     // [ 信頼済み PC をリセット ] を 1 回押した (もう一度押すと消す)。誤操作で消さないための 2 段階の確認。
     private bool _trustResetArmed;
     private string _settingsCategory = "appearance";
+    private bool _settingsShowAdvanced;
 
     private const string SensitivityLow = "low";
     private const string SensitivityNormal = "normal";
@@ -277,6 +282,10 @@ public partial class MainWindow
         _settingsPowerOverlayBoost = _settings.Network.PowerOverlayBoostEnabled;
         _settingsWlanSuspend = _settings.Network.WifiDirectAutoSuspendWlanEnabled;
         _settingsClipboardShare = _settings.Clipboard.Enabled;
+        _settingsClipboardQuickShare = _settings.Clipboard.QuickShareEnabled;
+        _settingsClipboardQuickRangeNearby = _settings.Clipboard.QuickShareAcceptNearby;
+        _settingsClipboardQuickAutoApply = _settings.Clipboard.QuickShareAutoApply;
+        _settingsClipboardCopyFeedback = _settings.Clipboard.CopyFeedbackEnabled;
         _settingsSharedBoxEnabled = _settings.SharedBox.Enabled;
         _settingsSharedBoxFolder = _settings.SharedBox.FolderPath ?? "";
         _settingsSharedBoxAutoDelete = _settings.SharedBox.DeleteAfterReceive;
@@ -313,6 +322,8 @@ public partial class MainWindow
             UpdateSettingsPowerOverlayBoostButtons();
             UpdateSettingsWlanSuspendButtons();
             UpdateSettingsClipboardShareButtons();
+            UpdateSettingsClipboardQuickShareButtons();
+            UpdateSettingsAdvancedVisibility();
             UpdateSettingsSharedBoxSection();
             UpdateSettingsTrustSection();
             UpdateSettingsAlternateHudKeyButtons();
@@ -373,6 +384,31 @@ public partial class MainWindow
         {
             ClearSettingsSearchBox();
             SelectSettingsCategory(cat);
+            UpdateSettingsAdvancedVisibility();
+        }
+    }
+
+    private void SettingsAdvancedToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        _settingsShowAdvanced = !_settingsShowAdvanced;
+        UpdateSettingsAdvancedVisibility();
+    }
+
+    /// <summary>基本設定 / 上級者向け設定の表示切替 (既定 OFF = 基本設定のみ表示)。</summary>
+    private void UpdateSettingsAdvancedVisibility()
+    {
+        Visibility advVis = _settingsShowAdvanced ? Visibility.Visible : Visibility.Collapsed;
+        if (SettingsCardAdvTransferBoost != null) SettingsCardAdvTransferBoost.Visibility = advVis;
+        if (SettingsCardAdvPowerOverlay != null) SettingsCardAdvPowerOverlay.Visibility = advVis;
+        if (SettingsCardAdvWlanSuspend != null) SettingsCardAdvWlanSuspend.Visibility = advVis;
+        if (SettingsCardAdvBroadcast != null) SettingsCardAdvBroadcast.Visibility = advVis;
+        if (SettingsCardAdvSharedBox != null) SettingsCardAdvSharedBox.Visibility = advVis;
+        if (SettingsCardAdvAltHudKey != null) SettingsCardAdvAltHudKey.Visibility = advVis;
+
+        if (SettingsAdvancedToggleButton != null)
+        {
+            SettingsAdvancedToggleButton.Content = _settingsShowAdvanced ? "● 上級者向け設定" : "○ 上級者向け設定";
+            SetSettingsChoice(SettingsAdvancedToggleButton, _settingsShowAdvanced);
         }
     }
 
@@ -1612,6 +1648,8 @@ public partial class MainWindow
         {
             _settingsClipboardShare = value == "on";
             UpdateSettingsClipboardShareButtons();
+            UpdateSettingsClipboardQuickShareButtons();
+            UpdateSettingsAdvancedVisibility();
         }
     }
 
@@ -1621,6 +1659,65 @@ public partial class MainWindow
         SetSettingsChoice(SettingsClipboardShareOn, _settingsClipboardShare);
         SettingsClipboardShareOff.Content = _settingsClipboardShare ? "○ OFF" : "● OFF";
         SetSettingsChoice(SettingsClipboardShareOff, !_settingsClipboardShare);
+    }
+
+    private void SettingsClipboardQuickShareButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsClipboardQuickShare = value == "on";
+            UpdateSettingsClipboardQuickShareButtons();
+        }
+    }
+
+    private void SettingsClipboardQuickRangeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsClipboardQuickRangeNearby = value == "nearby";
+            UpdateSettingsClipboardQuickShareButtons();
+        }
+    }
+
+    private void SettingsClipboardQuickAutoApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsClipboardQuickAutoApply = value == "on";
+            UpdateSettingsClipboardQuickShareButtons();
+        }
+    }
+
+    private void SettingsClipboardCopyFeedbackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string value })
+        {
+            _settingsClipboardCopyFeedback = value == "on";
+            UpdateSettingsClipboardQuickShareButtons();
+        }
+    }
+
+    private void UpdateSettingsClipboardQuickShareButtons()
+    {
+        SettingsClipboardQuickShareOn.Content = _settingsClipboardQuickShare ? "● ON" : "○ ON";
+        SetSettingsChoice(SettingsClipboardQuickShareOn, _settingsClipboardQuickShare);
+        SettingsClipboardQuickShareOff.Content = _settingsClipboardQuickShare ? "○ OFF" : "● OFF";
+        SetSettingsChoice(SettingsClipboardQuickShareOff, !_settingsClipboardQuickShare);
+
+        SettingsClipboardQuickRangeTrusted.Content = !_settingsClipboardQuickRangeNearby ? "● 信頼済みのみ" : "○ 信頼済みのみ";
+        SetSettingsChoice(SettingsClipboardQuickRangeTrusted, !_settingsClipboardQuickRangeNearby);
+        SettingsClipboardQuickRangeNearby.Content = _settingsClipboardQuickRangeNearby ? "● 信頼済み + 近接" : "○ 信頼済み + 近接";
+        SetSettingsChoice(SettingsClipboardQuickRangeNearby, _settingsClipboardQuickRangeNearby);
+
+        SettingsClipboardQuickAutoApplyOn.Content = _settingsClipboardQuickAutoApply ? "● ON" : "○ ON";
+        SetSettingsChoice(SettingsClipboardQuickAutoApplyOn, _settingsClipboardQuickAutoApply);
+        SettingsClipboardQuickAutoApplyOff.Content = _settingsClipboardQuickAutoApply ? "○ OFF" : "● OFF";
+        SetSettingsChoice(SettingsClipboardQuickAutoApplyOff, !_settingsClipboardQuickAutoApply);
+
+        SettingsClipboardCopyFeedbackOn.Content = _settingsClipboardCopyFeedback ? "● ON" : "○ ON";
+        SetSettingsChoice(SettingsClipboardCopyFeedbackOn, _settingsClipboardCopyFeedback);
+        SettingsClipboardCopyFeedbackOff.Content = _settingsClipboardCopyFeedback ? "○ OFF" : "● OFF";
+        SetSettingsChoice(SettingsClipboardCopyFeedbackOff, !_settingsClipboardCopyFeedback);
     }
 
     private void SettingsSharedBoxEnabledButton_Click(object sender, RoutedEventArgs e)
@@ -1839,6 +1936,10 @@ public partial class MainWindow
         bool oldPowerOverlayBoost = network.PowerOverlayBoostEnabled;
         bool oldWlanSuspend = network.WifiDirectAutoSuspendWlanEnabled;
         bool oldClipboardShare = _settings.Clipboard.Enabled;
+        bool oldClipboardQuickShare = _settings.Clipboard.QuickShareEnabled;
+        bool oldClipboardQuickRangeNearby = _settings.Clipboard.QuickShareAcceptNearby;
+        bool oldClipboardQuickAutoApply = _settings.Clipboard.QuickShareAutoApply;
+        bool oldClipboardCopyFeedback = _settings.Clipboard.CopyFeedbackEnabled;
         bool oldSharedBoxEnabled = _settings.SharedBox.Enabled;
         string oldSharedBoxFolder = _settings.SharedBox.FolderPath;
         string oldSharedBoxPassphrase = _settings.SharedBox.Passphrase;
@@ -1869,6 +1970,10 @@ public partial class MainWindow
         network.PowerOverlayBoostEnabled = _settingsPowerOverlayBoost;
         network.WifiDirectAutoSuspendWlanEnabled = _settingsWlanSuspend;
         _settings.Clipboard.Enabled = _settingsClipboardShare;
+        _settings.Clipboard.QuickShareEnabled = _settingsClipboardQuickShare;
+        _settings.Clipboard.QuickShareAcceptNearby = _settingsClipboardQuickRangeNearby;
+        _settings.Clipboard.QuickShareAutoApply = _settingsClipboardQuickAutoApply;
+        _settings.Clipboard.CopyFeedbackEnabled = _settingsClipboardCopyFeedback;
         _settings.SharedBox.Enabled = _settingsSharedBoxEnabled;
         _settings.SharedBox.FolderPath = _settingsSharedBoxFolder.Trim();
         _settings.SharedBox.Passphrase = SettingsSharedBoxPassphraseBox.Password ?? "";
@@ -1905,6 +2010,10 @@ public partial class MainWindow
             network.PowerOverlayBoostEnabled = oldPowerOverlayBoost;
             network.WifiDirectAutoSuspendWlanEnabled = oldWlanSuspend;
             _settings.Clipboard.Enabled = oldClipboardShare;
+            _settings.Clipboard.QuickShareEnabled = oldClipboardQuickShare;
+            _settings.Clipboard.QuickShareAcceptNearby = oldClipboardQuickRangeNearby;
+            _settings.Clipboard.QuickShareAutoApply = oldClipboardQuickAutoApply;
+            _settings.Clipboard.CopyFeedbackEnabled = oldClipboardCopyFeedback;
             _settings.SharedBox.Enabled = oldSharedBoxEnabled;
             _settings.SharedBox.FolderPath = oldSharedBoxFolder;
             _settings.SharedBox.Passphrase = oldSharedBoxPassphrase;
@@ -1948,8 +2057,10 @@ public partial class MainWindow
                     ", wlan suspend " + (_settingsWlanSuspend ? "on" : "off") +
                     ", clipboard share " + (_settingsClipboardShare ? "on" : "off") +
                     ", UI hotkey " + (_settingsToggleHotkey.Length == 0 ? "off" : _settingsToggleHotkey) + ")");
-        // クリップボード共有は再起動なしで反映する (ボタン表示 / ホットキー登録・解除 / エンジン側の送受信許可)。
-        if (_settingsClipboardShare != oldClipboardShare)
+        // クリップボード共有・簡易共有は再起動なしで反映する。
+        if (_settingsClipboardShare != oldClipboardShare ||
+            _settingsClipboardQuickShare != oldClipboardQuickShare ||
+            _settingsClipboardCopyFeedback != oldClipboardCopyFeedback)
         {
             ApplyClipboardShareSettingsRuntime();
         }

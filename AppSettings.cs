@@ -902,6 +902,26 @@ public sealed class ClipboardSettings
     /// 例: "Ctrl+Alt+Shift+C"。空なら登録しない (HUD / Full の送信ボタンだけで送る)。
     /// </summary>
     public string SendHotkey { get; set; } = "Ctrl+Alt+Shift+C";
+
+    /// <summary>
+    /// クリップボード簡易共有 (Bluetooth近接): BLE で見つけた近くの PC へ接続許可なしでテキストを 1 クリック送信・受信する (既定 false)。
+    /// </summary>
+    public bool QuickShareEnabled { get; set; } = false;
+
+    /// <summary>
+    /// 簡易共有で「信頼済み以外」の近接 PC からの受信も許可するか (既定 false = 信頼済みのみ)。
+    /// </summary>
+    public bool QuickShareAcceptNearby { get; set; } = false;
+
+    /// <summary>
+    /// コピー時の発光フィードバック: オーブの波紋発光・カプセルのエッジ光沢でコピーを知らせる (既定 false)。
+    /// </summary>
+    public bool CopyFeedbackEnabled { get; set; } = false;
+
+    /// <summary>
+    /// 簡易共有の受信時にクリップボードへ自動適用するか (既定 false = 右下にトースト通知のみ表示し、無断上書きしない)。
+    /// </summary>
+    public bool QuickShareAutoApply { get; set; } = false;
 }
 
 /// <summary>URL・選択テキストのワンアクション・ハンドオフ (瞬間トス) 設定。</summary>

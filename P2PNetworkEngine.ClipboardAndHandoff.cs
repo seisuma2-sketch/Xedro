@@ -47,26 +47,44 @@ public sealed partial class P2PNetworkEngine
         return SendSessionLineAsync(line, cancellationToken);
     }
 
+    /// <summary>Bluetooth 接続中にクリップボード画像を Wi-Fi Direct へ自動昇格するサイズしきい値 (300 KB)。</summary>
+    private const int ClipboardImageWiFiDirectThresholdBytes = 300 * 1024;
+
     /// <summary>
     /// PNG 画像を相手 PC のクリップボードへ同期する。
-    /// LAN: CLIPBOARD_SYNC:IMAGE:&lt;Base64(PNG)&gt; / Bluetooth: RFCOMM の IMAGE ヘッダー (FileName なし) + PNG 本体。
+    /// LAN / Wi-Fi Direct: CLIPBOARD_SYNC:IMAGE:&lt;Base64(PNG)&gt; / Bluetooth: RFCOMM の IMAGE ヘッダー (FileName なし) + PNG 本体。
+    /// Bluetooth 接続中かつ 300 KB 以上の画像は、自動で Wi-Fi Direct への昇格を試み、失敗時は Bluetooth へフォールバックする。
     /// </summary>
-    public Task<bool> SendClipboardImageAsync(byte[] pngBytes, CancellationToken cancellationToken = default)
+    public async Task<bool> SendClipboardImageAsync(byte[] pngBytes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pngBytes);
         if (!FeatureFlags.EnableClipboardShare || !_clipboardShareEnabled || pngBytes.Length == 0 || pngBytes.Length > MaxClipboardImageBytes)
         {
-            return Task.FromResult(false);
+            return false;
         }
 
         Session? session = GetConnectedSession();
+        if (session != null &&
+            session.Link == P2PLinkKind.Bluetooth &&
+            pngBytes.Length >= ClipboardImageWiFiDirectThresholdBytes)
+        {
+            ReportDiagnostic($"[ INFO ] CLIPBOARD IMAGE ({pngBytes.Length / 1024} KB) over Bluetooth -> trying Wi-Fi Direct upgrade");
+            await PrepareRouteForLargeTransferAsync(
+                "CLIPBOARD_IMAGE",
+                pngBytes.Length,
+                cancellationToken,
+                force: true,
+                blockBluetoothFallback: false).ConfigureAwait(false);
+            session = GetConnectedSession();
+        }
+
         if (session != null && session.Link == P2PLinkKind.Bluetooth)
         {
-            return SendRfcommBytesAsync(session, RfcommTypeImage, pngBytes, cancellationToken);
+            return await SendRfcommBytesAsync(session, RfcommTypeImage, pngBytes, cancellationToken).ConfigureAwait(false);
         }
 
         string line = CmdClipboardSync + ClipboardKindImage + ":" + Convert.ToBase64String(pngBytes);
-        return SendSessionLineAsync(line, cancellationToken);
+        return await SendSessionLineAsync(line, cancellationToken).ConfigureAwait(false);
     }
 
     private void HandleClipboardLine(Session session, ReadOnlySpan<char> payload)

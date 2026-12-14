@@ -32,8 +32,11 @@ public partial class MainWindow
     // ホイールで選んでいる件 (-1 = 選んでいない)。表示中だけ有効。
     private int _recentToastIndex = -1;
 
-    /// <summary>コピーの通知 (WM_CLIPBOARDUPDATE) を受けるか: テキスト履歴 (3連スマート・スタック) が ON の間だけ監視する。</summary>
-    private bool ClipboardWatchWanted => _settings.Ui.RecentClipboard;
+    /// <summary>コピーの通知 (WM_CLIPBOARDUPDATE) を受けるか: テキスト履歴 / コピー発光 / 簡易共有のいずれかが ON の間だけ監視する。</summary>
+    private bool ClipboardWatchWanted =>
+        _settings.Ui.RecentClipboard ||
+        _settings.Clipboard.CopyFeedbackEnabled ||
+        _settings.Clipboard.QuickShareEnabled;
 
     /// <summary>装填に成功した時 (LoadDeckItems の最後): 履歴の先頭に入れる。履歴からの再装填は入れ直さない (先頭へ移すのは再装填側)。</summary>
     private void RecordRecentDeck(string[] items, string source)
@@ -47,10 +50,10 @@ public partial class MainWindow
         _recentItems.Push(RecentItemsStack.ForPaths(kind, items, DateTime.Now));
     }
 
-    /// <summary>コピーの通知: テキストなら履歴に入れる (画像はスクショ即装填の側で、装填した時に入る)。</summary>
+    /// <summary>コピーの通知: テキストなら履歴に入れる + コピー発光フィードバックを発火する。</summary>
     private void OnRecentClipboardChanged(ClipboardSnapshot snapshot)
     {
-        if (!_settings.Ui.RecentClipboard || snapshot.Kind != ClipboardContentKind.Text)
+        if (!ClipboardWatchWanted || snapshot.Kind != ClipboardContentKind.Text)
         {
             return;
         }
@@ -77,7 +80,15 @@ public partial class MainWindow
             return;
         }
 
-        _recentItems.Push(RecentItemsStack.ForText(text, DateTime.Now));
+        if (_settings.Ui.RecentClipboard)
+        {
+            _recentItems.Push(RecentItemsStack.ForText(text, DateTime.Now));
+        }
+
+        if (_settings.Clipboard.CopyFeedbackEnabled)
+        {
+            TriggerCopyFeedback(text);
+        }
     }
 
     /// <summary>パスワード管理ソフト等が「クリップボードの監視 / 履歴に残さない」と印を付けたコピーか。</summary>
@@ -106,24 +117,12 @@ public partial class MainWindow
 
     private void Orb_MouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (_uiMode != UiMode.FloatingOrb)
+        // オーブ上でのホイール操作による履歴テキスト表示は、オーブ内に収まらず文字切れの原因になるため無効化。
+        // 履歴からの再装填は右クリックメニューから行う。
+        if (_uiMode == UiMode.FloatingOrb)
         {
-            return;
+            e.Handled = true;
         }
-
-        e.Handled = true;
-        // 送受信中は中央に % を出しているため履歴を出さない。
-        if (_orbLiquidShown || _recentItems.Count == 0)
-        {
-            return;
-        }
-
-        int count = _recentItems.Count;
-        int step = e.Delta < 0 ? 1 : -1;
-        _recentToastIndex = _recentToastIndex < 0
-            ? (step > 0 ? 0 : count - 1)
-            : (((_recentToastIndex + step) % count) + count) % count;
-        ShowRecentToast(_recentToastIndex);
     }
 
     private void ShowRecentToast(int index)

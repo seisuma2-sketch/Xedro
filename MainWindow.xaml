@@ -919,7 +919,9 @@
                                     <Button x:Name="SettingsCatBtnIntegration" Content="キーと Windows 連携" Style="{StaticResource SettingsChoiceButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,6" Tag="integration" Click="SettingsCategoryButton_Click" />
                                     <Button x:Name="SettingsCatBtnSystem" Content="セキュリティと更新" Style="{StaticResource SettingsChoiceButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,10" Tag="system" Click="SettingsCategoryButton_Click" />
                                     <Border Height="1" Background="{DynamicResource BrushLine}" Margin="0,0,0,10" />
-                                    <Button x:Name="SettingsCatBtnAll" Content="すべて表示" Style="{StaticResource SettingsChoiceButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0" Tag="all" Click="SettingsCategoryButton_Click" ToolTip="すべての設定項目を縦に並べて表示します" />
+                                    <Button x:Name="SettingsCatBtnAll" Content="すべて表示" Style="{StaticResource SettingsChoiceButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0,0,0,10" Tag="all" Click="SettingsCategoryButton_Click" ToolTip="すべての設定項目を縦に並べて表示します" />
+                                    <Border Height="1" Background="{DynamicResource BrushLine}" Margin="0,0,0,10" />
+                                    <Button x:Name="SettingsAdvancedToggleButton" Content="○ 上級者向け設定" Style="{StaticResource SettingsChoiceButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Margin="0" Click="SettingsAdvancedToggleButton_Click" ToolTip="ON にすると転送ブースト・電源モード昇格・ブロードキャスト・共有フォルダ連携などの上級者向け設定を表示します (既定 OFF)" />
                                 </StackPanel>
                             </Border>
 
@@ -1159,7 +1161,7 @@
                                                      FontFamily="{StaticResource FontMono}"
                                                      FontSize="12"
                                                      TextChanged="SettingsPhotoSubFolderBox_TextChanged"
-                                                     ToolTip="ピクチャ フォルダの中のフォルダ名 (既定 1210M14R10。1210M14R10/旅行 のように / で階層も指定できます)" />
+                                                     ToolTip="ピクチャ フォルダの中のフォルダ名 (既定 Xedro。Xedro/旅行 のように / で階層も指定できます)" />
                                         </StackPanel>
                                         <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,0,0,6">
                                             <Button x:Name="SettingsPhotoPeerOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsPhotoPeerButton_Click" ToolTip="送信元の PC 名のサブフォルダを自動で作って分ける (receive.auto_sort_by_peer = true)" />
@@ -1231,7 +1233,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource SettingsCard}">
+                                <Border x:Name="SettingsCardAdvTransferBoost" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● 転送ブースト" Style="{StaticResource SettingsCardTitle}" />
@@ -1245,7 +1247,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource SettingsCard}">
+                                <Border x:Name="SettingsCardAdvPowerOverlay" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● 電源モード自動昇格 (オーバーレイ)" Style="{StaticResource SettingsCardTitle}" />
@@ -1259,7 +1261,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource SettingsCard}">
+                                <Border x:Name="SettingsCardAdvWlanSuspend" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● 大容量転送時の Wi-Fi 一時退避 (自動再接続)" Style="{StaticResource SettingsCardTitle}" />
@@ -1273,7 +1275,7 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource SettingsCard}">
+                                <Border x:Name="SettingsCardAdvBroadcast" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● ブロードキャスト送信" Style="{StaticResource SettingsCardTitle}" />
@@ -1303,6 +1305,35 @@
                                 </Border>
 
                                 <Border Style="{StaticResource SettingsCard}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="● クリップボード簡易共有 (Bluetooth近接)" Style="{StaticResource SettingsCardTitle}" />
+                                            <TextBlock Text="「保存」 で反映 (既定 OFF)" Style="{StaticResource SettingsCardHint}" />
+                                        </StackPanel>
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,6,0,6">
+                                            <Button x:Name="SettingsClipboardQuickShareOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsClipboardQuickShareButton_Click" ToolTip="ON: BLE で見つけた近くの PC へ 1 クリックでテキストを送信でき、受信時は右下に通知します" />
+                                            <Button x:Name="SettingsClipboardQuickShareOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsClipboardQuickShareButton_Click" ToolTip="OFF: クリップボード簡易共有を無効にします (既定)" />
+                                        </UniformGrid>
+                                        <TextBlock Text="受信を許可する相手 (既定: 信頼済みのみ)" Style="{StaticResource SettingsCardNote}" Margin="0,4,0,2" />
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,2,0,6">
+                                            <Button x:Name="SettingsClipboardQuickRangeTrusted" Style="{StaticResource SettingsChoiceButton}" Tag="trusted" Click="SettingsClipboardQuickRangeButton_Click" ToolTip="信頼済み PC からのみ簡易共有を受け取ります (既定)" />
+                                            <Button x:Name="SettingsClipboardQuickRangeNearby" Style="{StaticResource SettingsChoiceButton}" Tag="nearby" Click="SettingsClipboardQuickRangeButton_Click" ToolTip="信頼済み PC に加え、BLE で近接検出した相手からの受信も許可します" />
+                                        </UniformGrid>
+                                        <TextBlock Text="受信時にクリップボードへ自動適用 (既定: OFF / 通知のみ)" Style="{StaticResource SettingsCardNote}" Margin="0,4,0,2" />
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,2,0,6">
+                                            <Button x:Name="SettingsClipboardQuickAutoApplyOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsClipboardQuickAutoApplyButton_Click" ToolTip="ON: 受信したテキストを自動でクリップボードに適用します" />
+                                            <Button x:Name="SettingsClipboardQuickAutoApplyOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsClipboardQuickAutoApplyButton_Click" ToolTip="OFF: 右下にトースト通知のみ表示し、クリックした時だけコピーします (既定)" />
+                                        </UniformGrid>
+                                        <TextBlock Text="コピー時の発光フィードバック (既定: OFF)" Style="{StaticResource SettingsCardNote}" Margin="0,4,0,2" />
+                                        <UniformGrid Rows="1" HorizontalAlignment="Left" Margin="0,2,0,6">
+                                            <Button x:Name="SettingsClipboardCopyFeedbackOn" Style="{StaticResource SettingsChoiceButton}" Tag="on" Click="SettingsClipboardCopyFeedbackButton_Click" ToolTip="ON: コピー時にオーブの波紋発光・カプセルのエッジ光沢で知らせます" />
+                                            <Button x:Name="SettingsClipboardCopyFeedbackOff" Style="{StaticResource SettingsChoiceButton}" Tag="off" Click="SettingsClipboardCopyFeedbackButton_Click" ToolTip="OFF: コピー時の発光フィードバックを無効にします (既定)" />
+                                        </UniformGrid>
+                                        <TextBlock Text="BLE で見つけた近くの PC へ接続許可なしでテキストを 1 クリック送信・受信します。受信時は作業中のクリップボードを消さないよう、既定では右下にプレビュー通知のみ表示します。" Style="{StaticResource SettingsCardNote}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border x:Name="SettingsCardAdvSharedBox" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● 共有フォルダ連携 (Google Drive 等で遠隔送信)" Style="{StaticResource SettingsCardTitle}" />
@@ -1341,7 +1372,7 @@
                                     </StackPanel>
 
                                     <StackPanel x:Name="SettingsCatIntegration">
-                                <Border Style="{StaticResource SettingsCard}">
+                                <Border x:Name="SettingsCardAdvAltHudKey" Style="{StaticResource SettingsCard}">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="● 代替 HUD キー" Style="{StaticResource SettingsCardTitle}" />
@@ -1737,6 +1768,57 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
+                        <Border x:Name="CapsuleCopyShimmer"
+                                Grid.Column="0"
+                                Grid.ColumnSpan="2"
+                                CornerRadius="26"
+                                BorderThickness="2"
+                                BorderBrush="#FF5CE1FF"
+                                Background="#185CE1FF"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                Panel.ZIndex="20" />
+                        <Border x:Name="CapsuleCopyBanner"
+                                Grid.Column="0"
+                                Grid.ColumnSpan="2"
+                                CornerRadius="26"
+                                Background="#EB162236"
+                                BorderBrush="#CC5CE1FF"
+                                BorderThickness="1"
+                                Padding="14,0,10,0"
+                                Visibility="Collapsed"
+                                Panel.ZIndex="25">
+                            <DockPanel VerticalAlignment="Center">
+                                <Button x:Name="CapsuleCopyQuickSendButton"
+                                        DockPanel.Dock="Right"
+                                        Content="近くへ送る &gt;"
+                                        Click="QuickClipboardShareButton_Click"
+                                        Padding="10,4"
+                                        Margin="8,0,0,0"
+                                        FontSize="11"
+                                        FontWeight="Bold"
+                                        Foreground="#FFFFFFFF"
+                                        Background="#FF287DD7"
+                                        BorderBrush="#FF78D7FF"
+                                        BorderThickness="1"
+                                        Cursor="Hand"
+                                        Visibility="Collapsed" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="CapsuleCopyBannerTitle"
+                                               Text="コピーしました"
+                                               FontSize="11.5"
+                                               FontWeight="Bold"
+                                               Foreground="#FF91EBFF" />
+                                    <TextBlock x:Name="CapsuleCopyBannerPreview"
+                                               Text=""
+                                               FontSize="10.5"
+                                               Foreground="#FFC8D6EB"
+                                               TextTrimming="CharacterEllipsis"
+                                               TextWrapping="NoWrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
                         <local:CapsuleLiquidHost x:Name="CapsuleLiquid" Grid.Column="0" Grid.ColumnSpan="2" />
 
                         <Grid Grid.Column="0">
@@ -2037,6 +2119,32 @@
                 </Grid>
                 <!-- 1 等星: 外周の内側のコロナ、十字の光条、中心の純白のコア。 -->
                 <local:OrbStarHost x:Name="OrbStar" />
+                <!-- コピー時のクリスタル・パルス演出 (発光 + 波紋リング) -->
+                <Ellipse x:Name="OrbCopyFlash"
+                         Width="56" Height="56"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         IsHitTestVisible="False"
+                         Opacity="0">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#EEFFFFFF" Offset="0.0" />
+                            <GradientStop Color="#BB60E5FF" Offset="0.45" />
+                            <GradientStop Color="#0030A0FF" Offset="1.0" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Ellipse x:Name="OrbCopyRipple"
+                         Width="56" Height="56"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Stroke="#FF70E8FF"
+                         StrokeThickness="2.5"
+                         IsHitTestVisible="False"
+                         Opacity="0"
+                         RenderTransformOrigin="0.5,0.5">
+                    <Ellipse.RenderTransform>
+                        <ScaleTransform x:Name="OrbCopyRippleScale" ScaleX="1" ScaleY="1" />
+                    </Ellipse.RenderTransform>
+                </Ellipse>
                 <!-- 普段は文字なし (Collapsed)。送受信中の % / オート変換中の ... だけを、中心のコアと重ならないよう少し下に出す (純白 + 微小な影)。 -->
                 <TextBlock x:Name="OrbSymbolText"
                            Visibility="Collapsed"

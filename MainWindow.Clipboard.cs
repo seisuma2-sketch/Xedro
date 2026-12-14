@@ -65,13 +65,40 @@ public partial class MainWindow
         return duplicate;
     }
 
-    private bool IsClipboardShareEnabled => FeatureFlags.EnableClipboardShare && _settings.Clipboard.Enabled;
+    private bool IsClipboardShareEnabled =>
+        FeatureFlags.EnableClipboardShare &&
+        (_settings.Clipboard.Enabled || _settings.Clipboard.QuickShareEnabled);
 
     private void ApplyRemoteClipboard(P2PClipboardData data)
     {
-        // クリップボード共有が OFF の時は、相手から届いた内容はローカルのクリップボードへ適用せずに破棄する。
+        // クリップボード共有・簡易共有がともに OFF の時は破棄する。
         if (!IsClipboardShareEnabled)
         {
+            return;
+        }
+
+        // 簡易共有のみ ON かつ 自動適用が OFF（既定）のテキスト受信は、作業中のクリップボードを
+        // 無断で上書きせず、画面右下の安全トースト通知（コピー / URLを開く / 閉じる）で知らせる。
+        if (_settings.Clipboard.QuickShareEnabled &&
+            !_settings.Clipboard.QuickShareAutoApply &&
+            data.Kind == P2PClipboardKind.Text &&
+            !string.IsNullOrWhiteSpace(data.Text))
+        {
+            P2PHandoffKind kind = P2PHandoffKind.Text;
+            string content = data.Text;
+            if (HandoffValidator.TryClassify(data.Text, out P2PHandoffKind classified, out string normalized))
+            {
+                kind = classified;
+                content = normalized;
+            }
+
+            var toastData = new P2PHandoffData(
+                data.PeerName,
+                kind,
+                content,
+                PeerTrusted: false);
+            _handoffToast ??= new HandoffToastWindow(OnHandoffToastOpenUrl, OnHandoffToastCopy);
+            _handoffToast.ShowHandoff(toastData);
             return;
         }
 
