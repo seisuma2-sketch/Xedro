@@ -112,6 +112,7 @@ public partial class MainWindow : Window
         InstallDisplayChangeHook();
         // 元の拡張スタイルを、WM_STYLECHANGING で拡張スタイルを書き換えるフック (CaptionButtonWndProc) より先に記憶する。
         InstallVirtualDesktopSupport();
+        InstallTrayIcon();
         InstallCaptionButtonSuppression();
         StartServices();
         InstallPowerNotifications();
@@ -173,6 +174,7 @@ public partial class MainWindow : Window
         _p2p.Dispose();
         // 終了処理の最後に依頼する (Update.exe はこのプロセスの終了を待ってから適用する)。
         FinishUpdateOnExit();
+        RemoveTrayIcon();
         base.OnClosed(e);
     }
 
