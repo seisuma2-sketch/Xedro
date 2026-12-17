@@ -12,6 +12,14 @@ internal static class ReleaseNotes
     public static IReadOnlyList<Entry> All { get; } = new List<Entry>
     {
         new(
+            "1.1.6",
+            "2026-12-17",
+            "クリアグラス (キュラソー) のカプセル・オーブ表示修正 (v1.1.6)",
+            new[]
+            {
+                "UI修正: キュラソー (クリアグラス) テーマ選択時に MiniCapsule や FloatingOrb の背後に四角いグレー背景が表示される不具合を修正しました (Windows 11 DWM Acrylic の適用を Full モードのみに限定し、モード切替時も即座に反映)。",
+            }),
+        new(
             "1.1.5",
             "2026-12-17",
             "大規模セキュリティ監査対応・通信防御・安定性強化 (v1.1.5)",

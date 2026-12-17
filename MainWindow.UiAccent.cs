@@ -211,9 +211,12 @@ public partial class MainWindow
         NativeMethods.DwmExtendFrameIntoClientArea(source.Handle, ref margins);
 
         // Windows 11 DWM Acrylic (すりガラスぼかし) とダークモード連動。Windows 10 では無害に無視される。
+        // DWMSBT_TRANSIENTWINDOW は SetWindowRgn を無視して矩形のすりガラスを描画するため、
+        // 矩形ウィンドウの Full モード時のみ有効にし、MiniCapsule / FloatingOrb 等では DWMSBT_NONE にする。
         int darkMode = uiTheme == UiThemes.Light ? 0 : 1;
         NativeMethods.DwmSetWindowAttribute(source.Handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
-        int backdrop = enable ? NativeMethods.DWMSBT_TRANSIENTWINDOW : NativeMethods.DWMSBT_NONE;
+        bool useSystemBackdrop = enable && _uiMode == UiMode.Full;
+        int backdrop = useSystemBackdrop ? NativeMethods.DWMSBT_TRANSIENTWINDOW : NativeMethods.DWMSBT_NONE;
         NativeMethods.DwmSetWindowAttribute(source.Handle, NativeMethods.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
     }
 

@@ -234,6 +234,7 @@ public partial class MainWindow
             Left = Math.Max(fullArea.Left, Math.Min(position.X, fullArea.Right - fullWidth));
             Top = Math.Max(fullArea.Top, Math.Min(position.Y, fullArea.Bottom - fullHeight));
             SetCornerPreference(NativeMethods.DWMWCP_DEFAULT);
+            ApplyColorlessWindowTransparency(_capsuleTheme == CapsuleTheme.ColorlessGlass, _settings.Ui.UiTheme);
             ScheduleWindowSizeReapply();
         }
         else
@@ -277,6 +278,7 @@ public partial class MainWindow
 
             // MiniCapsule の角はウィンドウ領域 (ApplyCapsuleRegion) で抜くため、DWM の角丸とは重ねない。
             SetCornerPreference(mode is UiMode.TopEdgeSensor or UiMode.MiniCapsule or UiMode.FloatingOrb ? NativeMethods.DWMWCP_DONOTROUND : NativeMethods.DWMWCP_ROUNDSMALL);
+            ApplyColorlessWindowTransparency(_capsuleTheme == CapsuleTheme.ColorlessGlass, _settings.Ui.UiTheme);
             ScheduleWindowSizeReapply();
         }
 
