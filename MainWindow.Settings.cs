@@ -1899,12 +1899,23 @@ public partial class MainWindow
         SetSettingsChoice(SettingsSendToButton, sendTo);
     }
 
+    private bool _settingsSaving;
+
     /// <summary>
     /// [ 保存 ]: カメラ / ジェスチャー感度 / 保存先を settings.json へ書き戻し、保存先は即座に、
     /// カメラと感度はビジョン エンジンの再起動で反映する。書き込めなければ何も変えない。
     /// </summary>
     private async void SettingsSaveButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_settingsSaving)
+        {
+            return;
+        }
+
+        _settingsSaving = true;
+        SettingsSaveButton.IsEnabled = false;
+        try
+        {
         GesturePreset preset = s_gesturePresets[_settingsSensitivity];
         VisionSettings vision = _settings.Vision;
         GestureSettings gesture = _settings.Gesture;
@@ -2121,6 +2132,12 @@ public partial class MainWindow
         StatusBarText.Text = routeChanged
             ? "[ OK ] Settings saved  -  route mode " + FormatRouteMode(DetectRouteMode(network)) + " applied (set the same mode on the peer PC)"
             : "[ OK ] Settings saved  -  received files -> " + _p2p.ReceivedDirectory;
+        }
+        finally
+        {
+            _settingsSaving = false;
+            SettingsSaveButton.IsEnabled = true;
+        }
     }
 
     private static void ApplyGesturePreset(GestureSettings gesture, GesturePreset preset)

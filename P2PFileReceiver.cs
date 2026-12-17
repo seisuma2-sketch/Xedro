@@ -68,6 +68,14 @@ internal static class P2PFileReceiver
     /// </summary>
     public static string GetHotSyncPath(string fileName)
     {
+        if (string.IsNullOrWhiteSpace(fileName) ||
+            fileName.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 ||
+            fileName == "." || fileName == ".." ||
+            !string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Invalid HotSync file name.", nameof(fileName));
+        }
+
         return string.Equals(fileName, AppPaths.SettingsFileName, StringComparison.OrdinalIgnoreCase)
             ? AppPaths.SettingsPath
             : Path.Combine(AppPaths.AppDirectory, fileName);

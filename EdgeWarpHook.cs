@@ -138,7 +138,9 @@ internal sealed unsafe class EdgeWarpHook : IDisposable
         _hook = _zones.Length == 0
             ? IntPtr.Zero
             : NativeMethods.SetWindowsHookExW(NativeMethods.WH_MOUSE_LL, &MouseHookCallback, NativeMethods.GetModuleHandleW(null), 0);
-        _ready?.Set();
+        // PostThreadMessageW(WM_QUIT) がロストしないよう、_ready.Set() の前にメッセージキュー生成を保証する。
+        NativeMethods.PeekMessageW(out _, IntPtr.Zero, 0, 0, NativeMethods.PM_NOREMOVE);
+        try { _ready?.Set(); } catch (ObjectDisposedException) { }
         if (_hook == IntPtr.Zero)
         {
             return;

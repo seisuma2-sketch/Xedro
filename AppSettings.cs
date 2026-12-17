@@ -47,11 +47,20 @@ public sealed class AppSettings
     public bool TrySave(string path, out string? error)
     {
         byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(this, AppSettingsJsonContext.Default.AppSettings);
+        long seq = System.Threading.Interlocked.Increment(ref s_saveSequence);
         lock (s_saveGate)
         {
-            return TrySaveBytesLocked(path, utf8, out error);
+            bool ok = TrySaveBytesLocked(path, utf8, out error);
+            if (ok && seq > s_lastWrittenSequence)
+            {
+                s_lastWrittenSequence = seq;
+            }
+            return ok;
         }
     }
+
+    private static long s_saveSequence;
+    private static long s_lastWrittenSequence;
 
     /// <summary>
     /// 現在の設定スナップショットを呼び出し元スレッドで即座に UTF-8 JSON 化し、
@@ -61,11 +70,22 @@ public sealed class AppSettings
     public Task<(bool Succeeded, string? Error)> SaveAsync(string path)
     {
         byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(this, AppSettingsJsonContext.Default.AppSettings);
+        long seq = System.Threading.Interlocked.Increment(ref s_saveSequence);
         return Task.Run(() =>
         {
             lock (s_saveGate)
             {
+                // より新しいスナップショットが既に永続化済みなら古い書き込みをスキップする (Lost Update 防止)。
+                if (seq < s_lastWrittenSequence)
+                {
+                    return (true, (string?)null);
+                }
+
                 bool ok = TrySaveBytesLocked(path, utf8, out string? error);
+                if (ok)
+                {
+                    s_lastWrittenSequence = seq;
+                }
                 return (ok, error);
             }
         });

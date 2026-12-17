@@ -1,7 +1,7 @@
 {
   "application": {
-    "name": "1210M14R10",
-    "version": "1.8.2",
+    "name": "Xedro",
+    "version": "1.0.0",
     "log_level": "INFO"
   },
   "update": {
@@ -90,8 +90,8 @@
     "edge_reveal_width": 320.0,
     "edge_reveal_delay_ms": 0,
     "received_card_seconds": 20.0,
-    "toggle_hotkey": "Alt+Shift+C",
-    "capsule_theme": "EmeraldGreen",
+    "toggle_hotkey": "Alt+Shift+X",
+    "capsule_theme": "XenonPlasma",
     "idle_form": "edge",
     "orb_edge_magnet": true,
     "orb_x": null,

@@ -2778,11 +2778,21 @@ public sealed partial class P2PNetworkEngine : IDisposable
     /// Bluetooth 経路で接続中の相手が、RFCOMM の LAN_REQ / WFD_REQ で予告したうえで切り替えに来た場合だけ受け入れ、
     /// PC 名を照合して CONNECT_ACK を返し、以後のデータ経路をこの TCP 接続 (と TCP 50056) に切り替える。それ以外は CONNECT_BUSY。
     /// </summary>
+    private readonly SemaphoreSlim _incomingControlHandshakeGate = new(16, 16);
+
     private async Task HandleIncomingControlAsync(TcpClient client, CancellationToken listenerToken)
     {
+        if (!_incomingControlHandshakeGate.Wait(0))
+        {
+            // 未認証ハンドシェイクの同時実行上限を超過した接続は即座に閉じる (DoS 対策)。
+            try { client.Dispose(); } catch { }
+            return;
+        }
+
         P2PControlChannel? channel = CreateChannel(client);
         if (channel == null)
         {
+            _incomingControlHandshakeGate.Release();
             return;
         }
 
@@ -2870,7 +2880,8 @@ public sealed partial class P2PNetworkEngine : IDisposable
                         bool addressValid = kind == P2PLinkKind.Lan
                             ? current.ExpectedUpgradeAddress == null ? macValid : remote.Equals(current.ExpectedUpgradeAddress)
                             : IsInWiFiDirectSubnet(remote);
-                        bool legacyAllowed = requestMac == null && kind == P2PLinkKind.Lan && current.ExpectedUpgradeAddress != null &&
+                        bool legacyAllowed = expectedToken == null && requestMac == null && kind == P2PLinkKind.Lan &&
+                                             current.ExpectedUpgradeAddress != null &&
                                              remote.Equals(current.ExpectedUpgradeAddress);
                         if ((macValid && addressValid) || legacyAllowed)
                         {
@@ -2936,6 +2947,7 @@ public sealed partial class P2PNetworkEngine : IDisposable
         }
         finally
         {
+            _incomingControlHandshakeGate.Release();
             if (!handedOff)
             {
                 channel.Dispose();
@@ -4994,6 +5006,12 @@ public sealed partial class P2PNetworkEngine : IDisposable
             string saltKey = Convert.ToHexString(salt);
             lock (session.UsedDataSalts)
             {
+                if (session.UsedDataSalts.Count >= 65536)
+                {
+                    ReportDiagnostic("[ WARN ] TCP data connection rejected: data salt table limit reached (rekey required)");
+                    return;
+                }
+
                 if (!session.UsedDataSalts.Add(saltKey))
                 {
                     ReportDiagnostic("[ WARN ] TCP data connection rejected: replayed data salt");
@@ -6981,6 +6999,8 @@ internal sealed class TransferStats
 internal sealed class P2PControlChannel : IDisposable
 {
     public const int MaxLineBytes = 16 * 1024 * 1024;
+    /// <summary>鍵交換前の平文フェーズで許容する 1 行の最大バイト数 (未認証メモリ枯渇 DoS 対策)。</summary>
+    public const int MaxPreAuthLineBytes = 4096;
     private const int InitialBufferSize = 4096;
     private const int ShrinkThreshold = InitialBufferSize * 16;
 
@@ -7173,12 +7193,12 @@ internal sealed class P2PControlChannel : IDisposable
 
             if (_end == _buffer.Length)
             {
-                if (_buffer.Length >= MaxLineBytes)
+                if (_buffer.Length >= MaxPreAuthLineBytes)
                 {
-                    throw new InvalidDataException("Control line exceeds the size limit.");
+                    throw new InvalidDataException("Pre-auth control line exceeds the size limit.");
                 }
 
-                byte[] grown = new byte[Math.Min(_buffer.Length * 2, MaxLineBytes)];
+                byte[] grown = new byte[Math.Min(_buffer.Length * 2, MaxPreAuthLineBytes)];
                 _buffer.AsSpan(0, _end).CopyTo(grown);
                 _buffer = grown;
             }

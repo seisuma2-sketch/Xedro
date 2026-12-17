@@ -150,7 +150,10 @@ internal sealed class DropShelfStore
             return null;
         }
 
-        ShelfItemKind kind = forcedKind ?? (classified == P2PHandoffKind.Url ? ShelfItemKind.Url : ShelfItemKind.Text);
+        // HandoffValidator で Url と判定された場合のみ .url ショートカット生成を許可する (.url インジェクション防止)。
+        ShelfItemKind kind = classified == P2PHandoffKind.Url
+            ? (forcedKind ?? ShelfItemKind.Url)
+            : ShelfItemKind.Text;
         string ext = kind == ShelfItemKind.Url ? ".url" : ".txt";
         string? filePath = TryWriteTempTextFile(kind, normalized, ext);
         if (filePath == null)

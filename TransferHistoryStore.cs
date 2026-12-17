@@ -79,6 +79,8 @@ internal sealed class TransferHistoryStore
 
     public IReadOnlyList<TransferHistoryEntry> Entries => _entries;
 
+    private const string DpapiPrefix = "dpapi:";
+
     public void Load()
     {
         _entries.Clear();
@@ -96,6 +98,13 @@ internal sealed class TransferHistoryStore
                 if (string.IsNullOrWhiteSpace(entry.Id))
                 {
                     entry.Id = Guid.NewGuid().ToString("N");
+                }
+
+                if (!string.IsNullOrEmpty(entry.TextContent) &&
+                    entry.TextContent.StartsWith(DpapiPrefix, StringComparison.Ordinal))
+                {
+                    string decrypted = DpapiSecretProtector.UnprotectString(entry.TextContent.Substring(DpapiPrefix.Length));
+                    entry.TextContent = string.IsNullOrEmpty(decrypted) ? null : decrypted;
                 }
 
                 _entries.Add(entry);
@@ -222,37 +231,72 @@ internal sealed class TransferHistoryStore
         }
     }
 
+    private readonly object _saveGate = new();
+
     private void Save()
     {
-        try
+        lock (_saveGate)
         {
-            string? dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
+            string? tempPath = null;
+            try
             {
-                Directory.CreateDirectory(dir);
-            }
+                string? dir = Path.GetDirectoryName(_filePath);
+                if (!string.IsNullOrEmpty(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
 
-            var doc = new TransferHistoryDocument { Entries = _entries };
-            byte[] json = JsonSerializer.SerializeToUtf8Bytes(doc, TransferHistoryJsonContext.Default.TransferHistoryDocument);
-            string tempPath = _filePath + ".tmp." + Guid.NewGuid().ToString("N");
-            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(json, 0, json.Length);
-                stream.Flush(true);
-            }
+                // クリップボード本文 (パスワード・個人情報等) は DPAPI で暗号化してディスクへ保存する。
+                var serializedEntries = new List<TransferHistoryEntry>(_entries.Count);
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    TransferHistoryEntry src = _entries[i];
+                    serializedEntries.Add(new TransferHistoryEntry
+                    {
+                        Id = src.Id,
+                        TimestampUtc = src.TimestampUtc,
+                        Direction = src.Direction,
+                        PeerName = src.PeerName,
+                        Kind = src.Kind,
+                        DisplayName = src.DisplayName,
+                        Paths = src.Paths,
+                        TextContent = string.IsNullOrEmpty(src.TextContent)
+                            ? src.TextContent
+                            : DpapiPrefix + DpapiSecretProtector.ProtectString(src.TextContent),
+                        SizeBytes = src.SizeBytes,
+                        Route = src.Route,
+                        Succeeded = src.Succeeded,
+                        Pinned = src.Pinned,
+                    });
+                }
 
-            if (File.Exists(_filePath))
-            {
-                File.Replace(tempPath, _filePath, _filePath + ".bak", ignoreMetadataErrors: true);
+                var doc = new TransferHistoryDocument { Entries = serializedEntries };
+                byte[] json = JsonSerializer.SerializeToUtf8Bytes(doc, TransferHistoryJsonContext.Default.TransferHistoryDocument);
+                tempPath = _filePath + ".tmp." + Guid.NewGuid().ToString("N");
+                using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(json, 0, json.Length);
+                    stream.Flush(true);
+                }
+
+                if (File.Exists(_filePath))
+                {
+                    File.Replace(tempPath, _filePath, _filePath + ".bak", ignoreMetadataErrors: true);
+                }
+                else
+                {
+                    File.Move(tempPath, _filePath, overwrite: true);
+                }
+                tempPath = null;
             }
-            else
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                File.Move(tempPath, _filePath, overwrite: true);
+                Debug.WriteLine($"[ WARN ] Transfer history save failed: {ex.Message}");
+                if (tempPath != null)
+                {
+                    try { File.Delete(tempPath); } catch { }
+                }
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Debug.WriteLine($"[ WARN ] Transfer history save failed: {ex.Message}");
         }
     }
 

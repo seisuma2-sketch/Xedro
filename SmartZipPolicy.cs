@@ -339,7 +339,26 @@ internal static class SmartZipPolicy
                     continue;
                 }
 
-                // 各パス要素の不正文字・親参照を検証する。
+                // 各パス要素の不正文字・ADS (':')・予約デバイス名・親参照を検証する。
+                bool invalidSegment = false;
+                foreach (string segment in trimmedRelative.Split('/'))
+                {
+                    if (segment.Length == 0 ||
+                        segment == "." ||
+                        segment == ".." ||
+                        segment.IndexOf(':') >= 0 ||
+                        AppPaths.IsReservedDeviceName(segment))
+                    {
+                        invalidSegment = true;
+                        break;
+                    }
+                }
+                if (invalidSegment)
+                {
+                    skippedEntries++;
+                    continue;
+                }
+
                 string destPath;
                 try
                 {

@@ -842,16 +842,45 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _hotSyncButtonBusy;
+    private bool _disconnectButtonBusy;
+
     private async void HotSyncButton_Click(object sender, RoutedEventArgs e)
     {
-        await _p2p.CheckHotSyncAsync();
+        if (_hotSyncButtonBusy) return;
+        _hotSyncButtonBusy = true;
+        try
+        {
+            await _p2p.CheckHotSyncAsync();
+        }
+        catch (Exception ex)
+        {
+            AppendEvent("[ WARN ] HOTSYNC check failed: " + ex.Message);
+        }
+        finally
+        {
+            _hotSyncButtonBusy = false;
+        }
     }
 
     private async void DisconnectButton_Click(object sender, RoutedEventArgs e)
     {
-        // 一括送信の実行中なら、残りの相手への送信も取り消す。
-        CancelBroadcast();
-        await _p2p.DisconnectAsync();
+        if (_disconnectButtonBusy) return;
+        _disconnectButtonBusy = true;
+        try
+        {
+            // 一括送信の実行中なら、残りの相手への送信も取り消す。
+            CancelBroadcast();
+            await _p2p.DisconnectAsync();
+        }
+        catch (Exception ex)
+        {
+            AppendEvent("[ WARN ] DISCONNECT failed: " + ex.Message);
+        }
+        finally
+        {
+            _disconnectButtonBusy = false;
+        }
     }
 
     private void ShowPairingVerificationCode(string peerName, string sasCode)

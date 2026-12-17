@@ -64,6 +64,7 @@ public partial class MainWindow
         CapsuleTheme.ForestJade,
         CapsuleTheme.GoogleAurora,
         CapsuleTheme.GeminiAurora,
+        CapsuleTheme.ColorlessGlass,
     };
 
     private CapsuleTheme _capsuleTheme = CapsuleTheme.EmeraldGreen;

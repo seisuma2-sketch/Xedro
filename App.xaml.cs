@@ -69,7 +69,10 @@ public partial class App : Application
             AppPaths.EnsureUserSettings();
             // 前回の転送中に異常終了して、電源モードオーバーレイや一時退避した Wi-Fi が残っていれば元へ戻す。
             PowerOverlayRestoreMessage = TransferPowerGuard.RestorePendingAtStartup();
-            _ = TransferWlanGuard.RestorePendingAtStartup();
+            if (TransferWlanGuard.RestorePendingAtStartup() is string wlanRestoreMessage)
+            {
+                AppEventLog.Write(DateTime.Now, wlanRestoreMessage);
+            }
             Settings = AppSettings.Load(AppPaths.SettingsPath);
             // 前の版の settings.json なら、版ごとの既定値の変更 (1.2.9: 受信の保存先をダウンロード フォルダへ) を 1 回だけ当てはめる。
             Settings.MigrateFromOlderVersion(AppPaths.SettingsPath, AppVersion.Current);
@@ -80,31 +83,34 @@ public partial class App : Application
         }
         finally
         {
-            s_singleInstanceMutex.ReleaseMutex();
-            s_singleInstanceMutex.Dispose();
-            s_singleInstanceMutex = null;
+            // 再起動時などに既に解放済みでも null 参照にならないよう共通メソッドで安全に解放する。
+            ReleaseSingleInstanceMutexForRestart();
         }
     }
 
     /// <summary>起動時の単一インスタンス Mutex を解放する (アプリ再起動時に新プロセスが即座に起動できるようにするため)。</summary>
     public static void ReleaseSingleInstanceMutexForRestart()
     {
-        if (s_singleInstanceMutex == null)
+        Mutex? mutex = Interlocked.Exchange(ref s_singleInstanceMutex, null);
+        if (mutex == null)
         {
             return;
         }
 
         try
         {
-            s_singleInstanceMutex.ReleaseMutex();
+            mutex.ReleaseMutex();
         }
         catch (ApplicationException)
         {
             // 別スレッドからの呼び出し等は無視して破棄へ進む
         }
+        catch (ObjectDisposedException)
+        {
+            // 既に破棄済みなら無視
+        }
 
-        s_singleInstanceMutex.Dispose();
-        s_singleInstanceMutex = null;
+        mutex.Dispose();
     }
 
     /// <summary>--startup と、--send 以降のファイル パス (または外部連携の AUTO_SEND| 付きペイロード) を読む。</summary>

@@ -542,7 +542,30 @@ internal sealed class SendToPipeServer : IDisposable
                 return false;
             }
 
-            return (File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) == 0;
+            if ((File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) != 0)
+            {
+                return false;
+            }
+
+            // 親ディレクトリ鎖にシンボリックリンク / ジャンクションが含まれる場合も拒否する。
+            string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(fullPath));
+            while (!string.IsNullOrEmpty(parent))
+            {
+                string? next = Path.GetDirectoryName(parent);
+                if (string.IsNullOrEmpty(next) || string.Equals(next, parent, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+                {
+                    return false;
+                }
+
+                parent = next;
+            }
+
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

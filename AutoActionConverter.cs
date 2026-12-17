@@ -81,7 +81,12 @@ internal static class AutoActionConverter
             images++;
             try
             {
-                outputs.Add(ConvertImage(kind, path));
+                string converted = ConvertImage(kind, path);
+                if (MarkOfTheWeb.IsApplied(path))
+                {
+                    MarkOfTheWeb.Apply(converted);
+                }
+                outputs.Add(converted);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException or OverflowException or OutOfMemoryException)
             {
@@ -413,6 +418,7 @@ internal static class AutoActionConverter
     private static AutoActionResult ZipItems(IReadOnlyList<string> paths, CancellationToken token)
     {
         int files = 0;
+        bool anyMotw = false;
         string output = WriteAtomically("bundle_" + DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), ".zip", stream =>
         {
             using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true, Encoding.UTF8);
@@ -422,6 +428,7 @@ internal static class AutoActionConverter
                 token.ThrowIfCancellationRequested();
                 if (File.Exists(path))
                 {
+                    if (!anyMotw && MarkOfTheWeb.IsApplied(path)) anyMotw = true;
                     AddFile(archive, path, UniqueEntryName(used, Path.GetFileName(path)));
                     files++;
                 }
@@ -431,6 +438,7 @@ internal static class AutoActionConverter
                     foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
                     {
                         token.ThrowIfCancellationRequested();
+                        if (!anyMotw && MarkOfTheWeb.IsApplied(file)) anyMotw = true;
                         string relative = Path.GetRelativePath(path, file).Replace('\\', '/');
                         AddFile(archive, file, UniqueEntryName(used, root + "/" + relative));
                         files++;
@@ -443,6 +451,11 @@ internal static class AutoActionConverter
         {
             TryDelete(output);
             return new AutoActionResult(false, Array.Empty<string>(), "ZIP にするファイルがありません");
+        }
+
+        if (anyMotw)
+        {
+            MarkOfTheWeb.Apply(output);
         }
 
         return new AutoActionResult(true, new[] { output }, files.ToString(CultureInfo.InvariantCulture) + " ファイルを ZIP に");
@@ -520,9 +533,25 @@ internal static class AutoActionConverter
                 stream.Flush(flushToDisk: true);
             }
 
-            string final = UniqueOutputPath(directory, safeStem + "_" + DateTime.Now.ToString("HHmmss", CultureInfo.InvariantCulture), extension);
-            File.Move(temp, final);
-            return final;
+            // 同秒内の並列書き込み競合 (TOCTOU) に備え、リトライループで overwrite: false 移動する。
+            string baseName = safeStem + "_" + DateTime.Now.ToString("HHmmss", CultureInfo.InvariantCulture);
+            for (int attempt = 0; attempt < 32; attempt++)
+            {
+                string final = UniqueOutputPath(directory, baseName, extension);
+                try
+                {
+                    File.Move(temp, final, overwrite: false);
+                    return final;
+                }
+                catch (IOException) when (File.Exists(final) && attempt < 31)
+                {
+                    // 別スレッドが先に同名ファイルを作成した場合は次の連番で再試行する。
+                }
+            }
+
+            string fallback = Path.Combine(directory, baseName + "_" + Guid.NewGuid().ToString("N")[..8] + extension);
+            File.Move(temp, fallback, overwrite: false);
+            return fallback;
         }
         catch
         {

@@ -20,6 +20,7 @@ internal static class AppEventLog
     private const string FileName = "events.log";
     private const string BackupFileName = "events.log.1";
     private const long MaxBytes = 1024 * 1024;
+    private const int MaxPendingLines = 4096;
 
     private static readonly object s_gate = new();
     private static readonly string s_path = Path.Combine(AppPaths.DataDirectory, FileName);
@@ -35,6 +36,12 @@ internal static class AppEventLog
 
     public static void Write(DateTime timestamp, string message)
     {
+        // メモリキュー肥大化防止: 上限超過時は古い行を破棄する。
+        if (s_pending.Count >= MaxPendingLines)
+        {
+            s_pending.TryDequeue(out _);
+        }
+
         string line = timestamp.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture) + "  " + message + Environment.NewLine;
         s_pending.Enqueue(line);
         if (Interlocked.Exchange(ref s_drainScheduled, 1) == 0)

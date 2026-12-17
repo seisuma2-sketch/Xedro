@@ -26,7 +26,11 @@ internal static class VisionRuntimeInstaller
 
     private static HttpClient CreateHttpClient()
     {
-        var client = new HttpClient
+        var handler = new SocketsHttpHandler
+        {
+            ConnectCallback = ResilientDns.ConnectAsync,
+        };
+        var client = new HttpClient(handler)
         {
             Timeout = TimeSpan.FromMinutes(10),
         };
@@ -153,6 +157,8 @@ internal static class VisionRuntimeInstaller
     /// 指定 URL からジェスチャーパック ZIP をダウンロードし、必須の SHA-256 定数時間検証ののち
     /// UserData\python\ へ安全に展開する。expectedSha256 が未指定または不正な場合はダウンロード・展開を拒否する。
     /// </summary>
+    private const long MaxRuntimePackBytes = 1024L * 1024L * 1024L; // 1 GiB 上限
+
     public static async Task<(bool Succeeded, string? Error)> DownloadAndInstallAsync(
         string zipUrl,
         string? expectedSha256,
@@ -186,6 +192,11 @@ internal static class VisionRuntimeInstaller
                 }
 
                 long? totalBytes = response.Content.Headers.ContentLength;
+                if (totalBytes is > MaxRuntimePackBytes)
+                {
+                    return (false, "runtime pack exceeds size limit (1 GiB)");
+                }
+
                 await using Stream netStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
                 await using var fileStream = new FileStream(tempZip, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
                 byte[] buffer = new byte[65536];
@@ -193,8 +204,13 @@ internal static class VisionRuntimeInstaller
                 int read;
                 while ((read = await netStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
                 {
-                    await fileStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     readTotal += read;
+                    if (readTotal > MaxRuntimePackBytes)
+                    {
+                        return (false, "runtime pack exceeds size limit (1 GiB)");
+                    }
+
+                    await fileStream.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     if (totalBytes is > 0)
                     {
                         progress?.Report(Math.Clamp((double)readTotal / totalBytes.Value, 0.0, 1.0));

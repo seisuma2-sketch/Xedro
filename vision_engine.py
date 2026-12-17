@@ -388,6 +388,9 @@ def load_settings(path):
 # ---------------------------------------------------------------------------
 # Model preparation
 # ---------------------------------------------------------------------------
+MODEL_EXPECTED_SHA256 = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
+
+
 def ensure_model(model_path):
     """Return the model path, downloading the official Float16 model when it is missing."""
     if os.path.isfile(model_path) and os.path.getsize(model_path) >= MODEL_MIN_BYTES:
@@ -395,14 +398,19 @@ def ensure_model(model_path):
     LOG.warning("Model not found, downloading: %s", MODEL_URL)
     temp_path = model_path + ".download"
     try:
+        hasher = hashlib.sha256()
         with urllib.request.urlopen(MODEL_URL, timeout=30) as response, open(temp_path, "wb") as out:
             while True:
                 chunk = response.read(65536)
                 if not chunk:
                     break
+                hasher.update(chunk)
                 out.write(chunk)
         if os.path.getsize(temp_path) < MODEL_MIN_BYTES:
             raise OSError("downloaded model is too small")
+        actual_sha256 = hasher.hexdigest().lower()
+        if not hmac.compare_digest(actual_sha256, MODEL_EXPECTED_SHA256):
+            raise OSError(f"downloaded model SHA-256 mismatch: {actual_sha256}")
         os.replace(temp_path, model_path)
     except (urllib.error.URLError, OSError, ValueError) as exc:
         LOG.error("Model download failed: %s", exc)
@@ -1084,8 +1092,9 @@ class VisionEngine:
 
     def strip_token(self, data):
         """Return the command body when the packet starts with the session token, otherwise None."""
+        # セッショントークン未設定時は無認証フォールバックを許可せず全コマンドを拒否する。
         if not self.ipc_token:
-            return data
+            return None
         size = len(self.ipc_token)
         if len(data) > size and hmac.compare_digest(data[:size], self.ipc_token):
             return data[size:]

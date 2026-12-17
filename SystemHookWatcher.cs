@@ -990,11 +990,13 @@ public sealed unsafe class SystemHookWatcher : IDisposable
         if (_keyboardHook == IntPtr.Zero)
         {
             Debug.WriteLine($"[ FAIL ] SetWindowsHookEx(WH_KEYBOARD_LL) error={Marshal.GetLastWin32Error()}");
-            _keyboardHookReady.Set();
+            try { _keyboardHookReady.Set(); } catch (ObjectDisposedException) { }
             return;
         }
 
-        _keyboardHookReady.Set();
+        // PostThreadMessageW(WM_QUIT) がロストしないよう、_keyboardHookReady.Set() の前にメッセージキュー生成を保証する。
+        NativeMethods.PeekMessageW(out _, IntPtr.Zero, 0, 0, NativeMethods.PM_NOREMOVE);
+        try { _keyboardHookReady.Set(); } catch (ObjectDisposedException) { }
         try
         {
             while (NativeMethods.GetMessageW(out NativeMethods.MSG message, IntPtr.Zero, 0, 0) > 0)

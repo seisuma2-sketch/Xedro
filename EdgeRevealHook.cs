@@ -149,11 +149,13 @@ internal sealed unsafe class EdgeRevealHook : IDisposable
                 Debug.WriteLine($"[ FAIL ] SetWindowsHookEx(WH_MOUSE_LL) error={Marshal.GetLastWin32Error()}");
             }
 
-            _ready?.Set();
+            try { _ready?.Set(); } catch (ObjectDisposedException) { }
             return;
         }
 
-        _ready?.Set();
+        // PostThreadMessageW(WM_QUIT) がロストしないよう、_ready.Set() の前にメッセージキュー生成を保証する。
+        NativeMethods.PeekMessageW(out _, IntPtr.Zero, 0, 0, NativeMethods.PM_NOREMOVE);
+        try { _ready?.Set(); } catch (ObjectDisposedException) { }
         try
         {
             while (NativeMethods.GetMessageW(out NativeMethods.MSG message, IntPtr.Zero, 0, 0) > 0)

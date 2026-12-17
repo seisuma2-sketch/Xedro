@@ -114,15 +114,17 @@ internal static class TransferWlanGuard
         }
 
         List<SavedConnection> saved = ReadRestoreFile(path);
-        DeleteRestoreFile();
         if (saved.Count == 0)
         {
+            DeleteRestoreFile();
             return null;
         }
 
         int restored = ReconnectConnections(saved, out string? lastError);
         if (restored > 0)
         {
+            // 再接続要求が成功した場合のみ復元ファイルを削除する（起動直後のアダプタ未準備時に再試行可能にする）。
+            DeleteRestoreFile();
             return "[ OK ] XFER Wi-Fi auto-reconnected at startup (" + string.Join(", ", saved.ConvertAll(static c => c.ProfileName)) + ")";
         }
 
@@ -220,9 +222,9 @@ internal static class TransferWlanGuard
     {
         List<SavedConnection>? saved = s_savedConnections;
         s_savedConnections = null;
-        DeleteRestoreFile();
         if (saved == null || saved.Count == 0)
         {
+            DeleteRestoreFile();
             return;
         }
 
@@ -230,6 +232,7 @@ internal static class TransferWlanGuard
         string names = string.Join(", ", saved.ConvertAll(static c => c.ProfileName));
         if (restored > 0)
         {
+            DeleteRestoreFile();
             log?.Invoke("[ OK ] XFER Wi-Fi auto-reconnect requested (" + names + ")");
         }
         else
@@ -518,22 +521,39 @@ internal static class TransferWlanGuard
             double rateMbps = elapsed.TotalSeconds > 0 ? (transferredBytes / elapsed.TotalSeconds) / (1024.0 * 1024.0) : 0.0;
             double etaMin = rateMbps > 0 ? ((_totalBytes - transferredBytes) / (1024.0 * 1024.0)) / rateMbps / 60.0 : _slowEtaMinutes;
             Scope scope = Begin(_log, $"estimated remaining {etaMin.ToString("0.0", CultureInfo.InvariantCulture)} min >= {_slowEtaMinutes.ToString("0.#", CultureInfo.InvariantCulture)} min (pace {rateMbps.ToString("0.1", CultureInfo.InvariantCulture)} MB/s)");
-            if (Volatile.Read(ref _disposed) != 0)
+            bool shouldDisposeImmediately = false;
+            lock (_scopeGate)
+            {
+                if (_disposed != 0)
+                {
+                    shouldDisposeImmediately = true;
+                }
+                else
+                {
+                    _scope = scope;
+                }
+            }
+            if (shouldDisposeImmediately)
             {
                 scope.Dispose();
             }
-            else
-            {
-                _scope = scope;
-            }
         }
+
+        private readonly object _scopeGate = new();
 
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            Scope? toDispose = null;
+            lock (_scopeGate)
             {
-                Interlocked.Exchange(ref _scope, null)?.Dispose();
+                if (_disposed == 0)
+                {
+                    _disposed = 1;
+                    toDispose = _scope;
+                    _scope = null;
+                }
             }
+            toDispose?.Dispose();
         }
     }
 

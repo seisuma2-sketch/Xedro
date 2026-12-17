@@ -135,13 +135,102 @@ public partial class MainWindow
         }
 
         Color gradientAccent = (palette ?? CapsuleThemePalette.Get(CapsuleTheme.LimeNeon)).Accent.Color;
-        Brush fullBackground = _settings.Ui.GoogleAuroraBackground || _capsuleTheme == CapsuleTheme.GoogleAurora
-            ? UiThemeBrushes.GetGoogleAuroraBackground(theme)
-            : _capsuleTheme == CapsuleTheme.GeminiAurora
-                ? UiThemeBrushes.GetGeminiAuroraBackground(theme)
-                : UiThemeBrushes.GetFullBackgroundGradient(theme, gradientAccent);
+        bool isColorless = _capsuleTheme == CapsuleTheme.ColorlessGlass;
+        Brush fullBackground = isColorless
+            ? CreateColorlessFullBackground(theme)
+            : _settings.Ui.GoogleAuroraBackground || _capsuleTheme == CapsuleTheme.GoogleAurora
+                ? UiThemeBrushes.GetGoogleAuroraBackground(theme)
+                : _capsuleTheme == CapsuleTheme.GeminiAurora
+                    ? UiThemeBrushes.GetGeminiAuroraBackground(theme)
+                    : UiThemeBrushes.GetFullBackgroundGradient(theme, gradientAccent);
         resources["BrushFullBackground"] = fullBackground;
-        resources["BrushSurface"] = UiThemeBrushes.GetFullCardSurface(theme);
+        if (isColorless)
+        {
+            // キュラソー (クリアグラス): DWM Acrylic のすりガラスぼかしが美しく透けるグラスモーフィズム調のカード・パネル。
+            bool isLight = theme == UiThemes.Light;
+            var surface = new SolidColorBrush(isLight ? Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x42, 0x0D, 0x12, 0x1C));
+            surface.Freeze();
+            var bg = new SolidColorBrush(isLight ? Color.FromArgb(0x3C, 0xF8, 0xFA, 0xFC) : Color.FromArgb(0x30, 0x08, 0x0B, 0x12));
+            bg.Freeze();
+            resources["BrushSurface"] = surface;
+            resources["BrushBackground"] = bg;
+        }
+        else
+        {
+            resources["BrushSurface"] = UiThemeBrushes.GetFullCardSurface(theme);
+        }
+
+        // キュラソー (クリアグラス) 時はカプセル外枠の不透明ベースを外し、ウィンドウ自体を DWM Acrylic グラスモーフィズムにする。
+        if (CapsuleBorder != null)
+        {
+            Brush outerBase = isColorless
+                ? Brushes.Transparent
+                : (TryFindResource("BrushCapsuleOuterBase") as Brush ?? Brushes.Transparent);
+            CapsuleBorder.Background = outerBase;
+            CapsuleBorder.BorderBrush = outerBase;
+        }
+
+        ApplyColorlessWindowTransparency(isColorless, theme);
+    }
+
+    /// <summary>
+    /// キュラソー (クリアグラス) テーマ時に、AllowsTransparency="False" (GPU 合成維持) のまま DWM ガラスシート拡張 +
+    /// Windows 11 Acrylic (DWMSBT_TRANSIENTWINDOW) で背景がぼやけて透けるグラスモーフィズムを有効にする。
+    /// </summary>
+    private void ApplyColorlessWindowTransparency(bool enable, string uiTheme)
+    {
+        if (enable)
+        {
+            Background = Brushes.Transparent;
+        }
+        else
+        {
+            SetResourceReference(BackgroundProperty, "BrushBackground");
+        }
+
+        System.Windows.Shell.WindowChrome? chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+        if (chrome != null)
+        {
+            chrome.GlassFrameThickness = enable ? new Thickness(-1) : new Thickness(0);
+        }
+
+        var source = System.Windows.Interop.HwndSource.FromVisual(this) as System.Windows.Interop.HwndSource;
+        if (source == null || source.Handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (source.CompositionTarget != null)
+        {
+            source.CompositionTarget.BackgroundColor = enable ? Colors.Transparent : Color.FromRgb(0x12, 0x15, 0x19);
+        }
+
+        var margins = enable
+            ? new NativeMethods.DWM_MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 }
+            : new NativeMethods.DWM_MARGINS { Left = 0, Right = 0, Top = 0, Bottom = 0 };
+        NativeMethods.DwmExtendFrameIntoClientArea(source.Handle, ref margins);
+
+        // Windows 11 DWM Acrylic (すりガラスぼかし) とダークモード連動。Windows 10 では無害に無視される。
+        int darkMode = uiTheme == UiThemes.Light ? 0 : 1;
+        NativeMethods.DwmSetWindowAttribute(source.Handle, NativeMethods.DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
+        int backdrop = enable ? NativeMethods.DWMSBT_TRANSIENTWINDOW : NativeMethods.DWMSBT_NONE;
+        NativeMethods.DwmSetWindowAttribute(source.Handle, NativeMethods.DWMWA_SYSTEMBACKDROP_TYPE, ref backdrop, sizeof(int));
+    }
+
+    private static Brush CreateColorlessFullBackground(string uiTheme)
+    {
+        bool isLight = uiTheme == UiThemes.Light;
+        var brush = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(isLight ? Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x2A, 0x0A, 0x0E, 0x16), 0.0),
+                new GradientStop(isLight ? Color.FromArgb(0x20, 0xE2, 0xE8, 0xF0) : Color.FromArgb(0x1E, 0x06, 0x09, 0x10), 0.55),
+                new GradientStop(isLight ? Color.FromArgb(0x34, 0xF1, 0xF5, 0xF9) : Color.FromArgb(0x2E, 0x0D, 0x13, 0x20), 1.0),
+            },
+            new Point(0.15, 0.0),
+            new Point(0.85, 1.0));
+        brush.Freeze();
+        return brush;
     }
 
     /// <summary>
@@ -290,6 +379,11 @@ public partial class MainWindow
                     Color.FromRgb(0x9B, 0x72, 0xCB),
                     Color.FromRgb(0xD9, 0x65, 0x70),
                     Color.FromRgb(0x38, 0xBD, 0xF8)),
+                CapsuleTheme.ColorlessGlass => CreateSwatchGradient(
+                    Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF),
+                    Color.FromArgb(0x48, 0xE0, 0xF2, 0xFE),
+                    Color.FromArgb(0x30, 0x1E, 0x29, 0x3B),
+                    Color.FromArgb(0xB8, 0xF3, 0xE8, 0xFF)),
                 _ => palette.Accent,
             };
             var swatch = new System.Windows.Shapes.Ellipse

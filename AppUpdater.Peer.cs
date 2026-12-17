@@ -117,11 +117,13 @@ internal sealed partial class AppUpdater
             }
         }
 
+#if DEBUG
         if (_allowUnsignedPeerUpdate)
         {
-            detail = "署名なし (update.allow_unsigned_peer_update = true で許可)";
+            detail = "署名なし (DEBUG ビルドかつ update.allow_unsigned_peer_update = true で許可)";
             return true;
         }
+#endif
 
         detail = "この版は署名されていないため、P2P で受け取った更新は GitHub Releases の公式の SHA-256 と一致する時だけ受け入れます " +
                  "(この PC で更新を確認してその版を見つけてから受け取るか、settings.json の update.allow_unsigned_peer_update を true にしてください)";
@@ -134,24 +136,38 @@ internal sealed partial class AppUpdater
         try
         {
             using ZipArchive archive = ZipFile.OpenRead(package);
+            // ZIP 重複エントリ (parser differential 攻撃) を検出して拒否する。
+            var seenEntries = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ZipArchiveEntry? matched = null;
             foreach (ZipArchiveEntry entry in archive.Entries)
             {
-                if (!entry.FullName.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(entry.Name, executableName, StringComparison.OrdinalIgnoreCase))
+                string normalizedName = entry.FullName.Replace('\\', '/');
+                if (!seenEntries.Add(normalizedName))
                 {
-                    continue;
+                    error = "duplicate zip entry detected: " + normalizedName;
+                    return null;
                 }
 
-                if (entry.Length <= 0 || entry.Length > MaxInspectedExecutableBytes)
+                if (matched == null &&
+                    normalizedName.StartsWith("lib/", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(entry.Name, executableName, StringComparison.OrdinalIgnoreCase))
                 {
-                    error = "unexpected size " + entry.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    matched = entry;
+                }
+            }
+
+            if (matched != null)
+            {
+                if (matched.Length <= 0 || matched.Length > MaxInspectedExecutableBytes)
+                {
+                    error = "unexpected size " + matched.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     return null;
                 }
 
                 string directory = Path.Combine(Path.GetTempPath(), "Xedro");
                 Directory.CreateDirectory(directory);
                 string target = Path.Combine(directory, "verify_" + Guid.NewGuid().ToString("N") + ".exe");
-                entry.ExtractToFile(target, overwrite: false);
+                matched.ExtractToFile(target, overwrite: false);
                 error = "";
                 return target;
             }
@@ -397,8 +413,8 @@ internal sealed partial class AppUpdater
                 return (false, "received package failed verification before applying (" + trust + ")");
             }
 
-            // 受け渡し用フォルダの中身から更新一覧 (releases.<channel>.json) を作る。ハッシュは Velopack が取り込み時に照合する。
-            await Task.Run(() => WritePeerFeed(package, id, version!), token).ConfigureAwait(false);
+            // 受け渡し用フォルダの中身から更新一覧 (releases.<channel>.json) を作る。検証済み SHA-256 を引き継ぎ TOCTOU を防ぐ。
+            await Task.Run(() => WritePeerFeed(package, id, version!, sha256), token).ConfigureAwait(false);
             var manager = new UpdateManager(new SimpleFileSource(new DirectoryInfo(directory)), CreateUpdateOptions(AppEdition.Current));
             UpdateInfo? info = await Task.Run(() => manager.CheckForUpdatesAsync(), token).ConfigureAwait(false);
             if (info == null)
@@ -524,15 +540,18 @@ internal sealed partial class AppUpdater
     }
 
     /// <summary>受け渡し用フォルダに、そのパッケージ 1 つだけを載せた Velopack の更新一覧 (releases.win.json) を書く。</summary>
-    private static void WritePeerFeed(string package, string id, SemanticVersion version)
+    private static void WritePeerFeed(string package, string id, SemanticVersion version, string verifiedSha256)
     {
         string sha1;
-        string sha256;
         long size;
         using (var stream = new FileStream(package, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan))
         {
             size = stream.Length;
-            sha256 = Convert.ToHexString(SHA256.HashData(stream));
+            string currentSha256 = Convert.ToHexString(SHA256.HashData(stream));
+            if (!string.Equals(currentSha256, verifiedSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("Peer package was modified after verification (TOCTOU detected).");
+            }
             stream.Position = 0;
             sha1 = Convert.ToHexString(SHA1.HashData(stream));
         }
@@ -548,7 +567,7 @@ internal sealed partial class AppUpdater
         writer.WriteString("Type", "Full");
         writer.WriteString("FileName", Path.GetFileName(package));
         writer.WriteString("SHA1", sha1);
-        writer.WriteString("SHA256", sha256);
+        writer.WriteString("SHA256", verifiedSha256);
         writer.WriteNumber("Size", size);
         writer.WriteEndObject();
         writer.WriteEndArray();

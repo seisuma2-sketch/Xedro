@@ -196,15 +196,20 @@ internal static class TransferPowerGuard
         try
         {
             string text = File.ReadAllText(path, Encoding.ASCII).Trim();
-            DeleteOverlayRestoreFile();
             if (Guid.TryParse(text, out Guid original))
             {
                 uint err = TrySetOverlayScheme(original);
-                return err == 0
-                    ? "[ OK ] XFER power mode overlay restored (" + DescribeOverlay(original) + ") (after an unexpected exit)"
-                    : "[ WARN ] XFER power mode overlay could not be restored after an unexpected exit (error " + err.ToString(CultureInfo.InvariantCulture) + ")";
+                if (err == 0)
+                {
+                    // 復元成功時のみ控えを削除する（一時失敗時は次回起動時に再試行可能にする）。
+                    DeleteOverlayRestoreFile();
+                    return "[ OK ] XFER power mode overlay restored (" + DescribeOverlay(original) + ") (after an unexpected exit)";
+                }
+
+                return "[ WARN ] XFER power mode overlay could not be restored after an unexpected exit (error " + err.ToString(CultureInfo.InvariantCulture) + ")";
             }
 
+            DeleteOverlayRestoreFile();
             return null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -37,7 +37,12 @@ rem Administrator check: "net session" succeeds only in an elevated prompt.
 net session >nul 2>&1
 if errorlevel 1 (
     echo [ WAIT ] Administrator rights are required. Asking Windows ...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -ArgumentList '%~1' -Verb RunAs" >nul 2>&1
+    set "M14_SELF=%~f0"
+    if "%M14_NOPAUSE%"=="1" (
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:M14_SELF -ArgumentList '/nopause' -Verb RunAs" >nul 2>&1
+    ) else (
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath $env:M14_SELF -Verb RunAs" >nul 2>&1
+    )
     if errorlevel 1 (
         echo [ FAIL ] Could not start as administrator. Right-click this file and choose "Run as administrator".
         set "M14_EXIT_CODE=1"
@@ -75,14 +80,6 @@ if errorlevel 1 (
     goto :finish
 )
 echo [ OK ] Added: Xedro P2P  (TCP 50055,50056, Xedro.exe only, all profiles)
-
-netsh advfirewall firewall add rule name="Xedro App" dir=in action=allow program="%M14_EXE%" profile=any enable=yes >nul
-if errorlevel 1 (
-    echo [ FAIL ] Could not add the rule "Xedro App".
-    set "M14_EXIT_CODE=1"
-    goto :finish
-)
-echo [ OK ] Added: Xedro App  (program, all profiles)
 echo [ OK ] Done. Wi-Fi Direct transfers can now reach this PC.
 
 :finish

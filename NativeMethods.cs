@@ -511,8 +511,14 @@ internal static unsafe class NativeMethods
     [DllImport("user32.dll")]
     public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
 
+    public const uint PM_NOREMOVE = 0x0000;
+
     [DllImport("user32.dll")]
     public static extern int GetMessageW(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool PeekMessageW(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -537,12 +543,16 @@ internal static unsafe class NativeMethods
     public static extern uint GetClipboardSequenceNumber();
 
     // ==================================================================
-    // DWM (Windows 11 角丸指定。Windows 10 では E_INVALIDARG が返るだけで無害)
+    // DWM (Windows 11 角丸指定・グラスモーフィズム Backdrop。Windows 10 では E_INVALIDARG が返るだけで無害)
     // ==================================================================
+    public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     public const int DWMWCP_DEFAULT = 0;
     public const int DWMWCP_DONOTROUND = 1;
     public const int DWMWCP_ROUNDSMALL = 3;
+    public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    public const int DWMSBT_NONE = 1;
+    public const int DWMSBT_TRANSIENTWINDOW = 3; // Acrylic (すりガラスぼかし / グラスモーフィズム)
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
@@ -554,6 +564,19 @@ internal static unsafe class NativeMethods
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    /// <summary>DwmExtendFrameIntoClientArea に渡す余白。全辺 -1 でクライアント領域全体を DWM ガラス透過にする。</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DWM_MARGINS
+    {
+        public int Left;
+        public int Right;
+        public int Top;
+        public int Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref DWM_MARGINS pMarInset);
 
     // ==================================================================
     // 仮想デスクトップ (公開 COM インターフェース IVirtualDesktopManager。shobjidl_core.h)

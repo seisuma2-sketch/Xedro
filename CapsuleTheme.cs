@@ -39,6 +39,8 @@ public enum CapsuleTheme
     GeminiAurora,
     /// <summary>キセノンプラズマ (既定。ディープコスモスネイビー #0F2342 -> #060D1A + キセノンブルー #38BDF8 + バイオレット #818CF8)。</summary>
     XenonPlasma,
+    /// <summary>無色 (クリアグラス。背景が透き通る高透明リキッドグラス + 繊細なプリズム屈折ハイライト)。</summary>
+    ColorlessGlass,
 }
 
 /// <summary>
@@ -135,6 +137,11 @@ public sealed class CapsuleThemePalette
             edgeIdle: Rgb(0x1E, 0x3A, 0x5F), edgeLinked: Rgb(0x38, 0xBD, 0xF8), edgeFast: Rgb(0x81, 0x8C, 0xF8),
             liquidBack: Rgb(0x1D, 0x4E, 0xD8), liquidFront: Rgb(0x38, 0xBD, 0xF8), crest: Rgb(0xE0, 0xF2, 0xFE), glow: Rgb(0x81, 0x8C, 0xF8),
             core: Rgb(0xF0, 0xF9, 0xFF), spike: Rgb(0x38, 0xBD, 0xF8)),
+        new("キュラソー (クリアグラス)",
+            glassTop: Rgb(0x1A, 0x22, 0x2E), glassBottom: Rgb(0x0A, 0x0E, 0x16), accent: Rgb(0xE2, 0xE8, 0xF0),
+            edgeIdle: Rgb(0x94, 0xA3, 0xB8), edgeLinked: Rgb(0xF8, 0xFA, 0xFC), edgeFast: Rgb(0xE0, 0xF2, 0xFE),
+            liquidBack: Rgb(0x94, 0xA3, 0xB8), liquidFront: Rgb(0xE2, 0xE8, 0xF0), crest: Rgb(0xFF, 0xFF, 0xFF), glow: Rgb(0xE0, 0xF2, 0xFE),
+            core: Rgb(0xFF, 0xFF, 0xFF), spike: Rgb(0xF8, 0xFA, 0xFC), isColorless: true),
     };
 
     /// <summary>オーブの状態シグナル: 近接 PC と接続中 (Cyber Lime #84CC16)。</summary>
@@ -165,35 +172,47 @@ public sealed class CapsuleThemePalette
         Color glassTop, Color glassBottom, Color accent,
         Color edgeIdle, Color edgeLinked, Color edgeFast,
         Color liquidBack, Color liquidFront, Color crest, Color glow,
-        Color core, Color spike)
+        Color core, Color spike,
+        bool isColorless = false)
     {
         Color white = Color.FromRgb(0xFF, 0xFF, 0xFF);
         DisplayName = displayName;
-        GlassFill = Solid(glassBottom);
+        IsColorless = isColorless;
+        GlassFill = isColorless ? Solid(Color.FromArgb(0x00, 0x00, 0x00, 0x00)) : Solid(glassBottom);
         Accent = Solid(accent);
-        EdgeIdle = Solid(edgeIdle);
+        EdgeIdle = isColorless ? Solid(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF)) : Solid(edgeIdle);
         EdgeLinked = Solid(edgeLinked);
         EdgeFast = Solid(edgeFast);
         DeckLoaded = Solid(WithAlpha(edgeLinked, 0x2E));
 
         // カプセル: マットなガラス (縦のソフトグラデーションだけ。上半分の白い艶は 2026-11-08 のUI刷新で廃止)。
         GlassVertical = VerticalGradient(glassTop, glassBottom);
-        // オーブ: ディープ・コスモスの 4 段 (2026-11-09 天体アストロラーベ化)。内部 (0.0 - 0.78) は 1 等星の純白が映える深いジュエル /
-        // コスモス色、外周へ向かってテーマ色が立ち上がり、最外周は明るいテーマ色で縁取る (白い背景の上で黒いギザギザを出さない)。
-        // 上半面の三日月状の光沢は描かない。
-        GlassRadial = RadialStops(
-            new GradientStop(Mix(glassTop, accent, 0.28), 0.0),
-            new GradientStop(Mix(glassBottom, glassTop, 0.65), 0.55),
-            new GradientStop(Mix(glassTop, accent, 0.45), 0.85),
-            new GradientStop(Mix(accent, white, 0.15), 1.0));
-        // バイカラーの星雲のヴェール: 左上から右下へ、色相をずらした副色 (バイオレット寄り) -> 明るいティント -> 透明。単色のベタ塗りを避ける。
+        // オーブ: キュラソー (クリアグラス) は背景の色に完全に同化する超シアーなガラス玉 (DWM Acrylic ぼかしがそのまま透ける)。
+        GlassRadial = isColorless
+            ? RadialStops(
+                new GradientStop(Color.FromArgb(0x02, 0xFF, 0xFF, 0xFF), 0.0),
+                new GradientStop(Color.FromArgb(0x04, 0x0A, 0x0E, 0x16), 0.65),
+                new GradientStop(Color.FromArgb(0x0C, 0xE2, 0xE8, 0xF0), 0.90),
+                new GradientStop(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF), 1.0))
+            : RadialStops(
+                new GradientStop(Mix(glassTop, accent, 0.28), 0.0),
+                new GradientStop(Mix(glassBottom, glassTop, 0.65), 0.55),
+                new GradientStop(Mix(glassTop, accent, 0.45), 0.85),
+                new GradientStop(Mix(accent, white, 0.15), 1.0));
+        // バイカラーの星雲のヴェール: 左上から右下へ、色相をずらした副色 (バイオレット寄り) -> 明るいティント -> 透明。
         Color nebula = Mix(accent, Rgb(0x8B, 0x5C, 0xF6), 0.45);
         Color tint = Mix(accent, white, 0.35);
-        NebulaBrush = Linear(new Point(0.0, 0.0), new Point(1.0, 1.0),
-            new GradientStop(WithAlpha(nebula, 0x38), 0.0),
-            new GradientStop(WithAlpha(tint, 0x1C), 0.45),
-            new GradientStop(WithAlpha(nebula, 0x10), 0.7),
-            new GradientStop(WithAlpha(accent, 0x00), 1.0));
+        NebulaBrush = isColorless
+            ? Linear(new Point(0.0, 0.0), new Point(1.0, 1.0),
+                new GradientStop(Color.FromArgb(0x08, 0xFF, 0xFF, 0xFF), 0.0),
+                new GradientStop(Color.FromArgb(0x04, 0xE0, 0xF2, 0xFE), 0.45),
+                new GradientStop(Color.FromArgb(0x04, 0xF3, 0xE8, 0xFF), 0.78),
+                new GradientStop(Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF), 1.0))
+            : Linear(new Point(0.0, 0.0), new Point(1.0, 1.0),
+                new GradientStop(WithAlpha(nebula, 0x38), 0.0),
+                new GradientStop(WithAlpha(tint, 0x1C), 0.45),
+                new GradientStop(WithAlpha(nebula, 0x10), 0.7),
+                new GradientStop(WithAlpha(accent, 0x00), 1.0));
         // 天体アストロラーベ: 衛星の軌道リング / 傾いた天球の楕円 (純白 -> テーマ色) / 外周の 12 方向の目盛り。
         Color astro = Mix(accent, white, 0.5);
         OrbitRingPen = FrozenPen(WithAlpha(astro, 0x38), 0.75);
@@ -251,54 +270,108 @@ public sealed class CapsuleThemePalette
         HudButtonHoverBackground = Solid(WithAlpha(Mix(accent, white, 0.15), 0x60));
         HudButtonBorder = Solid(WithAlpha(accentSoft, 0x55));
 
-        // カプセルのリキッドグラス下地: 上端と下端がレンズ屈折で明るく立ち上がり、中央に深い透明感の陰影を作る。
-        Color capTop = Mix(Mix(darkBase, accent, 0.62), white, 0.18);
-        Color capUpperMid = Mix(darkBase, accent, 0.30);
-        Color capDeep = Mix(darkBase, accent, 0.18);
-        Color capBottom = Mix(Mix(darkBase, accent, 0.54), nebula, 0.30);
+        // カプセルのリキッドグラス下地: キュラソーは縁まで背景に溶け込む高透明クリアガラス、通常テーマは深いガラスの陰影。
+        Color capTop = isColorless ? Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF) : Mix(glassTop, accent, 0.22);
+        Color capUpperMid = isColorless ? Color.FromArgb(0x16, 0x0C, 0x12, 0x1E) : Mix(glassBottom, glassTop, 0.52);
+        Color capDeep = isColorless ? Color.FromArgb(0x1C, 0x08, 0x0C, 0x14) : Mix(glassBottom, Rgb(0x03, 0x06, 0x0D), 0.35);
+        Color capBottom = isColorless ? Color.FromArgb(0x22, 0xE8, 0xF1, 0xFC) : Mix(Mix(glassTop, accent, 0.45), nebula, 0.28);
         var capBg = new LinearGradientBrush(
             new GradientStopCollection
             {
                 new GradientStop(capTop, 0.0),
-                new GradientStop(capUpperMid, 0.34),
-                new GradientStop(capDeep, 0.68),
+                new GradientStop(capUpperMid, 0.30),
+                new GradientStop(capDeep, 0.62),
                 new GradientStop(capBottom, 1.0),
             },
             new Point(0.5, 0.0),
             new Point(0.5, 1.0));
         capBg.Freeze();
         CapsuleGradientSurface = capBg;
-        // カプセル底面のコースティクス集光 (ガラスの底でテーマ色と副色バイオレットが屈折して光る)。
+
+        // リキッドグラス底面の左右オーロラ屈折グロー (無色時はプリズム分光の極淡いアイスブルー & パールラベンダー)。
+        Color auraLeftCore = isColorless ? Rgb(0xBF, 0xDB, 0xFE) : Mix(nebula, liquidBack, 0.40);
+        var auraLeft = new RadialGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(WithAlpha(Mix(auraLeftCore, white, 0.35), (byte)(isColorless ? 0x6A : 0xB8)), 0.0),
+                new GradientStop(WithAlpha(auraLeftCore, (byte)(isColorless ? 0x36 : 0x72)), 0.48),
+                new GradientStop(WithAlpha(auraLeftCore, 0x00), 1.0),
+            })
+        {
+            Center = new Point(0.5, 0.5),
+            GradientOrigin = new Point(0.5, 0.5),
+            RadiusX = 0.5,
+            RadiusY = 0.5,
+        };
+        auraLeft.Freeze();
+        CapsuleLiquidAuraLeft = auraLeft;
+
+        Color auraRightCore = isColorless ? Rgb(0xE9, 0xD5, 0xFF) : Mix(accent, edgeFast, 0.45);
+        var auraRight = new RadialGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(WithAlpha(Mix(auraRightCore, white, 0.40), (byte)(isColorless ? 0x64 : 0xBC)), 0.0),
+                new GradientStop(WithAlpha(auraRightCore, (byte)(isColorless ? 0x32 : 0x76)), 0.48),
+                new GradientStop(WithAlpha(auraRightCore, 0x00), 1.0),
+            })
+        {
+            Center = new Point(0.5, 0.5),
+            GradientOrigin = new Point(0.5, 0.5),
+            RadiusX = 0.5,
+            RadiusY = 0.5,
+        };
+        auraRight.Freeze();
+        CapsuleLiquidAuraRight = auraRight;
+
+        // カプセル底面のコースティクス集光 (ガラス底面で強く澄んだアイスホワイト〜テーマ色の光の帯を作る)。
+        Color bottomCore = isColorless ? white : Mix(crest, white, 0.58);
         var capBottomGlow = new LinearGradientBrush(
             new GradientStopCollection
             {
                 new GradientStop(WithAlpha(accentSoft, 0x00), 0.0),
-                new GradientStop(WithAlpha(accentSoft, 0x00), 0.60),
-                new GradientStop(WithAlpha(accentSoft, 0x42), 0.88),
-                new GradientStop(WithAlpha(Mix(nebula, white, 0.35), 0x58), 1.0),
+                new GradientStop(WithAlpha(accentSoft, 0x00), 0.54),
+                new GradientStop(WithAlpha(isColorless ? white : Mix(accent, nebula, 0.30), (byte)(isColorless ? 0x18 : 0x4E)), 0.74),
+                new GradientStop(WithAlpha(isColorless ? white : Mix(accentSoft, crest, 0.50), (byte)(isColorless ? 0x38 : 0xA8)), 0.90),
+                new GradientStop(WithAlpha(bottomCore, (byte)(isColorless ? 0x58 : 0xE6)), 1.0),
             },
             new Point(0.5, 0.0),
             new Point(0.5, 1.0));
         capBottomGlow.Freeze();
         CapsuleBottomGlow = capBottomGlow;
+
+        // 底面エッジの集中コースティクスライン (中央が最も明るく澄み、両端へテーマ色が溶ける)。
+        var bottomRimBrush = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(WithAlpha(isColorless ? Rgb(0xE0, 0xF2, 0xFE) : nebula, (byte)(isColorless ? 0x20 : 0x55)), 0.0),
+                new GradientStop(WithAlpha(isColorless ? white : accent, (byte)(isColorless ? 0x48 : 0xB8)), 0.18),
+                new GradientStop(WithAlpha(bottomCore, (byte)(isColorless ? 0x78 : 0xF5)), 0.50),
+                new GradientStop(WithAlpha(isColorless ? white : edgeFast, (byte)(isColorless ? 0x4C : 0xC8)), 0.82),
+                new GradientStop(WithAlpha(isColorless ? Rgb(0xF3, 0xE8, 0xFF) : accent, (byte)(isColorless ? 0x20 : 0x55)), 1.0),
+            },
+            new Point(0.0, 0.5),
+            new Point(1.0, 0.5));
+        bottomRimBrush.Freeze();
+        CapsuleLiquidBottomRimPen = FrozenPen(bottomRimBrush, 2.0);
+
         // リキッドグラス内側のクロマティック・リム (アクセント色と副色の繊細な屈折エッジ)。
         var innerRimBrush = new LinearGradientBrush(
             new GradientStopCollection
             {
-                new GradientStop(WithAlpha(accentSoft, 0x52), 0.0),
-                new GradientStop(WithAlpha(nebula, 0x3A), 0.55),
-                new GradientStop(WithAlpha(accentSoft, 0x60), 1.0),
+                new GradientStop(WithAlpha(isColorless ? white : accentSoft, (byte)(isColorless ? 0x34 : 0x44)), 0.0),
+                new GradientStop(WithAlpha(isColorless ? Rgb(0xE0, 0xF2, 0xFE) : nebula, (byte)(isColorless ? 0x16 : 0x2E)), 0.50),
+                new GradientStop(WithAlpha(bottomCore, (byte)(isColorless ? 0x48 : 0x90)), 1.0),
             },
-            new Point(0.0, 0.0),
-            new Point(1.0, 1.0));
+            new Point(0.5, 0.0),
+            new Point(0.5, 1.0));
         innerRimBrush.Freeze();
         CapsuleInnerRimPen = FrozenPen(innerRimBrush, 1.4);
         // チップ (操作ピル): ガラスの上に浮かぶすりガラス調の半透明サーフェスとクリアな縁。
-        CapsuleChipSurface = Solid(WithAlpha(Mix(darkBase, accent, 0.38), 0x8A));
-        CapsuleChipSurfaceHover = Solid(WithAlpha(Mix(accent, white, 0.22), 0x52));
-        CapsuleChipSurfacePress = Solid(WithAlpha(Mix(darkBase, accent, 0.25), 0xB8));
-        CapsuleChipLine = Solid(WithAlpha(Mix(accentSoft, white, 0.45), 0x6A));
-        CapsuleChipLineHover = Solid(WithAlpha(Mix(accentSoft, white, 0.65), 0xB0));
+        CapsuleChipSurface = isColorless ? Solid(Color.FromArgb(0x36, 0x0C, 0x12, 0x1E)) : Solid(WithAlpha(Mix(darkBase, accent, 0.38), 0x8A));
+        CapsuleChipSurfaceHover = isColorless ? Solid(Color.FromArgb(0x4C, 0xFF, 0xFF, 0xFF)) : Solid(WithAlpha(Mix(accent, white, 0.22), 0x52));
+        CapsuleChipSurfacePress = isColorless ? Solid(Color.FromArgb(0x64, 0x0C, 0x12, 0x1E)) : Solid(WithAlpha(Mix(darkBase, accent, 0.25), 0xB8));
+        CapsuleChipLine = isColorless ? Solid(Color.FromArgb(0x78, 0xFF, 0xFF, 0xFF)) : Solid(WithAlpha(Mix(accentSoft, white, 0.45), 0x6A));
+        CapsuleChipLineHover = isColorless ? Solid(Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF)) : Solid(WithAlpha(Mix(accentSoft, white, 0.65), 0xB0));
         // ライト テーマ (白基調の Full / 設定画面) 用: 白の上で読めるよう暗く寄せたアクセントと、淡い選択の塗り。
         Color ink = Rgb(0x1F, 0x23, 0x28);
         LightAccent = Solid(Mix(accent, ink, 0.18));
@@ -369,6 +442,9 @@ public sealed class CapsuleThemePalette
     /// <summary>メニュー / ログに出す名前。</summary>
     public string DisplayName { get; }
 
+    /// <summary>無色 (クリアグラス) テーマか。true の場合は背景透過・クリア屈折表現を有効にする。</summary>
+    public bool IsColorless { get; }
+
     /// <summary>ガラスの下側の色 (CapsuleBorder / オーブ本体の背景の単色。CapsuleLiquidHost が上にグラデーションを描く)。</summary>
     public SolidColorBrush GlassFill { get; }
 
@@ -426,9 +502,12 @@ public sealed class CapsuleThemePalette
     public SolidColorBrush HudButtonHoverBackground { get; }
     public SolidColorBrush HudButtonBorder { get; }
 
-    /// <summary>MiniCapsule のテーマ連動リキッドグラス背景・下端コースティクス・内側クロマティック縁と操作ピル用ブラシ。</summary>
+    /// <summary>MiniCapsule のテーマ連動リキッドグラス背景・左右オーロラ屈折・下端コースティクス・内側クロマティック縁と操作ピル用ブラシ。</summary>
     public LinearGradientBrush CapsuleGradientSurface { get; }
+    public RadialGradientBrush CapsuleLiquidAuraLeft { get; }
+    public RadialGradientBrush CapsuleLiquidAuraRight { get; }
     public LinearGradientBrush CapsuleBottomGlow { get; }
+    public Pen CapsuleLiquidBottomRimPen { get; }
     public Pen CapsuleInnerRimPen { get; }
     public SolidColorBrush CapsuleChipSurface { get; }
     public SolidColorBrush CapsuleChipSurfaceHover { get; }

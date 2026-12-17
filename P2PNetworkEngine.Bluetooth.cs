@@ -1537,6 +1537,8 @@ public sealed partial class P2PNetworkEngine
             }
             else if (State == P2PConnectionState.Connected &&
                      current.Link == P2PLinkKind.Bluetooth &&
+                     current.PeerBluetoothAddress != 0 &&
+                     current.PeerBluetoothAddress == remote &&
                      P2PWireProtocol.NamesMatch(current.PeerName, name) &&
                      !current.IsRfcommTransferActive)
             {

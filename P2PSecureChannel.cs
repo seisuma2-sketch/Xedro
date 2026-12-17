@@ -407,23 +407,32 @@ internal static class E2ee
         }
 
         /// <summary>RFCOMM ファイル受信用のチャンク復号器を導出する (試行ごとの 16B ソルトと TransferId を束縛)。</summary>
+        private readonly object _keyGate = new();
+
         public RfcommFileCipher CreateFileReceiver(string? transferId, ReadOnlySpan<byte> attemptSalt)
         {
-            ThrowIfClosed();
-            return RfcommFileCipher.Create(_receiveKey, transferId, attemptSalt);
+            lock (_keyGate)
+            {
+                ThrowIfClosed();
+                return RfcommFileCipher.Create(_receiveKey, transferId, attemptSalt);
+            }
         }
 
         /// <summary>plaintext を封じる ([連番 8][暗号文][タグ 16])。</summary>
         public byte[] Seal(string purpose, ReadOnlySpan<byte> plaintext)
         {
-            ThrowIfClosed();
-            ulong sequence = (ulong)Interlocked.Increment(ref _sendSequence);
             byte[] blob = new byte[sizeof(ulong) + plaintext.Length + TagSize];
-            BinaryPrimitives.WriteUInt64BigEndian(blob, sequence);
             Span<byte> nonce = stackalloc byte[NonceSize];
-            WriteNonce(nonce, sequence);
-            using var aes = new AesGcm(_sendKey, TagSize);
-            aes.Encrypt(nonce, plaintext, blob.AsSpan(sizeof(ulong), plaintext.Length), blob.AsSpan(sizeof(ulong) + plaintext.Length, TagSize), Encoding.ASCII.GetBytes(purpose));
+            byte[] aad = Encoding.ASCII.GetBytes(purpose);
+            lock (_keyGate)
+            {
+                ThrowIfClosed();
+                ulong sequence = (ulong)Interlocked.Increment(ref _sendSequence);
+                BinaryPrimitives.WriteUInt64BigEndian(blob, sequence);
+                WriteNonce(nonce, sequence);
+                using var aes = new AesGcm(_sendKey, TagSize);
+                aes.Encrypt(nonce, plaintext, blob.AsSpan(sizeof(ulong), plaintext.Length), blob.AsSpan(sizeof(ulong) + plaintext.Length, TagSize), aad);
+            }
             return blob;
         }
 
@@ -435,16 +444,20 @@ internal static class E2ee
                 throw new InvalidDataException("E2EE RFCOMM message is too short.");
             }
 
-            ThrowIfClosed();
             ulong sequence = BinaryPrimitives.ReadUInt64BigEndian(blob);
             int length = blob.Length - RfcommSealOverhead;
             byte[] plaintext = new byte[length];
             Span<byte> nonce = stackalloc byte[NonceSize];
             WriteNonce(nonce, sequence);
+            byte[] aad = Encoding.ASCII.GetBytes(purpose);
             try
             {
-                using var aes = new AesGcm(_receiveKey, TagSize);
-                aes.Decrypt(nonce, blob.Slice(sizeof(ulong), length), blob.Slice(sizeof(ulong) + length, TagSize), plaintext, Encoding.ASCII.GetBytes(purpose));
+                lock (_keyGate)
+                {
+                    ThrowIfClosed();
+                    using var aes = new AesGcm(_receiveKey, TagSize);
+                    aes.Decrypt(nonce, blob.Slice(sizeof(ulong), length), blob.Slice(sizeof(ulong) + length, TagSize), plaintext, aad);
+                }
             }
             catch (CryptographicException ex)
             {
@@ -497,13 +510,16 @@ internal static class E2ee
         /// <summary>D-01: 鍵を消す (セッションの終了時 / 引き渡せなかった時)。以後の Seal / Open は InvalidDataException。</summary>
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            lock (_keyGate)
             {
-                return;
-            }
+                if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                {
+                    return;
+                }
 
-            CryptographicOperations.ZeroMemory(_sendKey);
-            CryptographicOperations.ZeroMemory(_receiveKey);
+                CryptographicOperations.ZeroMemory(_sendKey);
+                CryptographicOperations.ZeroMemory(_receiveKey);
+            }
             lock (_replayGate)
             {
                 _seen.Clear();

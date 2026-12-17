@@ -366,8 +366,11 @@ public sealed class CapsuleLiquidHost : FrameworkElement
         }
         else
         {
-            // テーマカラーに連動したクリスタルガラス背景 + 下端の内部反射を描く (Freeze 済みのため負荷増なし)。
+            // テーマカラーに連動したリキッドグラス背景: 深いガラス下地 -> 左右のオーロラ屈折グロー -> 底面コースティクス集光。
             dc.DrawRectangle(palette.CapsuleGradientSurface, null, bounds);
+            // 左側 (副色バイオレット寄り) と右側 (テーマ色アクセント寄り) の楕円グローを下端付近で重ね、波打つような屈折の揺らぎを作る。
+            dc.DrawEllipse(palette.CapsuleLiquidAuraLeft, null, new Point(width * 0.24, height * 1.02), width * 0.42, height * 0.62);
+            dc.DrawEllipse(palette.CapsuleLiquidAuraRight, null, new Point(width * 0.78, height * 0.98), width * 0.44, height * 0.66);
             dc.DrawRectangle(palette.CapsuleBottomGlow, null, bounds);
             if (fill > 0.0005)
             {
@@ -382,9 +385,14 @@ public sealed class CapsuleLiquidHost : FrameworkElement
             }
 
             // ガラス表面の艶 (上半分のスペキュラー光沢 + 斜めに走るリフレクション)。
-            double glossHeight = height * 0.50;
+            double glossHeight = height * 0.46;
             dc.DrawRoundedRectangle(s_capsuleGlassGloss, null, new Rect(1.5, 1.0, Math.Max(0.0, width - 3.0), glossHeight), radius - 1.5, radius - 1.5);
             dc.DrawRectangle(s_capsuleGlassSheen, null, bounds);
+
+            // 底面エッジに沿って光が集中するリキッド・コースティクスライン (両端の丸みの内側)。
+            double bottomEdgeY = Math.Max(1.0, height - 1.0);
+            double bottomEdgeInset = Math.Min(radius * 0.72, width * 0.18);
+            dc.DrawLine(palette.CapsuleLiquidBottomRimPen, new Point(bottomEdgeInset, bottomEdgeY), new Point(Math.Max(bottomEdgeInset, width - bottomEdgeInset), bottomEdgeY));
         }
 
         // カプセルは上端のみ環境光を受ける 1px インセットハイライト、オーブは従来の控えめな全周縁を描く。
